@@ -31,6 +31,7 @@ const JsonLogoSchema = z.object({
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'workspace:read');
     const profile = await ctx.scoped.getDefaultProfile();
 
     if (!profile?.logoStorageKey) {

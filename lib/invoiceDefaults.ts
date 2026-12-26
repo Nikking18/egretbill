@@ -141,10 +141,17 @@ export function generateSequentialCopyNumber(
   return `${root}-COPY-${Date.now().toString().slice(-4)}`;
 }
 
-/** Compute a due date from an issue date + payment terms label (e.g. "Net 30 Days"). */
+/** Compute a due date from an issue date + payment terms label (e.g. "Net 30 Days" or "Net 30"). */
 export function computeDueDate(issueDate: string, paymentTerms: string, fallbackDays = 15): string {
   const term = PAYMENT_TERMS_OPTIONS.find((t) => t.label === paymentTerms);
-  const days = term && term.days >= 0 ? term.days : fallbackDays;
+  const netMatch = /^\s*Net\s+(\d+)(?:\s+Days?)?\s*$/i.exec(paymentTerms || '');
+  const parsedNetDays = netMatch ? parseInt(netMatch[1], 10) : NaN;
+  const days =
+    term && term.days >= 0
+      ? term.days
+      : Number.isFinite(parsedNetDays) && parsedNetDays >= 0 && parsedNetDays <= 3650
+        ? parsedNetDays
+        : fallbackDays;
   const base = isValidISODate(issueDate) ? (parseLocalDate(issueDate) ?? new Date()) : new Date();
   const due = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
   return toLocalISODate(due);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Invoice,
@@ -67,11 +68,24 @@ import { getSanitizedClientName } from '../lib/utils';
 import { useTranslation } from '../lib/i18n/LanguageContext';
 import { QuotaBanner } from './QuotaBanner';
 import { CloudCapAlert, type CloudCapResource } from './CloudCapBanner';
-import { PaymentsAndCreditsDrawer } from './PaymentsAndCreditsDrawer';
-import { RecurringScheduleModal } from './RecurringScheduleModal';
-import { SendInvoiceModal } from './SendInvoiceModal';
-import { SmartPasteModal } from './SmartPasteModal';
 import { useTurnstile } from './TurnstileWidget';
+
+const PaymentsAndCreditsDrawer = dynamic(
+  () => import('./PaymentsAndCreditsDrawer').then((m) => m.PaymentsAndCreditsDrawer),
+  { ssr: false }
+);
+const RecurringScheduleModal = dynamic(
+  () => import('./RecurringScheduleModal').then((m) => m.RecurringScheduleModal),
+  { ssr: false }
+);
+const SendInvoiceModal = dynamic(
+  () => import('./SendInvoiceModal').then((m) => m.SendInvoiceModal),
+  { ssr: false }
+);
+const SmartPasteModal = dynamic(
+  () => import('./SmartPasteModal').then((m) => m.SmartPasteModal),
+  { ssr: false }
+);
 import {
   Plus,
   Trash2,
@@ -221,6 +235,67 @@ const DOC_TYPE_PREFIX: Record<DocumentType, string> = {
 function swapDocumentTypePrefix(invoiceNumber: string, nextType: DocumentType): string {
   const m = /^(INV|QTE|EST|REC)-(\d.*)$/.exec(invoiceNumber);
   return m ? `${DOC_TYPE_PREFIX[nextType]}-${m[2]}` : invoiceNumber;
+}
+
+function normalizeSmartPastePaymentTerms(rawTerm: string): string {
+  const trimmed = rawTerm.trim();
+  if (/^due\s+(?:on|upon)\s+receipt$/i.test(trimmed)) return 'Due on Receipt';
+  const netMatch = /^net\s+(\d+)(?:\s+days?)?$/i.exec(trimmed);
+  if (netMatch) {
+    const days = Number(netMatch[1]);
+    const matchedOption = PAYMENT_TERMS_OPTIONS.find((opt) => opt.days === days);
+    return matchedOption ? matchedOption.label : 'Custom Date';
+  }
+  return PAYMENT_TERMS_OPTIONS.some((opt) => opt.label === trimmed) ? trimmed : 'Custom Date';
+}
+
+function useScrollFade(dep?: unknown) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [fade, setFade] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const left = el.scrollLeft > 8;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 8;
+    setFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    update();
+    window.addEventListener('resize', update);
+    const el = ref.current;
+    const ro =
+      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (el && ro) ro.observe(el);
+    return () => {
+      window.removeEventListener('resize', update);
+      ro?.disconnect();
+    };
+  }, [update, dep]);
+
+  const maskStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (fade.left && fade.right) {
+      const mask =
+        'linear-gradient(to right, transparent 0, black 20px, black calc(100% - 36px), transparent 100%)';
+      return { WebkitMaskImage: mask, maskImage: mask };
+    }
+    if (fade.right) {
+      const mask =
+        'linear-gradient(to right, black 0, black calc(100% - 36px), transparent 100%)';
+      return { WebkitMaskImage: mask, maskImage: mask };
+    }
+    if (fade.left) {
+      const mask = 'linear-gradient(to right, transparent 0, black 20px, black 100%)';
+      return { WebkitMaskImage: mask, maskImage: mask };
+    }
+    return undefined;
+  }, [fade.left, fade.right]);
+
+  return { ref, fade, onScroll: update, maskStyle };
 }
 
 const INPUT_CLS =
@@ -492,6 +567,8 @@ export function InvoiceBuilder({
   const { code: currencyCode, symbol: currencySymbol } = getInvoiceCurrency(invoice, localProfile);
   const entitlements = getEntitlements(planInfo.effectivePlan);
   const isReadOnlyViewer = mode === 'cloud' && isReadOnlyRole(planInfo.role);
+  const toolbarFade = useScrollFade(`${invoice.status}:${showTourCue}:${isReadOnlyViewer}`);
+  const templatesFade = useScrollFade(invoice.templateStyle);
 
   const applySmartPaste = (result: SmartPasteResult, via: 'modal' | 'url' = 'modal') => {
     if (isReadOnlyViewer || result.matchedFieldCount === 0) return;
@@ -501,10 +578,19 @@ export function InvoiceBuilder({
         ? CURRENCIES.find((c) => c.code === result.currencyCode)
         : undefined;
 
-      const isPlaceholderOnly =
+      const firstItem = prev.lineItems[0];
+      const isBlankPlaceholder =
         prev.lineItems.length === 1 &&
-        !prev.lineItems[0].description.trim() &&
-        (prev.lineItems[0].unitPrice === 0 || !Number.isFinite(prev.lineItems[0].unitPrice));
+        !firstItem.description.trim() &&
+        (firstItem.unitPrice === 0 || !Number.isFinite(firstItem.unitPrice));
+      const isDefaultStarterRow =
+        prev.lineItems.length === 1 &&
+        firstItem.description.trim() === 'Professional Services' &&
+        firstItem.quantity === 1 &&
+        firstItem.unitPrice === 100 &&
+        firstItem.discount === 0 &&
+        !prev.clientName.trim();
+      const isPlaceholderOnly = isBlankPlaceholder || isDefaultStarterRow;
 
       const nextLineItems =
         result.lineItems.length > 0
@@ -533,15 +619,20 @@ export function InvoiceBuilder({
         ...(result.clientPhone ? { clientPhone: result.clientPhone } : {}),
         ...(result.clientAddress ? { clientAddress: result.clientAddress } : {}),
         ...(result.poNumber ? { poNumber: result.poNumber } : {}),
+        ...(result.templateStyle ? { templateStyle: result.templateStyle } : {}),
         ...(matchedCurrency
           ? { currencyCode: matchedCurrency.code, currencySymbol: matchedCurrency.symbol }
           : {}),
         ...(result.taxRate !== undefined
           ? { taxRate: nextTaxRate, taxRatePpm: nextTaxRatePpm }
           : {}),
+        ...(result.secondaryTaxRate !== undefined
+          ? { secondaryTaxRate: result.secondaryTaxRate }
+          : {}),
+        ...(result.secondaryTaxLabel ? { secondaryTaxLabel: result.secondaryTaxLabel } : {}),
         ...(result.paymentTerms
           ? {
-              paymentTerms: result.paymentTerms,
+              paymentTerms: normalizeSmartPastePaymentTerms(result.paymentTerms),
               dueDate: computeDueDate(prev.date || localToday(), result.paymentTerms),
             }
           : {}),
@@ -551,6 +642,17 @@ export function InvoiceBuilder({
       onChangeInvoice?.(updated);
       return updated;
     });
+
+    if (
+      (result.secondaryTaxRate !== undefined && result.secondaryTaxRate > 0) ||
+      result.secondaryTaxLabel
+    ) {
+      setShowSecondaryTax(true);
+    }
+
+    if (result.fromName && canEditProfile) {
+      handleInlineProfileChange('name', result.fromName);
+    }
 
     if (result.clientName || result.clientEmail) {
       setSelectedClientId('');
@@ -585,22 +687,10 @@ export function InvoiceBuilder({
     const parsed = parseBuilderPrefillParams(params);
     if (!parsed) return;
     hasAppliedUrlPrefillRef.current = true;
-    for (const key of [
-      'sp_client',
-      'sp_email',
-      'sp_phone',
-      'sp_address',
-      'sp_po',
-      'sp_currency',
-      'sp_tax',
-      'sp_desc',
-      'sp_qty',
-      'sp_unit',
-      'sp_rate',
-      'sp_notes',
-      'sp_source',
-    ]) {
-      params.delete(key);
+    for (const key of Array.from(params.keys())) {
+      if (key.startsWith('sp_')) {
+        params.delete(key);
+      }
     }
     const qs = params.toString();
     const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
@@ -1529,7 +1619,14 @@ export function InvoiceBuilder({
     <div className="space-y-2.5 sm:space-y-3.5 pb-6 lg:pb-0 font-sans">
       {/* Volt Ledger Studio Action Toolbar */}
       <div className="no-print bg-[#112A1F] text-white border border-[rgba(203,224,210,0.16)] rounded-2xl px-3 py-2 sm:px-5 sm:py-2.5 shadow-[0_10px_28px_rgba(11,31,22,0.18)]">
-        <div className="flex flex-row flex-nowrap overflow-x-auto scrollbar-none sm:flex-col sm:overflow-visible xl:flex-row xl:items-center justify-between gap-1.5 sm:gap-2.5 xl:gap-3">
+        <div
+          ref={toolbarFade.ref}
+          onScroll={toolbarFade.onScroll}
+          data-fade-left={toolbarFade.fade.left ? 'true' : 'false'}
+          data-fade-right={toolbarFade.fade.right ? 'true' : 'false'}
+          style={toolbarFade.maskStyle}
+          className="flex flex-row flex-nowrap overflow-x-auto scrollbar-none sm:flex-col sm:overflow-visible xl:flex-row xl:items-center justify-between gap-1.5 sm:gap-2.5 xl:gap-3"
+        >
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0 sm:shrink">
             <h2 className="hidden sm:block font-display text-sm sm:text-base font-bold text-white tracking-[-0.02em] shrink-0 whitespace-nowrap">
               {t('tabNewInvoice')}
@@ -3509,7 +3606,14 @@ export function InvoiceBuilder({
             </div>
 
             {/* 5 Visual Template Swatches (single scrollable row on mobile) */}
-            <div className="flex flex-nowrap overflow-x-auto scrollbar-none gap-1.5 pb-0.5 sm:pb-0 sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible">
+            <div
+              ref={templatesFade.ref}
+              onScroll={templatesFade.onScroll}
+              data-fade-left={templatesFade.fade.left ? 'true' : 'false'}
+              data-fade-right={templatesFade.fade.right ? 'true' : 'false'}
+              style={templatesFade.maskStyle}
+              className="flex flex-nowrap overflow-x-auto scrollbar-none gap-1.5 pb-0.5 sm:pb-0 sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible"
+            >
               {ALL_TEMPLATE_STYLES.map((style) => {
                 const isActive = (invoice.templateStyle || 'classic') === style;
                 const pro = isProTemplate(style);
@@ -3757,67 +3861,75 @@ export function InvoiceBuilder({
         </div>
       </div>
 
-      <SendInvoiceModal
-        open={showSendModal}
-        invoice={invoice}
-        businessProfile={localProfile}
-        mode={mode}
-        planInfo={planInfo}
-        onClose={() => setShowSendModal(false)}
-        onEnsureSaved={ensureSavedForSend}
-        onStatusUpdated={(_id, nextStatus) => {
-          setInvoice((prev) => ({ ...prev, status: nextStatus }));
-        }}
-      />
+      {showSendModal && (
+        <SendInvoiceModal
+          open={showSendModal}
+          invoice={invoice}
+          businessProfile={localProfile}
+          mode={mode}
+          planInfo={planInfo}
+          onClose={() => setShowSendModal(false)}
+          onEnsureSaved={ensureSavedForSend}
+          onStatusUpdated={(_id, nextStatus) => {
+            setInvoice((prev) => ({ ...prev, status: nextStatus }));
+          }}
+        />
+      )}
 
       {isSavedCloudInvoice && (
         <>
-          <PaymentsAndCreditsDrawer
-            open={showPaymentsDrawer}
-            onClose={() => setShowPaymentsDrawer(false)}
-            canManagePayments={canManagePayments}
-            canConvert={canConvertEstimate}
-            invoice={{
-              id: invoice.id,
-              invoiceNumber: invoice.invoiceNumber,
-              status: invoice.status,
-              currencyCode,
-              currencySymbol,
-              grandTotal: computedTotals.grandTotal,
-              amountPaid: invoice.amountPaid,
-              balanceDue: computedTotals.balanceDue,
-              clientEmail: invoice.clientEmail,
-              documentType: invoice.documentType,
-              voidedAt: invoice.voidedAt,
-              depositRequired: invoice.depositRequired,
-              estimateApprovedAt: invoice.estimateApprovedAt,
-              estimateApprovedBy: invoice.estimateApprovedBy,
-            }}
-            onUpdated={() => {
-              void refreshSavedCloudInvoice(invoice.id);
-            }}
-          />
+          {showPaymentsDrawer && (
+            <PaymentsAndCreditsDrawer
+              open={showPaymentsDrawer}
+              onClose={() => setShowPaymentsDrawer(false)}
+              canManagePayments={canManagePayments}
+              canConvert={canConvertEstimate}
+              invoice={{
+                id: invoice.id,
+                invoiceNumber: invoice.invoiceNumber,
+                status: invoice.status,
+                currencyCode,
+                currencySymbol,
+                grandTotal: computedTotals.grandTotal,
+                amountPaid: invoice.amountPaid,
+                balanceDue: computedTotals.balanceDue,
+                clientEmail: invoice.clientEmail,
+                documentType: invoice.documentType,
+                voidedAt: invoice.voidedAt,
+                depositRequired: invoice.depositRequired,
+                estimateApprovedAt: invoice.estimateApprovedAt,
+                estimateApprovedBy: invoice.estimateApprovedBy,
+              }}
+              onUpdated={() => {
+                void refreshSavedCloudInvoice(invoice.id);
+              }}
+            />
+          )}
 
-          <RecurringScheduleModal
-            open={showRecurringModal}
-            onClose={() => setShowRecurringModal(false)}
-            invoice={invoice}
-            planInfo={planInfo}
-            onCreated={() => {
-              setNotification({
-                type: 'success',
-                message: `Recurring schedule created for #${invoice.invoiceNumber}. Manage schedules anytime in Dashboard.`,
-              });
-            }}
-          />
+          {showRecurringModal && (
+            <RecurringScheduleModal
+              open={showRecurringModal}
+              onClose={() => setShowRecurringModal(false)}
+              invoice={invoice}
+              planInfo={planInfo}
+              onCreated={() => {
+                setNotification({
+                  type: 'success',
+                  message: `Recurring schedule created for #${invoice.invoiceNumber}. Manage schedules anytime in Dashboard.`,
+                });
+              }}
+            />
+          )}
         </>
       )}
 
-      <SmartPasteModal
-        open={showSmartPasteModal}
-        onClose={() => setShowSmartPasteModal(false)}
-        onApply={(result) => applySmartPaste(result, 'modal')}
-      />
+      {showSmartPasteModal && (
+        <SmartPasteModal
+          open={showSmartPasteModal}
+          onClose={() => setShowSmartPasteModal(false)}
+          onApply={(result) => applySmartPaste(result, 'modal')}
+        />
+      )}
 
       {mode === 'guest' && turnstile.widget}
     </div>

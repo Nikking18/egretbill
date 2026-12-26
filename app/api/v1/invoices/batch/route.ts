@@ -32,6 +32,7 @@ import {
 } from '../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
+import { loadOrgLogoDataUri } from '../../../../../lib/server/logo';
 import { safeFileName } from '../../../../../lib/server/renderRequest';
 import { sanitizeSafeUrl } from '../../../../../lib/server/schemas';
 import {
@@ -49,6 +50,7 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 import { isValidIsoDate } from '../../../../../lib/server/arAutomation';
 const MAX_BATCH_SIZE = 100;
@@ -384,14 +386,7 @@ export async function POST(req: Request) {
       const storage = getObjectStorage();
 
       if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-        try {
-          const logoObj = await storage.get(profileRow.logoStorageKey);
-          if (logoObj) {
-            baseProfile.logoBase64 = `data:image/png;base64,${logoObj.body.toString('base64')}`;
-          }
-        } catch {
-          // non-fatal
-        }
+        baseProfile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
       }
 
       const renderPolicy = policyFor(ctx.effectivePlan);
@@ -555,14 +550,7 @@ export async function POST(req: Request) {
     const baseProfile = serializeProfile(profileRow);
     const storage = getObjectStorage();
     if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-      try {
-        const logoObj = await storage.get(profileRow.logoStorageKey);
-        if (logoObj) {
-          baseProfile.logoBase64 = `data:image/png;base64,${logoObj.body.toString('base64')}`;
-        }
-      } catch {
-        // non-fatal
-      }
+      baseProfile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
     }
 
     const now = new Date();
@@ -629,6 +617,7 @@ export async function POST(req: Request) {
         continue;
       }
 
+      let sent: { id: string | null };
       try {
         const inv = serializeInvoice(row, linesByInv.get(row.id) ?? []);
         const effectiveProfile = applyIssuerSnapshot(baseProfile, row.issuerSnapshot);
@@ -681,7 +670,7 @@ export async function POST(req: Request) {
           }
         }
 
-        const sent = await sendInvoiceEmail({
+        sent = await sendInvoiceEmail({
           to: recipient,
           replyTo: businessEmail,
           businessName: effectiveProfile.name || ctx.organization.name || 'FreeInvoice User',
@@ -695,7 +684,16 @@ export async function POST(req: Request) {
           extraAttachments,
           attachmentLinks,
         });
+      } catch {
+        await db
+          .delete(schema.invoiceDeliveries)
+          .where(eq(schema.invoiceDeliveries.id, deliveryId))
+          .catch(() => {});
+        failed.push({ id, reason: 'send_failed' });
+        continue;
+      }
 
+      try {
         await db.transaction(async (tx) => {
           await tx
             .update(schema.invoiceDeliveries)
@@ -754,12 +752,19 @@ export async function POST(req: Request) {
         });
 
         succeeded.push(id);
-      } catch {
-        await db
-          .delete(schema.invoiceDeliveries)
-          .where(eq(schema.invoiceDeliveries.id, deliveryId))
-          .catch(() => {});
-        failed.push({ id, reason: 'send_failed' });
+      } catch (finalizeErr) {
+        // Email already left Resend: preserve reserved invoiceDeliveries row for reconciliation/webhook tracking.
+        console.error(
+          '[batch] critical_reconciliation_needed: email sent but DB finalize failed',
+          {
+            organizationId: ctx.organization.id,
+            invoiceId: row.id,
+            deliveryId,
+            providerMessageId: sent.id,
+            error: finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr),
+          }
+        );
+        failed.push({ id, reason: 'finalize_failed' });
       }
     }
 

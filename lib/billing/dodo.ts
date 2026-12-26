@@ -46,6 +46,8 @@ export function getDodoClient(): DodoPayments {
         bearerToken: key,
         environment: env,
         webhookKey: process.env.DODO_PAYMENTS_WEBHOOK_KEY?.trim() || null,
+        timeout: 15_000,
+        maxRetries: 1,
       }),
     };
   }

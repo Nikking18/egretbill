@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { ensureDbReady, getDb } from '../../../../../../lib/server/db';
 import * as schema from '../../../../../../lib/server/db/schema';
 import {
@@ -103,36 +104,61 @@ export async function DELETE(
     const { id } = await context.params;
     const db = getDb();
 
-    const [existing] = await db
-      .select({ id: schema.invitation.id, role: schema.invitation.role })
-      .from(schema.invitation)
-      .where(
-        and(
-          eq(schema.invitation.id, id),
-          eq(schema.invitation.organizationId, ctx.organization.id),
-          eq(schema.invitation.status, 'pending')
+    await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({
+          id: schema.invitation.id,
+          role: schema.invitation.role,
+          email: schema.invitation.email,
+        })
+        .from(schema.invitation)
+        .where(
+          and(
+            eq(schema.invitation.id, id),
+            eq(schema.invitation.organizationId, ctx.organization.id),
+            eq(schema.invitation.status, 'pending')
+          )
         )
-      )
-      .limit(1);
+        .for('update')
+        .limit(1);
 
-    if (!existing) {
-      throw new ApiError(404, 'not_found', 'Pending invitation not found.');
-    }
+      if (!existing) {
+        throw new ApiError(404, 'not_found', 'Pending invitation not found.');
+      }
 
-    if (existing.role === 'admin') {
-      assertPermission(ctx, 'team:manage_admin');
-    }
+      if (existing.role === 'admin') {
+        assertPermission(ctx, 'team:manage_admin');
+      }
 
-    await db
-      .update(schema.invitation)
-      .set({ status: 'canceled' })
-      .where(
-        and(
-          eq(schema.invitation.id, id),
-          eq(schema.invitation.organizationId, ctx.organization.id),
-          eq(schema.invitation.status, 'pending')
-        )
+      await tx
+        .update(schema.invitation)
+        .set({ status: 'canceled' })
+        .where(
+          and(
+            eq(schema.invitation.id, id),
+            eq(schema.invitation.organizationId, ctx.organization.id),
+            eq(schema.invitation.status, 'pending')
+          )
+        );
+
+      await writeAuditLog(
+        {
+          organizationId: ctx.organization.id,
+          actorUserId: ctx.user.id,
+          actorType: 'user',
+          actorRole: ctx.role,
+          action: 'team.invitation_revoked',
+          entityType: 'invitation',
+          entityId: id,
+          diff: {
+            role: existing.role || 'member',
+            emailDomain: existing.email.split('@')[1] || '',
+          },
+          req,
+        },
+        tx
       );
+    });
 
     return jsonNoStore({ ok: true, id });
   } catch (err) {

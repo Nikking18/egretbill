@@ -125,7 +125,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     lblDiscount: 'Discount',
     lblTaxable: 'Taxable',
     lblInvoiceDiscount: 'Invoice Discount',
-    lblTaxRate: 'Tax Rate (%)',
+    lblTaxRate: 'Primary Tax / Tax #1 (%)',
     lblReverseCharge: 'Reverse Charge (0% VAT — EU/UK)',
     lblReverseChargeHint: 'VAT shifted to recipient (Art. 196 EU VAT Directive). Tax inputs disabled.',
     lblSmallBusinessExempt: '§19 UStG Small-Business Exemption (0% VAT)',

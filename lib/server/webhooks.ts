@@ -95,6 +95,7 @@ export interface ClaimWebhookEventInput {
   eventTimestamp?: Date | null;
   signatureValid?: boolean;
   payloadSummary?: Record<string, unknown> | null;
+  staleLeaseMs?: number;
   now?: Date;
 }
 
@@ -157,7 +158,8 @@ export async function claimWebhookEvent(
   }
 
   // Conflict: allow safe atomic reclaim if previous attempt ended in 'failed' OR crashed mid-flight ('received' lease expired).
-  const staleLeaseCutoff = new Date(now.getTime() - STALE_RECEIVED_LEASE_MS);
+  const staleLeaseMs = input.staleLeaseMs ?? STALE_RECEIVED_LEASE_MS;
+  const staleLeaseCutoff = new Date(now.getTime() - staleLeaseMs);
   const [retried] = await executor
     .update(schema.webhookEvents)
     .set({

@@ -5,9 +5,21 @@ import Link from 'next/link';
 import { Cookie } from 'lucide-react';
 
 const STORAGE_KEY = 'fi_cookie_consent';
+const GEO_COOKIE_NAME = 'fi_geo_consent';
 const EUROPE_TZ_PREFIXES = ['Europe/', 'Atlantic/Canary', 'Atlantic/Madeira', 'Atlantic/Azores', 'Atlantic/Reykjavik', 'Atlantic/Faroe'];
 
 type ConsentChoice = 'granted' | 'denied';
+
+function hasGeoConsentCookie(): boolean {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return false;
+    return document.cookie
+      .split(';')
+      .some((part) => part.trim() === `${GEO_COOKIE_NAME}=eea`);
+  } catch {
+    return false;
+  }
+}
 
 function isEuUkChTimezone(): boolean {
   try {
@@ -37,7 +49,7 @@ export function ConsentBanner() {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved === 'granted' || saved === 'denied') {
         applyGtagConsent(saved);
-      } else if (isEuUkChTimezone()) {
+      } else if (hasGeoConsentCookie() || isEuUkChTimezone()) {
         queueMicrotask(() => setOpen(true));
       }
     } catch {

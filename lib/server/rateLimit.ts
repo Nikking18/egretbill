@@ -86,6 +86,27 @@ export class MemoryRateLimitStore implements RateLimitStore {
 let store: RateLimitStore | null = null;
 let warnedNoRedis = false;
 const fallbackMemoryStore = new MemoryRateLimitStore();
+let rateLimitFallbackCount = 0;
+let lastRateLimitFallbackLogMs = 0;
+const FALLBACK_LOG_THROTTLE_MS = 60_000;
+
+function recordRateLimitFallback(op: 'enforceRateLimit' | 'claimOnce', err: unknown): void {
+  rateLimitFallbackCount += 1;
+  const nowMs = Date.now();
+  if (nowMs - lastRateLimitFallbackLogMs >= FALLBACK_LOG_THROTTLE_MS) {
+    lastRateLimitFallbackLogMs = nowMs;
+    console.error('[rateLimit] store error, falling back to memory store:', {
+      event: 'rate_limit_redis_fallback',
+      op,
+      fallbackCount: rateLimitFallbackCount,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+export function getRateLimitFallbackStats(): { count: number } {
+  return { count: rateLimitFallbackCount };
+}
 
 export function getRateLimitStore(): RateLimitStore {
   if (store) return store;
@@ -109,6 +130,8 @@ export function setRateLimitStoreForTests(s: RateLimitStore | null): void {
 
 export function resetRateLimitStoreForTests(): void {
   fallbackMemoryStore.clear();
+  rateLimitFallbackCount = 0;
+  lastRateLimitFallbackLogMs = 0;
   if (store instanceof MemoryRateLimitStore) {
     store.clear();
   } else {
@@ -144,7 +167,7 @@ export async function enforceRateLimit(opts: {
     count = res.count;
     retryAfterSeconds = res.retryAfterSeconds;
   } catch (err) {
-    console.error('[rateLimit] store error, falling back to memory store:', err);
+    recordRateLimitFallback('enforceRateLimit', err);
     const res = await fallbackMemoryStore.increment(namespacedKey, windowSeconds);
     count = res.count;
     retryAfterSeconds = res.retryAfterSeconds;
@@ -183,7 +206,7 @@ export async function claimOnce(key: string, windowSeconds: number): Promise<boo
     const res = await getRateLimitStore().increment(`once:${key}`, windowSeconds);
     return res.count === 1;
   } catch (err) {
-    console.error('[rateLimit] claimOnce error, falling back to memory store:', err);
+    recordRateLimitFallback('claimOnce', err);
     const res = await fallbackMemoryStore.increment(`once:${key}`, windowSeconds);
     return res.count === 1;
   }

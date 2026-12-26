@@ -122,6 +122,27 @@ export class MemoryQuotaStore implements QuotaStore {
 
 let store: QuotaStore | null = null;
 let warnedNoRedis = false;
+let quotaFallbackCount = 0;
+let lastQuotaFallbackLogMs = 0;
+const QUOTA_FALLBACK_LOG_THROTTLE_MS = 60_000;
+
+function recordQuotaFallback(op: 'consume' | 'refund' | 'peek', err: unknown): void {
+  quotaFallbackCount += 1;
+  const nowMs = Date.now();
+  if (nowMs - lastQuotaFallbackLogMs >= QUOTA_FALLBACK_LOG_THROTTLE_MS) {
+    lastQuotaFallbackLogMs = nowMs;
+    console.error('[quota] redis_fallback:', {
+      event: 'quota_redis_fallback',
+      op,
+      fallbackCount: quotaFallbackCount,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+export function getQuotaFallbackStats(): { count: number } {
+  return { count: quotaFallbackCount };
+}
 
 export function getQuotaStore(): QuotaStore {
   if (store) return store;
@@ -142,6 +163,10 @@ export function getQuotaStore(): QuotaStore {
 /** For tests. */
 export function setQuotaStore(s: QuotaStore | null): void {
   store = s;
+  if (s === null) {
+    quotaFallbackCount = 0;
+    lastQuotaFallbackLogMs = 0;
+  }
 }
 
 const guestKeys = (ipHash: string, contentHash: string, day: string) => ({
@@ -166,7 +191,7 @@ export async function consumeGuestQuota(ipHash: string, contentHash: string, now
     return { allowed: allowed === 1, used, limit, remaining: Math.max(0, limit - used), resetsAt, retry: retry === 1 };
   } catch (err) {
     // Fail open: a counter outage must not take the product down. Guest PDFs are always watermarked anyway.
-    console.error('[quota] consume failed, allowing request:', err);
+    recordQuotaFallback('consume', err);
     return { allowed: true, used: 0, limit, remaining: limit, resetsAt, retry: false };
   }
 }
@@ -177,7 +202,7 @@ export async function refundGuestQuota(ipHash: string, contentHash: string, now:
   try {
     await getQuotaStore().refund(countKey, idemKey);
   } catch (err) {
-    console.error('[quota] refund failed:', err);
+    recordQuotaFallback('refund', err);
   }
 }
 
@@ -189,7 +214,7 @@ export async function peekGuestQuota(ipHash: string, now: Date = new Date()): Pr
   try {
     used = await getQuotaStore().peek(countKey);
   } catch (err) {
-    console.error('[quota] peek failed:', err);
+    recordQuotaFallback('peek', err);
   }
   return { used, limit, remaining: Math.max(0, limit - used), resetsAt: nextUtcMidnightIso(now) };
 }

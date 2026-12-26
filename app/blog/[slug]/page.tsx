@@ -30,10 +30,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   const publishedDate = toIsoDate(post.date);
+  const pageTitle = post.metaTitle ?? `${post.title} | Free Invoice`;
+  const pageDescription = post.metaDescription ?? post.summary;
 
   return {
-    title: `${post.title} | Free Invoice`,
-    description: post.summary,
+    title: pageTitle,
+    description: pageDescription,
     keywords: [
       post.category,
       'invoice guide',
@@ -45,8 +47,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     ],
     authors: [{ name: 'Free Invoice Editorial Team', url: 'https://www.freeinvoice.live' }],
     openGraph: {
-      title: `${post.title} | Free Invoice Guide`,
-      description: post.summary,
+      title: pageTitle,
+      description: pageDescription,
       url: `https://www.freeinvoice.live/blog/${post.slug}`,
       siteName: 'Free Invoice',
       type: 'article',
@@ -64,8 +66,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     },
     twitter: {
       card: 'summary_large_image',
-      title: `${post.title} | Free Invoice`,
-      description: post.summary,
+      title: pageTitle,
+      description: pageDescription,
       images: ['https://www.freeinvoice.live/twitter-image'],
     },
     alternates: {

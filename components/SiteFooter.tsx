@@ -170,6 +170,19 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
                   Accessibility Statement
                 </Link>
               </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== 'undefined') {
+                      window.dispatchEvent(new Event('fi:open-cookie-consent'));
+                    }
+                  }}
+                  className="hover:text-[#9FE870] transition-colors cursor-pointer text-left"
+                >
+                  Cookie preferences
+                </button>
+              </li>
               <li className="pt-1">
                 <a
                   href={`mailto:${SUPPORT_EMAIL}`}

@@ -5,11 +5,11 @@ import { HomeSeoOverview } from '../../components/HomeSeoOverview';
 export const metadata: Metadata = {
   title: 'Free PDF Invoice Builder — No Signup, 0% Fees | Free Invoice',
   description:
-    'Create and download PDF invoices in 60 seconds with zero signup. 2 PDFs/day free locally, 10 clean PDFs/mo free in cloud, and 0% Free Invoice fees.',
+    'Create PDF invoices in 60s with zero signup. 2 PDFs/day free locally, 10 clean PDFs/mo free in cloud, and 0% FreeInvoice fee on Payment Links.',
   openGraph: {
     title: 'Free Invoice Builder — Create & Download PDF Invoices | Free Invoice',
     description:
-      'Build and download small-business PDF invoices in 60s with zero signup. Supports 18 ISO currencies, 5 templates, Email & WhatsApp delivery, and 0% platform fees.',
+      'Build and download small-business PDF invoices in 60s with zero signup. 18 ISO currencies, 5 templates, Email & WhatsApp, and 0% platform fee on Payment Links & bank transfers.',
     url: 'https://www.freeinvoice.live/builder',
     siteName: 'Free Invoice',
     type: 'website',
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Free Invoice Builder — Create & Download PDF Invoices | Free Invoice',
     description:
-      'Create and download crisp PDF invoices in 60 seconds with no login required. 0% FreeInvoice platform fee.',
+      'Create and download crisp PDF invoices in 60s with no login required. 0% FreeInvoice platform fee on Payment Links & bank transfers (no platform markup).',
     images: ['https://www.freeinvoice.live/twitter-image'],
   },
   alternates: {

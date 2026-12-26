@@ -6,7 +6,8 @@ import {
 import { writeAuditLog } from '../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
-import { ApiError, isUuid, jsonNoStore, resolveAppOrigin } from '../../../../lib/server/http';
+import { ApiError, handleApiError, isUuid, jsonNoStore, resolveAppOrigin } from '../../../../lib/server/http';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import {
   computeNetPayableMu,
   ensureLegacyPaymentBackfill,
@@ -52,6 +53,17 @@ async function resolveVerifiedConnectOrg(
 }
 
 export async function POST(req: Request) {
+  try {
+    await enforceRateLimit({
+      key: `wh:stripe_connect:${ipRateLimitIdentifier(req)}`,
+      limit: 300,
+      windowSeconds: 60,
+      req,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+
   let rawBody: string;
   try {
     rawBody = await req.text();

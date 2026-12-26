@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq, gt, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { formatCurrency } from '../calculations';
 import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
 import { writeAuditLog } from './audit';
-import { ensureDbReady } from './db';
+import { ensureDbReady, type DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
+import { loadOrgLogoDataUri } from './logo';
 import { fromMinorUnits } from './money';
+import { utcMonth } from './monthlyQuota';
 import { computeNetPayableMu } from './payments';
 import {
   sendRecurringInvoiceNoticeEmail,
@@ -21,7 +23,11 @@ import {
   serializeInvoice,
   serializeProfile,
 } from './serializers';
-import { getObjectStorage } from './storage';
+import { claimWebhookEvent } from './webhooks';
+
+export const MAX_AR_REMINDERS_PER_RUN = 100;
+export const MAX_AR_RECURRING_PER_RUN = 50;
+export const AR_LEASE_STALE_MS = 90_000;
 
 export const REMINDER_BUCKETS = ['-3d', '+1d', '+7d', '+14d'] as const;
 export const DEFAULT_REMINDER_OFFSETS = [-3, 1, 7, 14] as const;
@@ -38,7 +44,7 @@ export type RecurringFrequency = (typeof RECURRING_FREQUENCIES)[number];
 
 export interface ArAutomationResult {
   skipped: boolean;
-  reason?: 'kill_switch';
+  reason?: 'kill_switch' | 'lease_held';
   runAt: string;
   todayIso: string;
   reminders: {
@@ -194,12 +200,37 @@ export function sanitizeErrorForLog(err: unknown): string {
     .slice(0, 300);
 }
 
+async function incrementUsageEmailsSent(
+  tx: DbOrTx,
+  organizationId: string,
+  month: string,
+  now: Date
+): Promise<void> {
+  await tx
+    .insert(schema.usageMonthly)
+    .values({
+      organizationId,
+      month,
+      pdfExportsCount: 0,
+      emailsSentCount: 1,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [schema.usageMonthly.organizationId, schema.usageMonthly.month],
+      set: {
+        emailsSentCount: sql`${schema.usageMonthly.emailsSentCount} + 1`,
+        updatedAt: now,
+      },
+    });
+}
+
 /**
  * Reusable AR Automation Engine (Reminders + Recurring Invoices).
- * Safe to invoke multiple times per day — atomic dedupe keys prevent duplicate emails & invoices.
+ * Safe to invoke multiple times per day — Postgres lease row + atomic dedupe keys prevent duplicate emails & invoices.
  */
 export async function runArAutomation(now: Date = new Date()): Promise<ArAutomationResult> {
   const todayIso = utcIsoDate(now);
+  const month = utcMonth(now);
   const emptyResult: ArAutomationResult = {
     skipped: false,
     runAt: now.toISOString(),
@@ -229,6 +260,25 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
   }
 
   const db = await ensureDbReady();
+  const lease = await claimWebhookEvent(
+    {
+      provider: 'internal_cron',
+      providerEventId: 'ar_automation_lease',
+      eventType: 'cron.ar_automation',
+      staleLeaseMs: AR_LEASE_STALE_MS,
+      now,
+    },
+    db
+  );
+
+  if (!lease.claimed) {
+    return {
+      ...emptyResult,
+      skipped: true,
+      reason: 'lease_held',
+    };
+  }
+
   const baseUrl = resolveAppBaseUrl();
   const sentTodayCache = new Map<string, number>();
 
@@ -240,6 +290,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     return initial;
   };
 
+  try {
   // =========================================================================
   // PART A — Automated Invoice Reminders (-3d, +1d, +7d, +14d)
   // =========================================================================
@@ -264,7 +315,9 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         sql`coalesce(trim(${schema.invoices.clientSnapshot}->>'email'), '') <> ''`,
         sql`coalesce(${schema.invoices.issuerSnapshot}->>'documentType', 'invoice') NOT IN ('quote', 'estimate')`
       )
-    );
+    )
+    .orderBy(asc(schema.invoices.dueDate), asc(schema.invoices.id))
+    .limit(MAX_AR_REMINDERS_PER_RUN);
 
   const profileNameCache = new Map<string, { name: string; replyTo?: string }>();
   const getBusinessMeta = async (orgId: string, fallbackName: string) => {
@@ -317,7 +370,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     emptyResult.reminders.evaluated += 1;
 
     const dedupeKey = `rem:${inv.id}:${bucket}:${inv.dueDate}`;
-    const [notif] = await db
+    const [insertedNotif] = await db
       .insert(schema.notifications)
       .values({
         organizationId: org.id,
@@ -333,10 +386,32 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       .onConflictDoNothing({ target: schema.notifications.dedupeKey })
       .returning();
 
-    if (!notif) {
-      emptyResult.reminders.skippedDuplicate += 1;
-      continue;
+    let activeNotif = insertedNotif;
+    if (!activeNotif) {
+      const [reclaimed] = await db
+        .update(schema.notifications)
+        .set({
+          status: 'queued',
+          attempts: sql`${schema.notifications.attempts} + 1`,
+          lastError: null,
+          scheduledFor: now,
+        })
+        .where(
+          and(
+            eq(schema.notifications.dedupeKey, dedupeKey),
+            eq(schema.notifications.status, 'failed'),
+            lt(schema.notifications.attempts, 3)
+          )
+        )
+        .returning();
+      if (!reclaimed) {
+        emptyResult.reminders.skippedDuplicate += 1;
+        continue;
+      }
+      activeNotif = reclaimed;
     }
+
+    const attemptCount = Math.max(1, activeNotif.attempts);
 
     const dailyLimit = getDailyEmailLimit(org.createdAt, now);
     const sentToday = await getSentToday(org.id);
@@ -347,7 +422,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           status: 'suppressed',
           lastError: 'daily_email_limit_reached',
         })
-        .where(eq(schema.notifications.id, notif.id));
+        .where(eq(schema.notifications.id, activeNotif.id));
       emptyResult.reminders.suppressed += 1;
       continue;
     }
@@ -383,10 +458,10 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           .set({
             status: 'sent',
             sentAt: now,
-            attempts: 1,
+            attempts: attemptCount,
             lastError: null,
           })
-          .where(eq(schema.notifications.id, notif.id));
+          .where(eq(schema.notifications.id, activeNotif.id));
 
         await tx.insert(schema.invoiceDeliveries).values({
           organizationId: org.id,
@@ -400,6 +475,8 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           createdAt: now,
           updatedAt: now,
         });
+
+        await incrementUsageEmailsSent(tx, org.id, month, now);
       });
 
       sentTodayCache.set(org.id, sentToday + 1);
@@ -409,10 +486,10 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         .update(schema.notifications)
         .set({
           status: 'failed',
-          attempts: 1,
+          attempts: attemptCount,
           lastError: buildErrorMessage(err),
         })
-        .where(eq(schema.notifications.id, notif.id));
+        .where(eq(schema.notifications.id, activeNotif.id));
       emptyResult.reminders.failed += 1;
     }
   }
@@ -420,6 +497,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
   // =========================================================================
   // PART B — Recurring Invoices
   // =========================================================================
+  const newlyFailedRecurringNotifIds = new Set<string>();
   const dueSchedules = await db
     .select({
       id: schema.recurringSchedules.id,
@@ -431,7 +509,12 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         eq(schema.recurringSchedules.active, true),
         lte(schema.recurringSchedules.nextRunDate, todayIso)
       )
-    );
+    )
+    .orderBy(
+      asc(schema.recurringSchedules.nextRunDate),
+      asc(schema.recurringSchedules.id)
+    )
+    .limit(MAX_AR_RECURRING_PER_RUN);
 
   for (const candidate of dueSchedules) {
     emptyResult.recurring.evaluated += 1;
@@ -762,9 +845,16 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
 
       emptyResult.recurring.generated += 1;
 
-      if (outcome.shouldAutoSend) {
-        const dailyLimit = getDailyEmailLimit(outcome.org.createdAt, now);
-        const sentToday = await getSentToday(outcome.org.id);
+      const deliverRecurringNotice = async (params: {
+        notifId: string;
+        attemptCount: number;
+        clonedInvoice: typeof schema.invoices.$inferSelect;
+        clonedLines: Array<typeof schema.invoiceLineItems.$inferSelect>;
+        org: typeof schema.organization.$inferSelect;
+        recipient: string;
+      }): Promise<void> => {
+        const dailyLimit = getDailyEmailLimit(params.org.createdAt, now);
+        const sentToday = await getSentToday(params.org.id);
 
         if (sentToday >= dailyLimit) {
           await db
@@ -773,19 +863,19 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               status: 'suppressed',
               lastError: 'daily_email_limit_reached',
             })
-            .where(eq(schema.notifications.id, outcome.notifId));
-          continue;
+            .where(eq(schema.notifications.id, params.notifId));
+          return;
         }
 
         try {
-          const bizMeta = await getBusinessMeta(outcome.org.id, outcome.org.name);
-          const currencyCode = outcome.clonedInvoice.currencyCode.trim() || 'USD';
+          const bizMeta = await getBusinessMeta(params.org.id, params.org.name);
+          const currencyCode = params.clonedInvoice.currencyCode.trim() || 'USD';
           const amountFormatted = formatCurrency(
-            fromMinorUnits(outcome.clonedInvoice.balanceDueMu, currencyCode),
+            fromMinorUnits(params.clonedInvoice.balanceDueMu, currencyCode),
             currencyCode,
-            outcome.clonedInvoice.currencySymbol || '$'
+            params.clonedInvoice.currencySymbol || '$'
           );
-          const hostedUrl = `${baseUrl}/i/${outcome.clonedInvoice.publicToken}`;
+          const hostedUrl = `${baseUrl}/i/${params.clonedInvoice.publicToken}`;
 
           // Render invoice PDF so automated recurring emails include the PDF attachment
           let pdfBuffer: Buffer | undefined;
@@ -796,36 +886,31 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               .from(schema.businessProfiles)
               .where(
                 and(
-                  eq(schema.businessProfiles.organizationId, outcome.org.id),
+                  eq(schema.businessProfiles.organizationId, params.org.id),
                   eq(schema.businessProfiles.isDefault, true)
                 )
               )
               .limit(1);
 
-            const effectivePlan = getEffectivePlan(outcome.org, now);
+            const effectivePlan = getEffectivePlan(params.org, now);
             const entitlements = getEntitlements(effectivePlan);
             const profile = applyIssuerSnapshot(
               serializeProfile(profileRow ?? null),
-              outcome.clonedInvoice.issuerSnapshot
+              params.clonedInvoice.issuerSnapshot
             );
             if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-              const storedLogo = await getObjectStorage()
-                .get(profileRow.logoStorageKey)
-                .catch(() => null);
-              if (storedLogo) {
-                profile.logoBase64 = `data:image/png;base64,${storedLogo.body.toString('base64')}`;
-              }
+              profile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
             }
             const serializedInv = serializeInvoice(
-              outcome.clonedInvoice,
-              outcome.clonedLines
+              params.clonedInvoice,
+              params.clonedLines
             );
             pdfBuffer = await renderInvoicePdf(
               serializedInv,
               profile,
               policyFor(effectivePlan)
             );
-            pdfFilename = safeFileName(outcome.clonedInvoice.invoiceNumber);
+            pdfFilename = safeFileName(params.clonedInvoice.invoiceNumber);
           } catch (pdfErr) {
             console.error(
               '[ar-automation] recurring PDF render failed (falling back to hosted link):',
@@ -834,15 +919,15 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           }
 
           const sent = await sendRecurringInvoiceNoticeEmail({
-            to: outcome.recipient,
+            to: params.recipient,
             replyTo: bizMeta.replyTo,
-            businessName: outcome.clonedInvoice.issuerSnapshot?.name?.trim() || bizMeta.name,
-            clientName: outcome.clonedInvoice.clientSnapshot?.name || '',
-            invoiceNumber: outcome.clonedInvoice.invoiceNumber,
+            businessName: params.clonedInvoice.issuerSnapshot?.name?.trim() || bizMeta.name,
+            clientName: params.clonedInvoice.clientSnapshot?.name || '',
+            invoiceNumber: params.clonedInvoice.invoiceNumber,
             amountFormatted,
-            dueDate: outcome.clonedInvoice.dueDate,
+            dueDate: params.clonedInvoice.dueDate,
             hostedUrl,
-            paymentLink: outcome.clonedInvoice.paymentLink || undefined,
+            paymentLink: params.clonedInvoice.paymentLink || undefined,
             pdfFilename,
             pdfBuffer,
           });
@@ -855,23 +940,23 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
                 sentAt: now,
                 updatedAt: now,
               })
-              .where(eq(schema.invoices.id, outcome.clonedInvoice.id));
+              .where(eq(schema.invoices.id, params.clonedInvoice.id));
 
             await tx
               .update(schema.notifications)
               .set({
                 status: 'sent',
                 sentAt: now,
-                attempts: 1,
+                attempts: params.attemptCount,
                 lastError: null,
               })
-              .where(eq(schema.notifications.id, outcome.notifId));
+              .where(eq(schema.notifications.id, params.notifId));
 
             await tx.insert(schema.invoiceDeliveries).values({
-              organizationId: outcome.org.id,
-              invoiceId: outcome.clonedInvoice.id,
+              organizationId: params.org.id,
+              invoiceId: params.clonedInvoice.id,
               channel: 'email',
-              recipient: outcome.recipient,
+              recipient: params.recipient,
               providerMessageId: sent.id,
               status: 'sent',
               note: 'Automated recurring invoice email',
@@ -879,21 +964,35 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               createdAt: now,
               updatedAt: now,
             });
+
+            await incrementUsageEmailsSent(tx, params.org.id, month, now);
           });
 
-          sentTodayCache.set(outcome.org.id, sentToday + 1);
+          sentTodayCache.set(params.org.id, sentToday + 1);
           emptyResult.recurring.sent += 1;
         } catch (err) {
+          newlyFailedRecurringNotifIds.add(params.notifId);
           await db
             .update(schema.notifications)
             .set({
               status: 'failed',
-              attempts: 1,
+              attempts: params.attemptCount,
               lastError: buildErrorMessage(err),
             })
-            .where(eq(schema.notifications.id, outcome.notifId));
+            .where(eq(schema.notifications.id, params.notifId));
           emptyResult.recurring.failed += 1;
         }
+      };
+
+      if (outcome.shouldAutoSend) {
+        await deliverRecurringNotice({
+          notifId: outcome.notifId,
+          attemptCount: 1,
+          clonedInvoice: outcome.clonedInvoice,
+          clonedLines: outcome.clonedLines,
+          org: outcome.org,
+          recipient: outcome.recipient,
+        });
       }
     } catch (err) {
       console.error(
@@ -905,5 +1004,215 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     }
   }
 
+  // Bounded retry for failed recurring invoice email notifications (up to 3 total attempts)
+  const failedRecurringNotifs = await db
+    .select({
+      id: schema.notifications.id,
+      organizationId: schema.notifications.organizationId,
+      invoiceId: schema.notifications.invoiceId,
+      recipient: schema.notifications.recipient,
+    })
+    .from(schema.notifications)
+    .where(
+      and(
+        eq(schema.notifications.eventType, 'recurring.invoice_generated'),
+        eq(schema.notifications.channel, 'email'),
+        eq(schema.notifications.status, 'failed'),
+        lt(schema.notifications.attempts, 3),
+        isNotNull(schema.notifications.invoiceId)
+      )
+    )
+    .orderBy(asc(schema.notifications.scheduledFor), asc(schema.notifications.id))
+    .limit(MAX_AR_RECURRING_PER_RUN);
+
+  for (const candidate of failedRecurringNotifs) {
+    if (!candidate.invoiceId || newlyFailedRecurringNotifIds.has(candidate.id)) continue;
+    const [reclaimed] = await db
+      .update(schema.notifications)
+      .set({
+        status: 'queued',
+        attempts: sql`${schema.notifications.attempts} + 1`,
+        lastError: null,
+        scheduledFor: now,
+      })
+      .where(
+        and(
+          eq(schema.notifications.id, candidate.id),
+          eq(schema.notifications.status, 'failed'),
+          lt(schema.notifications.attempts, 3)
+        )
+      )
+      .returning();
+    if (!reclaimed) continue;
+
+    const [orgRow] = await db
+      .select()
+      .from(schema.organization)
+      .where(eq(schema.organization.id, candidate.organizationId))
+      .limit(1);
+    const invWithItems = await withOrgScope(candidate.organizationId, db).getInvoiceWithItems(
+      candidate.invoiceId
+    );
+    const recipient = reclaimed.recipient.trim().toLowerCase();
+
+    if (
+      !orgRow ||
+      !invWithItems ||
+      orgRow.emailSendingPaused ||
+      !getEntitlements(getEffectivePlan(orgRow, now)).email ||
+      !recipient ||
+      !recipient.includes('@') ||
+      invWithItems.invoice.voidedAt ||
+      invWithItems.invoice.status === 'Cancelled'
+    ) {
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'suppressed',
+          lastError: 'retry_ineligible',
+        })
+        .where(eq(schema.notifications.id, reclaimed.id));
+      continue;
+    }
+
+    const dailyLimit = getDailyEmailLimit(orgRow.createdAt, now);
+    const sentToday = await getSentToday(orgRow.id);
+    if (sentToday >= dailyLimit) {
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'suppressed',
+          lastError: 'daily_email_limit_reached',
+        })
+        .where(eq(schema.notifications.id, reclaimed.id));
+      continue;
+    }
+
+    try {
+      const bizMeta = await getBusinessMeta(orgRow.id, orgRow.name);
+      const currencyCode = invWithItems.invoice.currencyCode.trim() || 'USD';
+      const amountFormatted = formatCurrency(
+        fromMinorUnits(invWithItems.invoice.balanceDueMu, currencyCode),
+        currencyCode,
+        invWithItems.invoice.currencySymbol || '$'
+      );
+      const hostedUrl = `${baseUrl}/i/${invWithItems.invoice.publicToken}`;
+
+      let pdfBuffer: Buffer | undefined;
+      let pdfFilename: string | undefined;
+      try {
+        const [profileRow] = await db
+          .select()
+          .from(schema.businessProfiles)
+          .where(
+            and(
+              eq(schema.businessProfiles.organizationId, orgRow.id),
+              eq(schema.businessProfiles.isDefault, true)
+            )
+          )
+          .limit(1);
+        const effectivePlan = getEffectivePlan(orgRow, now);
+        const entitlements = getEntitlements(effectivePlan);
+        const profile = applyIssuerSnapshot(
+          serializeProfile(profileRow ?? null),
+          invWithItems.invoice.issuerSnapshot
+        );
+        if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
+          profile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
+        }
+        pdfBuffer = await renderInvoicePdf(
+          serializeInvoice(invWithItems.invoice, invWithItems.lineItems),
+          profile,
+          policyFor(effectivePlan)
+        );
+        pdfFilename = safeFileName(invWithItems.invoice.invoiceNumber);
+      } catch (pdfErr) {
+        console.error(
+          '[ar-automation] recurring retry PDF render failed:',
+          sanitizeErrorForLog(pdfErr)
+        );
+      }
+
+      const sent = await sendRecurringInvoiceNoticeEmail({
+        to: recipient,
+        replyTo: bizMeta.replyTo,
+        businessName: invWithItems.invoice.issuerSnapshot?.name?.trim() || bizMeta.name,
+        clientName: invWithItems.invoice.clientSnapshot?.name || '',
+        invoiceNumber: invWithItems.invoice.invoiceNumber,
+        amountFormatted,
+        dueDate: invWithItems.invoice.dueDate,
+        hostedUrl,
+        paymentLink: invWithItems.invoice.paymentLink || undefined,
+        pdfFilename,
+        pdfBuffer,
+      });
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.invoices)
+          .set({
+            status: 'Sent',
+            sentAt: now,
+            updatedAt: now,
+          })
+          .where(eq(schema.invoices.id, invWithItems.invoice.id));
+
+        await tx
+          .update(schema.notifications)
+          .set({
+            status: 'sent',
+            sentAt: now,
+            attempts: reclaimed.attempts,
+            lastError: null,
+          })
+          .where(eq(schema.notifications.id, reclaimed.id));
+
+        await tx.insert(schema.invoiceDeliveries).values({
+          organizationId: orgRow.id,
+          invoiceId: invWithItems.invoice.id,
+          channel: 'email',
+          recipient,
+          providerMessageId: sent.id,
+          status: 'sent',
+          note: 'Automated recurring invoice email (retry)',
+          createdByUserId: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        await incrementUsageEmailsSent(tx, orgRow.id, month, now);
+      });
+
+      sentTodayCache.set(orgRow.id, sentToday + 1);
+      emptyResult.recurring.sent += 1;
+    } catch (err) {
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'failed',
+          attempts: reclaimed.attempts,
+          lastError: buildErrorMessage(err),
+        })
+        .where(eq(schema.notifications.id, reclaimed.id));
+      emptyResult.recurring.failed += 1;
+    }
+  }
+
   return emptyResult;
+  } finally {
+    await db
+      .delete(schema.webhookEvents)
+      .where(
+        and(
+          eq(schema.webhookEvents.id, lease.event.id),
+          eq(schema.webhookEvents.status, 'received')
+        )
+      )
+      .catch((leaseErr) => {
+        console.error(
+          '[ar-automation] failed to release lease row:',
+          sanitizeErrorForLog(leaseErr)
+        );
+      });
+  }
 }

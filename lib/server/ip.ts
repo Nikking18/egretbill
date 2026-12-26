@@ -86,8 +86,17 @@ const DEV_PEPPER = 'dev-only-ip-pepper-do-not-use-in-production';
 let warnedMissingPepper = false;
 
 function pepper(): string {
-  const p = process.env.IP_HASH_PEPPER;
+  const p = process.env.IP_HASH_PEPPER?.trim();
   if (p && p.length >= 16) return p;
+
+  const isStrict =
+    process.env.VERCEL_ENV === 'production' || process.env.IP_HASH_STRICT === 'true';
+  if (isStrict) {
+    throw new Error(
+      'IP_HASH_PEPPER must be set to a random secret of at least 16 characters in production.'
+    );
+  }
+
   if (process.env.NODE_ENV === 'production' && !warnedMissingPepper) {
     warnedMissingPepper = true;
     console.error('[quota] IP_HASH_PEPPER is not set. Set a 32+ character random secret in production.');

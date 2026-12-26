@@ -21,6 +21,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'client:read');
     const rows = await ctx.scoped.listClients();
     return jsonNoStore({ clients: rows.map(serializeClient) });
   } catch (err) {

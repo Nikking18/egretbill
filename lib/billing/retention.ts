@@ -1,4 +1,4 @@
-import { eq, or, sql } from 'drizzle-orm';
+import { and, eq, gte, like, lt, notLike, or, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../server/db';
 import * as schema from '../server/db/schema';
 import type { BillingInterval } from './plans';
@@ -6,6 +6,31 @@ import type { BillingInterval } from './plans';
 export const PAID_TRIAL_DAYS = 7;
 export const SAVE_OFFER_GLOBAL_CAP = 10;
 export const SAVE_OFFER_ADVISORY_LOCK_KEY = 7340119;
+export const PENDING_SAVE_OFFER_PREFIX = 'PENDING:';
+export const PENDING_SAVE_OFFER_TTL_MS = 5 * 60_000;
+
+export function isPendingSaveOfferCode(code: string | null | undefined): boolean {
+  return typeof code === 'string' && code.startsWith(PENDING_SAVE_OFFER_PREFIX);
+}
+
+/**
+ * Deletes abandoned `PENDING:` reservation rows older than 5 minutes so crashed
+ * requests never permanently consume the 10-customer global cap.
+ */
+export async function pruneStalePendingSaveOffers(
+  tx: DbOrTx,
+  now: Date = new Date()
+): Promise<void> {
+  const staleCutoff = new Date(now.getTime() - PENDING_SAVE_OFFER_TTL_MS);
+  await tx
+    .delete(schema.billingSaveOffers)
+    .where(
+      and(
+        like(schema.billingSaveOffers.code, `${PENDING_SAVE_OFFER_PREFIX}%`),
+        lt(schema.billingSaveOffers.claimedAt, staleCutoff)
+      )
+    );
+}
 
 export interface SaveOfferSpec {
   code: string;
@@ -115,19 +140,32 @@ export async function getSaveOfferStatus(
   organizationId: string,
   interval: BillingInterval | null | undefined,
   hasActivePaidSubscription: boolean,
-  isInFreeTrial = false
+  isInFreeTrial = false,
+  now: Date = new Date()
 ): Promise<SaveOfferStatus> {
   const spec = getSaveOfferSpec(interval);
+  const staleCutoff = new Date(now.getTime() - PENDING_SAVE_OFFER_TTL_MS);
+  const activeClaimCondition = or(
+    notLike(schema.billingSaveOffers.code, `${PENDING_SAVE_OFFER_PREFIX}%`),
+    gte(schema.billingSaveOffers.claimedAt, staleCutoff)
+  );
+
   const [countRes] = await db
     .select({ count: sql<number>`count(*)::int` })
-    .from(schema.billingSaveOffers);
+    .from(schema.billingSaveOffers)
+    .where(activeClaimCondition);
   const totalClaimed = Number(countRes?.count ?? 0);
   const spotsRemaining = Math.max(0, SAVE_OFFER_GLOBAL_CAP - totalClaimed);
 
   const [existingClaim] = await db
     .select({ id: schema.billingSaveOffers.id })
     .from(schema.billingSaveOffers)
-    .where(eq(schema.billingSaveOffers.organizationId, organizationId))
+    .where(
+      and(
+        eq(schema.billingSaveOffers.organizationId, organizationId),
+        activeClaimCondition
+      )
+    )
     .limit(1);
 
   const claimed = Boolean(existingClaim);

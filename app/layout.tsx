@@ -39,7 +39,7 @@ const martianMono = Martian_Mono({
 });
 
 const DESCRIPTION =
-  'Free PDF invoice generator for small businesses & freelancers. 2/day free with no signup, 10/mo watermark-free, or $10/mo Pro w/ WhatsApp & 0% fees.';
+  'Free PDF invoice generator for small businesses & freelancers. 2/day free no signup, 10/mo clean, or $10/mo Pro with 0% fees on Payment Links.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.freeinvoice.live'),
@@ -104,9 +104,6 @@ export const metadata: Metadata = {
       'max-image-preview': 'large',
       'max-snippet': -1,
     },
-  },
-  alternates: {
-    canonical: 'https://www.freeinvoice.live',
   },
   verification: {
     google: 'rjwcAI5BxBAP2_FSZhm98CBFA_NH-p1mbQM2azpEjxs',

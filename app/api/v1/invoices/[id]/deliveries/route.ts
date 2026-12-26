@@ -13,6 +13,7 @@ import {
   parseUuidParam,
   resolveAppOrigin,
 } from '../../../../../../lib/server/http';
+import { assertPermission } from '../../../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -24,6 +25,7 @@ export async function GET(
 ) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'invoice:read');
     const { id } = await context.params;
     const invoiceId = parseUuidParam(id);
 

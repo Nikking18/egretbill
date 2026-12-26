@@ -89,8 +89,8 @@ export function parseSelectionText(rawText) {
   const phoneMatch = /(\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/.exec(text);
   if (phoneMatch) result.clientPhone = cleanText(phoneMatch[0], 40);
 
-  const poMatch = /\b(?:PO|P\.O\.|Purchase\s*Order)\s*(?:#|No\.?)?\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{1,28})/i.exec(text);
-  if (poMatch) result.poNumber = cleanText(poMatch[1], 40);
+  const poMatch = /\b(?:(PO-[A-Za-z0-9\-/]*\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*[:\-]?|\s*:\s*|\s+-\s+|\s+)\s*([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i.exec(text);
+  if (poMatch) result.poNumber = cleanText(poMatch[1] || poMatch[2], 40);
 
   const taxMatch = /\b(?:sales\s*tax|tax|VAT|GST|HST|QST)\s*[:@]?\s*(\d{1,2}(?:\.\d{1,3})?)\s*%/i.exec(text);
   if (taxMatch) {
@@ -117,25 +117,36 @@ export function parseSelectionText(rawText) {
     result.currencyCode = 'USD';
   }
 
-  const qtyRateMatch = /(\d+(?:\.\d+)?)\s*(hrs?|hours?|days?|units?|items?)?\s*(?:@|at|x|×)\s*(?:CA\$|AU\$|NZ\$|[$£€₹])?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(text);
-  if (qtyRateMatch) {
-    result.quantity = Number(qtyRateMatch[1]);
-    result.unitPrice = Number(qtyRateMatch[3].replace(/,/g, ''));
-    result.description = cleanText(
-      text.split('\n').find((l) => l.includes(qtyRateMatch[0])) || 'Services rendered',
-      160
-    );
+  const qtyOfDescMatch = /(\d+(?:\.\d+)?)\s*(hrs?|hours?|days?|units?|items?)\s+of\s+([^\n@]+?)\s+(?:@|at)\s*(?:CA\$|AU\$|NZ\$|[$£€₹])?\s*([\d,]+(?:\.\d{1,2})?)(?:\s*\/\s*(?:hr|hour|day|item|unit))?/i.exec(text);
+  if (qtyOfDescMatch) {
+    result.quantity = Number(qtyOfDescMatch[1]);
+    result.unitPrice = Number(qtyOfDescMatch[4].replace(/,/g, ''));
+    const unitRaw = qtyOfDescMatch[2].toLowerCase();
+    if (/^(hr|hrs|hour|hours)$/.test(unitRaw)) result.unitType = 'hour';
+    else if (/^(day|days)$/.test(unitRaw)) result.unitType = 'day';
+    else result.unitType = 'item';
+    result.description = cleanText(qtyOfDescMatch[3], 160) || 'Services rendered';
   } else {
-    const flatMatch = /(?:CA\$|AU\$|NZ\$|[$£€₹])\s*([\d,]+(?:\.\d{1,2})?)/.exec(text);
-    if (flatMatch) {
-      const amt = Number(flatMatch[1].replace(/,/g, ''));
-      if (Number.isFinite(amt) && amt > 0) {
-        result.quantity = 1;
-        result.unitPrice = amt;
-        result.description = cleanText(
-          text.split('\n').find((l) => l.includes(flatMatch[0])) || 'Services rendered',
-          160
-        );
+    const qtyRateMatch = /(\d+(?:\.\d+)?)\s*(hrs?|hours?|days?|units?|items?)?\s*(?:@|at|x|×)\s*(?:CA\$|AU\$|NZ\$|[$£€₹])?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(text);
+    if (qtyRateMatch) {
+      result.quantity = Number(qtyRateMatch[1]);
+      result.unitPrice = Number(qtyRateMatch[3].replace(/,/g, ''));
+      result.description = cleanText(
+        text.split('\n').find((l) => l.includes(qtyRateMatch[0])) || 'Services rendered',
+        160
+      );
+    } else {
+      const flatMatch = /(?:CA\$|AU\$|NZ\$|[$£€₹])\s*([\d,]+(?:\.\d{1,2})?)/.exec(text);
+      if (flatMatch) {
+        const amt = Number(flatMatch[1].replace(/,/g, ''));
+        if (Number.isFinite(amt) && amt > 0) {
+          result.quantity = 1;
+          result.unitPrice = amt;
+          result.description = cleanText(
+            text.split('\n').find((l) => l.includes(flatMatch[0])) || 'Services rendered',
+            160
+          );
+        }
       }
     }
   }
@@ -160,8 +171,16 @@ export function buildPrefillUrl(fields = {}) {
     params.set('sp_currency', String(fields.currencyCode).toUpperCase());
   }
   if (fields.taxRate !== undefined && Number.isFinite(Number(fields.taxRate))) {
-    const t = Math.min(100, Math.max(0, Number(fields.taxRate)));
+    const t = Math.min(100, Math.max(0, Math.round(Number(fields.taxRate) * 1000) / 1000));
     if (t > 0) params.set('sp_tax', String(t));
+  }
+  if (fields.secondaryTaxRate !== undefined && Number.isFinite(Number(fields.secondaryTaxRate))) {
+    const st = Math.min(100, Math.max(0, Math.round(Number(fields.secondaryTaxRate) * 1000) / 1000));
+    if (st > 0) params.set('sp_secondary_tax', String(st));
+  }
+  if (fields.secondaryTaxLabel) {
+    const lbl = cleanText(fields.secondaryTaxLabel, 40);
+    if (lbl) params.set('sp_secondary_label', lbl);
   }
   if (fields.description) params.set('sp_desc', cleanText(fields.description, 160));
   if (fields.quantity !== undefined && Number.isFinite(Number(fields.quantity)) && Number(fields.quantity) > 0) {

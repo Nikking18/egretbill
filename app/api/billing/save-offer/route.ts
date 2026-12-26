@@ -1,8 +1,10 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { getBillingProvider } from '../../../../lib/billing/dodo';
 import {
   getSaveOfferSpec,
   lockSaveOfferAllocation,
+  PENDING_SAVE_OFFER_PREFIX,
+  pruneStalePendingSaveOffers,
   SAVE_OFFER_GLOBAL_CAP,
 } from '../../../../lib/billing/retention';
 import { writeAuditLog } from '../../../../lib/server/audit';
@@ -70,17 +72,30 @@ export async function POST(req: Request) {
 
     const spec = getSaveOfferSpec(ctx.organization.billingInterval);
     const db = getDb();
+    const now = new Date();
 
-    const result = await db.transaction(async (tx) => {
+    // Phase 1: Acquire advisory lock, prune expired PENDING: spots, reserve spot, commit BEFORE Dodo HTTP.
+    const reservation = await db.transaction(async (tx) => {
       await lockSaveOfferAllocation(tx);
+      await pruneStalePendingSaveOffers(tx, now);
 
       const [existingClaim] = await tx
-        .select({ id: schema.billingSaveOffers.id })
+        .select({
+          id: schema.billingSaveOffers.id,
+          code: schema.billingSaveOffers.code,
+        })
         .from(schema.billingSaveOffers)
         .where(eq(schema.billingSaveOffers.organizationId, ctx.organization.id))
         .limit(1);
 
       if (existingClaim) {
+        if (existingClaim.code.startsWith(PENDING_SAVE_OFFER_PREFIX)) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'Your retention discount claim is already being processed. Please wait a moment and try again.'
+          );
+        }
         throw new ApiError(
           409,
           'save_offer_already_claimed',
@@ -101,64 +116,128 @@ export async function POST(req: Request) {
         );
       }
 
-      // Apply discount inside Dodo first (replaces EARLY25; rolls back DB spot on failure).
+      const [inserted] = await tx
+        .insert(schema.billingSaveOffers)
+        .values({
+          organizationId: ctx.organization.id,
+          userId: ctx.user.id,
+          subscriptionId,
+          code: `${PENDING_SAVE_OFFER_PREFIX}${spec.code}`,
+          discountPercent: spec.discountPercent,
+          cycles: spec.cycles,
+          claimedAt: now,
+        })
+        .returning({ id: schema.billingSaveOffers.id });
+
+      return {
+        id: inserted.id,
+        spotsRemaining: Math.max(0, SAVE_OFFER_GLOBAL_CAP - (totalClaimed + 1)),
+      };
+    });
+
+    // Phase 2: Call Dodo outside all Postgres locks/transactions.
+    try {
       await provider.applySubscriptionDiscount({
         subscriptionId,
         discountCode: spec.code,
       });
+    } catch (err) {
+      await db
+        .delete(schema.billingSaveOffers)
+        .where(
+          and(
+            eq(schema.billingSaveOffers.id, reservation.id),
+            like(schema.billingSaveOffers.code, `${PENDING_SAVE_OFFER_PREFIX}%`)
+          )
+        )
+        .catch((cleanupErr) => {
+          console.error('[billing/save-offer] failed to release pending reservation:', cleanupErr);
+        });
+      throw err;
+    }
 
-      // If the user had already scheduled cancellation, resume their plan automatically.
-      if (ctx.organization.cancelAtPeriodEnd) {
+    let cancelResumeFailed = false;
+    if (ctx.organization.cancelAtPeriodEnd) {
+      try {
         await provider.cancelSubscriptionAtPeriodEnd({
           subscriptionId,
           cancelAtPeriodEnd: false,
         });
+      } catch (resumeErr) {
+        cancelResumeFailed = true;
+        console.error('[billing/save-offer] reconciliation_needed: discount applied but resume failed', {
+          organizationId: ctx.organization.id,
+          subscriptionId,
+          code: spec.code,
+          error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),
+        });
       }
+    }
 
-      const now = new Date();
-      await tx.insert(schema.billingSaveOffers).values({
-        organizationId: ctx.organization.id,
-        userId: ctx.user.id,
-        subscriptionId,
-        code: spec.code,
-        discountPercent: spec.discountPercent,
-        cycles: spec.cycles,
-        claimedAt: now,
+    // Phase 3: Finalize spot & audit log in a short DB transaction.
+    const finalizedAt = new Date();
+    try {
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.billingSaveOffers)
+          .set({
+            code: spec.code,
+            claimedAt: finalizedAt,
+          })
+          .where(eq(schema.billingSaveOffers.id, reservation.id));
+
+        await tx
+          .update(schema.organization)
+          .set({
+            ...(cancelResumeFailed ? {} : { cancelAtPeriodEnd: false }),
+            saveOfferClaimedAt: finalizedAt,
+            saveOfferCode: spec.code,
+            updatedAt: finalizedAt,
+          })
+          .where(eq(schema.organization.id, ctx.organization.id));
+
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'billing.save_offer_claimed',
+            entityType: 'organization',
+            entityId: ctx.organization.id,
+            diff: {
+              code: spec.code,
+              discountPercent: spec.discountPercent,
+              cycles: spec.cycles,
+              ...(cancelResumeFailed ? { cancelResumePendingReconciliation: true } : {}),
+            },
+            req,
+          },
+          tx
+        );
       });
-
-      await tx
-        .update(schema.organization)
-        .set({
-          cancelAtPeriodEnd: false,
-          saveOfferClaimedAt: now,
-          saveOfferCode: spec.code,
-          updatedAt: now,
-        })
-        .where(eq(schema.organization.id, ctx.organization.id));
-
-      await writeAuditLog(
+    } catch (phase3Err) {
+      console.error(
+        '[billing/save-offer] reconciliation_needed: Dodo discount applied but Phase 3 DB finalize failed',
         {
           organizationId: ctx.organization.id,
-          actorUserId: ctx.user.id,
-          actorType: 'user',
-          actorRole: ctx.role,
-          action: 'billing.save_offer_claimed',
-          entityType: 'organization',
-          entityId: ctx.organization.id,
-          diff: {
-            code: spec.code,
-            discountPercent: spec.discountPercent,
-            cycles: spec.cycles,
-          },
-          req,
-        },
-        tx
+          subscriptionId,
+          reservationId: reservation.id,
+          code: spec.code,
+          error: phase3Err instanceof Error ? phase3Err.message : String(phase3Err),
+        }
       );
-
-      return {
-        spotsRemaining: Math.max(0, SAVE_OFFER_GLOBAL_CAP - (totalClaimed + 1)),
-      };
-    });
+      await db
+        .update(schema.organization)
+        .set({
+          saveOfferClaimedAt: finalizedAt,
+          saveOfferCode: spec.code,
+          updatedAt: finalizedAt,
+        })
+        .where(eq(schema.organization.id, ctx.organization.id))
+        .catch(() => {});
+      throw phase3Err;
+    }
 
     return jsonNoStore({
       ok: true,
@@ -166,7 +245,7 @@ export async function POST(req: Request) {
       discountPercent: spec.discountPercent,
       cycles: spec.cycles,
       label: spec.label,
-      spotsRemaining: result.spotsRemaining,
+      spotsRemaining: reservation.spotsRemaining,
     });
   } catch (err) {
     return handleApiError(err);

@@ -1,4 +1,4 @@
-import { Resend } from 'resend';
+import { getResendClient, withResendTimeout } from './email';
 import { sanitizeSafeUrl } from './schemas';
 
 export type DefaultReminderBucket = '-3d' | '+1d' | '+7d' | '+14d';
@@ -196,7 +196,7 @@ export async function sendReminderEmail(params: {
     return { id: devId, delivered: true, simulated: true };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const from = resolveFromAddress(safeBiz);
   const payButton = safePaymentLink
     ? `<a href="${escapeHtml(safePaymentLink)}" style="display:inline-block;background:#047857;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:4px;font-weight:700;font-size:14px;margin-right:10px;">Pay Now</a>`
@@ -252,14 +252,18 @@ export async function sendReminderEmail(params: {
     </div>
   `;
 
-  const { data, error } = await resend.emails.send({
-    from,
-    to: params.to,
-    replyTo: params.replyTo?.trim() || undefined,
-    subject: copy.subject,
-    text,
-    html,
-  });
+  const { data, error } = await withResendTimeout(
+    resend.emails.send({
+      from,
+      to: params.to,
+      replyTo: params.replyTo?.trim() || undefined,
+      subject: copy.subject,
+      tags: [{ name: 'category', value: 'invoice_delivery' }],
+      text,
+      html,
+    }),
+    'reminder.send'
+  );
 
   if (error) {
     throw new Error(error.message || 'Failed to send AR reminder email.');
@@ -311,7 +315,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
     return { id: devId, delivered: true, simulated: true };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const from = resolveFromAddress(safeBiz);
   const payButton = safePaymentLink
     ? `<a href="${escapeHtml(safePaymentLink)}" style="display:inline-block;background:#047857;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:4px;font-weight:700;font-size:14px;margin-right:10px;">Pay Now</a>`
@@ -363,24 +367,28 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
     </div>
   `;
 
-  const { data, error } = await resend.emails.send({
-    from,
-    to: params.to,
-    replyTo: params.replyTo?.trim() || undefined,
-    subject,
-    text,
-    html,
-    ...(params.pdfFilename && params.pdfBuffer && params.pdfBuffer.byteLength > 0
-      ? {
-          attachments: [
-            {
-              filename: params.pdfFilename,
-              content: params.pdfBuffer,
-            },
-          ],
-        }
-      : {}),
-  });
+  const { data, error } = await withResendTimeout(
+    resend.emails.send({
+      from,
+      to: params.to,
+      replyTo: params.replyTo?.trim() || undefined,
+      subject,
+      tags: [{ name: 'category', value: 'invoice_delivery' }],
+      text,
+      html,
+      ...(params.pdfFilename && params.pdfBuffer && params.pdfBuffer.byteLength > 0
+        ? {
+            attachments: [
+              {
+                filename: params.pdfFilename,
+                content: params.pdfBuffer,
+              },
+            ],
+          }
+        : {}),
+    }),
+    'recurring.send'
+  );
 
   if (error) {
     throw new Error(error.message || 'Failed to send recurring invoice email.');

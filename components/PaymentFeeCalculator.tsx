@@ -103,15 +103,15 @@ export function PaymentFeeCalculator() {
             <input
               id="fee-calc-revenue-slider"
               type="range"
-              min={5000}
+              min={0}
               max={500000}
-              step={5000}
-              value={Math.min(500000, Math.max(5000, annualRevenue))}
+              step={1000}
+              value={Math.min(500000, Math.max(0, annualRevenue))}
               onChange={(e) => setAnnualRevenue(Number(e.target.value))}
               className="w-full accent-[#112A1F] cursor-pointer"
             />
             <div className="flex justify-between text-[11px] font-mono text-slate-500">
-              <span>{currency.symbol}5,000</span>
+              <span>{currency.symbol}0</span>
               <span>{currency.symbol}100,000</span>
               <span>{currency.symbol}250,000</span>
               <span>{currency.symbol}500,000+</span>

@@ -6,7 +6,8 @@ import {
   verifyResendWebhookSignature,
 } from '../../../../lib/server/delivery';
 import { forwardInboundSupportEmail } from '../../../../lib/server/email';
-import { jsonNoStore } from '../../../../lib/server/http';
+import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import {
   claimWebhookEvent,
   finalizeWebhookEvent,
@@ -36,7 +37,27 @@ interface ResendWebhookPayload {
     to?: string[];
     subject?: string;
     bounce?: { message?: string };
+    tags?: Record<string, string> | Array<{ name?: string; value?: string }>;
   };
+}
+
+function extractTagCategory(
+  tags: NonNullable<ResendWebhookPayload['data']>['tags']
+): string | null {
+  if (!tags) return null;
+  if (Array.isArray(tags)) {
+    for (const item of tags) {
+      if (item?.name === 'category' && typeof item.value === 'string') {
+        return item.value.trim();
+      }
+    }
+    return null;
+  }
+  if (typeof tags === 'object') {
+    const val = (tags as Record<string, unknown>).category;
+    return typeof val === 'string' ? val.trim() : null;
+  }
+  return null;
 }
 
 function mapResendEventToStatus(
@@ -57,6 +78,17 @@ function mapResendEventToStatus(
 }
 
 export async function POST(req: Request) {
+  try {
+    await enforceRateLimit({
+      key: `wh:resend:${ipRateLimitIdentifier(req)}`,
+      limit: 300,
+      windowSeconds: 60,
+      req,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+
   let rawBody: string;
   try {
     rawBody = await req.text();
@@ -165,8 +197,25 @@ export async function POST(req: Request) {
         .limit(1);
 
       if (!existing) {
+        const category = extractTagCategory(payload.data?.tags);
+        const isRecentInvoiceDelivery =
+          category === 'invoice_delivery' &&
+          eventTimestamp !== null &&
+          now.getTime() - eventTimestamp.getTime() < 120_000 &&
+          eventTimestamp.getTime() - now.getTime() <= 60_000;
+
+        if (isRecentInvoiceDelivery) {
+          await finalizeWebhookEvent(
+            claim.event.id,
+            'failed',
+            { lastError: 'delivery_row_not_ready', processedAt: now },
+            tx
+          );
+          return { matched: false as const, retryableRace: true as const };
+        }
+
         await finalizeWebhookEvent(claim.event.id, 'processed', { processedAt: now }, tx);
-        return { matched: false as const };
+        return { matched: false as const, retryableRace: false as const };
       }
 
       // Out-of-order guard inside row-locked tx: compare incoming Svix timestamp against last processed webhook for this emailId
@@ -249,6 +298,9 @@ export async function POST(req: Request) {
     });
 
     if (!outcome.matched) {
+      if (outcome.retryableRace) {
+        return jsonNoStore({ error: 'delivery_not_ready' }, 500);
+      }
       return jsonNoStore({ received: true, matched: false });
     }
     return jsonNoStore({

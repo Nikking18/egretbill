@@ -17,7 +17,7 @@ import {
   serializeClient,
   serializeProfile,
 } from './serializers';
-import { getObjectStorage } from './storage';
+import { loadOrgLogoDataUri } from './logo';
 
 export interface TaxYearRangeFilter {
   taxYear: number;
@@ -98,6 +98,7 @@ export interface StatementPaidItem {
   grandTotal: number;
   amountPaid: number;
   paidAt: string | null;
+  sentAt?: string | null;
   payments: PublicPaidReceiptPayment[];
 }
 
@@ -115,6 +116,7 @@ export interface StatementEstimateItem {
   grandTotal: number;
   estimateApprovedAt: string | null;
   estimateApprovedBy: string | null;
+  sentAt?: string | null;
 }
 
 export function resolveTaxYearRange(
@@ -360,6 +362,7 @@ export async function buildClientStatementData(
             ? inv.estimateApprovedAt.toISOString()
             : null,
           estimateApprovedBy: inv.estimateApprovedBy ?? null,
+          sentAt: inv.sentAt ? inv.sentAt.toISOString() : null,
         });
       }
       continue;
@@ -392,6 +395,7 @@ export async function buildClientStatementData(
         grandTotal: fromMinorUnits(inv.grandTotalMu, cc),
         amountPaid: fromMinorUnits(inv.amountPaidMu, cc),
         paidAt: latestPaidAt,
+        sentAt: inv.sentAt ? inv.sentAt.toISOString() : null,
         payments: invPayments,
       });
     }
@@ -587,17 +591,9 @@ export async function loadPublicStatementByToken(
   const entitlements = getEntitlements(effectivePlan);
   const profile = serializeProfile(profileRow);
 
-  let logoBase64 = '';
-  if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-    try {
-      const stored = await getObjectStorage().get(profileRow.logoStorageKey);
-      if (stored) {
-        logoBase64 = `data:image/png;base64,${stored.body.toString('base64')}`;
-      }
-    } catch {
-      // Non-fatal: statement still renders without logo
-    }
-  }
+  const logoBase64 = entitlements.logoOnExport
+    ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
+    : '';
 
   profile.logoUrl = null;
   profile.logoBase64 = logoBase64;
@@ -605,6 +601,53 @@ export async function loadPublicStatementByToken(
   profile.defaultTerms = '';
   profile.defaultPaymentLink = '';
   profile.emailVerified = undefined;
+
+  const isFreePlan = effectivePlan === 'free';
+  const keepForFreeDowngrade = (item: { sentAt?: string | null; status: string }) =>
+    item.status !== 'Draft' && (item.sentAt != null || item.status === 'Paid');
+
+  const openInvoices = isFreePlan
+    ? statementData.openInvoices.filter(keepForFreeDowngrade)
+    : statementData.openInvoices;
+  const paidInvoices = isFreePlan
+    ? statementData.paidInvoices.filter(keepForFreeDowngrade)
+    : statementData.paidInvoices;
+  const estimates = isFreePlan
+    ? statementData.estimates.filter(keepForFreeDowngrade)
+    : statementData.estimates;
+
+  const openBalanceByCurrency: Record<string, OpenCurrencyBalance> = {};
+  if (isFreePlan) {
+    for (const inv of openInvoices) {
+      const code = inv.currencyCode;
+      let bucket = openBalanceByCurrency[code];
+      if (!bucket) {
+        bucket = {
+          currencyCode: code,
+          currencySymbol: inv.currencySymbol,
+          invoiceCount: 0,
+          invoicedMu: 0,
+          paidMu: 0,
+          balanceDueMu: 0,
+          invoiced: 0,
+          paid: 0,
+          balanceDue: 0,
+        };
+        openBalanceByCurrency[code] = bucket;
+      }
+      bucket.invoiceCount += 1;
+      bucket.invoicedMu += inv.grandTotalMu;
+      bucket.paidMu += inv.amountPaidMu;
+      bucket.balanceDueMu += inv.balanceDueMu;
+    }
+    for (const [code, bucket] of Object.entries(openBalanceByCurrency)) {
+      bucket.invoiced = fromMinorUnits(bucket.invoicedMu, code);
+      bucket.paid = fromMinorUnits(bucket.paidMu, code);
+      bucket.balanceDue = fromMinorUnits(bucket.balanceDueMu, code);
+    }
+  } else {
+    Object.assign(openBalanceByCurrency, statementData.openBalanceByCurrency);
+  }
 
   const stripeConnectChargesEnabled = Boolean(row.org.stripeConnectChargesEnabled);
   const stripeConnectAccountId = row.org.stripeConnectAccountId?.trim() || null;
@@ -631,10 +674,10 @@ export async function loadPublicStatementByToken(
     watermark: entitlements.watermark,
     allowLogoOnExport: entitlements.logoOnExport,
     logoBase64,
-    openInvoices: statementData.openInvoices,
-    paidInvoices: statementData.paidInvoices,
-    estimates: statementData.estimates,
-    openBalanceByCurrency: statementData.openBalanceByCurrency,
+    openInvoices,
+    paidInvoices,
+    estimates,
+    openBalanceByCurrency,
     stripeConnectChargesEnabled,
     stripeConnectAccountId,
     onlinePayEnabled,

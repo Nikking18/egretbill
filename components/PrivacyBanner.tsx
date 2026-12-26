@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, HardDrive, Cloud, Download, Trash2, X } from 'lucide-react';
 import { useTranslation } from '../lib/i18n/LanguageContext';
@@ -56,23 +56,54 @@ interface PrivacyModalProps {
 
 export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalProps) {
   const { t } = useTranslation();
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearingLocalData, setClearingLocalData] = useState(false);
+  const cancelClearBtnRef = useRef<HTMLButtonElement>(null);
+  const clearTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeConfirmClear = useCallback(() => {
+    if (clearingLocalData) return;
+    setConfirmClearOpen(false);
+    const trigger = clearTriggerRef.current;
+    if (trigger) {
+      requestAnimationFrame(() => trigger.focus());
+    }
+  }, [clearingLocalData]);
+
+  const handleCloseModal = useCallback(() => {
+    if (clearingLocalData) return;
+    setConfirmClearOpen(false);
+    onClose();
+  }, [clearingLocalData, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (confirmClearOpen) {
+        e.preventDefault();
+        closeConfirmClear();
+      } else {
+        handleCloseModal();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, confirmClearOpen, closeConfirmClear, handleCloseModal]);
+
+  useEffect(() => {
+    if (confirmClearOpen) {
+      cancelClearBtnRef.current?.focus();
+    }
+  }, [confirmClearOpen]);
 
   if (!isOpen) return null;
 
   const isCloud = mode === 'cloud';
 
-  const handleClearLocalData = async () => {
+  const executeClearLocalData = async () => {
     if (typeof window === 'undefined') return;
-    if (!window.confirm(t('confirmClearLocalData'))) return;
+    setClearingLocalData(true);
     try {
       const toRemove: string[] = [];
       for (let i = 0; i < window.localStorage.length; i += 1) {
@@ -113,14 +144,14 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
       aria-modal="true"
       aria-labelledby="privacy-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleCloseModal();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto font-sans"
     >
       <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-2xl relative space-y-5">
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleCloseModal}
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           aria-label="Close"
         >
@@ -185,14 +216,15 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
           <div className="flex flex-wrap items-center gap-3">
             <Link
               href="/privacy"
-              onClick={onClose}
+              onClick={handleCloseModal}
               className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2"
             >
               Read the full privacy policy
             </Link>
             <button
+              ref={clearTriggerRef}
               type="button"
-              onClick={() => void handleClearLocalData()}
+              onClick={() => setConfirmClearOpen(true)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -201,13 +233,62 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseModal}
             className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-white bg-[#0F172A] hover:bg-slate-800 rounded-lg shadow-xs transition-colors cursor-pointer"
           >
             {t('privacyModalBtnUnderstand')}
           </button>
         </div>
       </div>
+
+      {confirmClearOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-clear-local-title"
+          aria-describedby="confirm-clear-local-desc"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeConfirmClear();
+          }}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div className="space-y-1.5">
+              <h4
+                id="confirm-clear-local-title"
+                className="text-sm font-bold text-slate-900"
+              >
+                Clear local browser data?
+              </h4>
+              <p
+                id="confirm-clear-local-desc"
+                className="text-xs text-slate-600 leading-relaxed"
+              >
+                {t('confirmClearLocalData')}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                ref={cancelClearBtnRef}
+                type="button"
+                disabled={clearingLocalData}
+                onClick={closeConfirmClear}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {t('btnCancel')}
+              </button>
+              <button
+                type="button"
+                disabled={clearingLocalData}
+                onClick={() => void executeClearLocalData()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {clearingLocalData ? 'Clearing...' : t('btnClearLocalData')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

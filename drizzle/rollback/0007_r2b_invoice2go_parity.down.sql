@@ -2,6 +2,20 @@
 -- Safe on existing invoice, client, and organization data: only drops new tables/columns and restores the 2-column payments unique index.
 
 DROP INDEX IF EXISTS "payments_provider_payment_uidx";
+-- Preserve all multi-invoice payment rows while ensuring (provider, provider_payment_id) uniqueness before restoring the 2-column unique index.
+WITH ranked AS (
+  SELECT "id",
+         ROW_NUMBER() OVER (
+           PARTITION BY "provider", "provider_payment_id"
+           ORDER BY "created_at" ASC, "id" ASC
+         ) AS rn
+  FROM "payments"
+  WHERE "provider_payment_id" IS NOT NULL
+)
+UPDATE "payments" AS p
+SET "provider_payment_id" = NULL
+FROM ranked AS r
+WHERE p."id" = r."id" AND r.rn > 1;
 CREATE UNIQUE INDEX "payments_provider_payment_uidx" ON "payments" USING btree ("provider","provider_payment_id") WHERE "payments"."provider_payment_id" IS NOT NULL;
 
 DROP INDEX IF EXISTS "invoice_attachments_org_invoice_idx";

@@ -521,7 +521,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I give my accountant or bookkeeper read-only access to team invoices?',
     metaTitle: 'Read-Only Accountant Access for Team Invoices (2026)',
     metaDescription:
-      'Invite your bookkeeper or CPA with up to 5 free Accountant & Approver seats on Free Invoice Business ($19.99/mo for 3 paid seats across 6 roles) — no shared passwords.',
+      'Invite your bookkeeper or CPA with up to 5 free Accountant & Approver seats on Free Invoice Business ($19.99/mo, 3 paid seats, 6 roles).',
     keywords: [
       'give accountant read only invoice access',
       'read only viewer role invoice software',
@@ -761,7 +761,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I export my freelance or agency invoices to CSV for Excel, QuickBooks, or my accountant?',
     metaTitle: 'Export Invoices to CSV for Excel & QuickBooks (2026)',
     metaDescription:
-      'Export your invoice ledger in 1 click to an Excel-ready 15-column CSV spreadsheet or JSON on Free Invoice ($0 Guest/Free, $10/mo Pro, or free Business Accountant seat).',
+      'Export your invoice ledger in 1 click to an Excel-ready 15-column CSV or JSON on Free Invoice ($0 Guest/Free, $10/mo Pro, or free Accountant seat).',
     keywords: [
       'export invoices to csv for accountant',
       'invoice generator with csv export',

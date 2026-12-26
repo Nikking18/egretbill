@@ -212,6 +212,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'Wave offers a $0 Starter plan (unlimited invoicing + manual bookkeeping) and a $19/mo ($190/yr) Pro plan for automated bank feeds, receipt capture, and reminders. Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by Wave Financial Inc. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'Wave Pricing (waveapps.com/pricing)',
+        url: 'https://www.waveapps.com/pricing',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'No-Signup Instant Mode',
@@ -297,6 +306,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'Invoice Simple prices by monthly invoice cap: Essentials ~$6.99/mo (3 invoices/mo), Plus ~$14.99/mo (10 invoices/mo), and Premium ~$21.99/mo for unlimited invoices. Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by Invoice Simple. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'Invoice Simple Pricing (invoicesimple.com/pricing)',
+        url: 'https://www.invoicesimple.com/pricing',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Free Tier Without Credit Card',
@@ -371,6 +389,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'Zoho Invoice is $0 free (subject to annual caps around ~500 invoices/year, ~2–3 users, and "Powered by Zoho Invoice" footer branding, with Zoho Books/Billing as paid upgrade paths). Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by Zoho Corporation. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'Zoho Invoice Pricing (zoho.com/invoice/pricing)',
+        url: 'https://www.zoho.com/invoice/pricing/',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Start Without Creating an Account',
@@ -445,6 +472,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'FreshBooks standard list pricing starts at ~$23/mo for Lite (capped at 5 billable clients, 1 user), ~$43/mo for Plus (50 clients), and ~$70/mo for Premium (unlimited clients), plus ~$11/mo per additional team member. Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by FreshBooks. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'FreshBooks Pricing (freshbooks.com/pricing)',
+        url: 'https://www.freshbooks.com/pricing',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Free Forever Option',
@@ -518,6 +554,20 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'PayPal Invoicing has a $0 monthly software fee, but charges standard merchant processing fees when clients pay online — typically ~2.99%–3.49% + a fixed fee (such as $0.49 in the US) plus additional international cross-border and currency conversion spreads (~3%–4% FX markup). Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by PayPal Holdings, Inc. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'PayPal Invoicing (paypal.com)',
+        url: 'https://www.paypal.com/us/business/accept-payments/invoice',
+        accessedDate: 'December 2026',
+      },
+      {
+        label: 'PayPal Merchant Fees (paypal.com)',
+        url: 'https://www.paypal.com/us/webapps/mpp/merchant-fees',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Platform / Transaction Fee',
@@ -613,6 +663,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'QuickBooks Online US standard list pricing starts at ~$35–$38/month for Simple Start (1 user), ~$65–$75/month for Essentials (3 users), and ~$99–$115/month for Plus (5 users), after any introductory 3-month promotional discount expires. Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by Intuit Inc. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'QuickBooks Online Pricing (quickbooks.intuit.com/pricing)',
+        url: 'https://quickbooks.intuit.com/pricing/',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Free Forever Option & No-Signup Mode',
@@ -706,6 +765,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'Square Invoices offers a $0/month Free software tier and Square Invoices Plus at ~$20/month for custom fields, milestone schedules, and auto-converting estimates, while charging merchant card processing fees (~2.9%–3.3% + $0.30 online, ~3.5% + $0.15 card-on-file/keyed). Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by Block, Inc. or Square. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'Square Invoices Pricing (squareup.com/us/en/invoices/pricing)',
+        url: 'https://squareup.com/us/en/invoices/pricing',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Platform / Transaction Fees',
@@ -802,6 +870,15 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     priceCheckedDate: PRICES_VERIFIED_DATE,
     competitorPricingSummary:
       'Xero standard US/global pricing tiers start at ~$20–$25/month for Early/Starter (hard-capped at 20 invoices/quotes and 5 bills per month), ~$47/month for Growing (unlimited invoices and bulk bank reconciliation), and ~$80/month for Established (adding multi-currency and expenses). Prices current as of December 2026.',
+    nonAffiliationNote:
+      'Independent comparison. Free Invoice is not affiliated with, endorsed by, or sponsored by Xero Limited. Trademarks belong to their respective owners.',
+    sources: [
+      {
+        label: 'Xero Pricing Plans (xero.com/us/pricing-plans)',
+        url: 'https://www.xero.com/us/pricing-plans/',
+        accessedDate: 'December 2026',
+      },
+    ],
     rows: [
       {
         criterion: 'Free Forever Tier & No-Signup Mode',

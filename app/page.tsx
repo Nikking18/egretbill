@@ -7,14 +7,14 @@ import { safeJsonLd } from '../lib/safeJsonLd';
 export const metadata: Metadata = {
   title: 'Free Invoice Generator — 0% Fees, No Signup PDF (2026)',
   description:
-    'Make crisp PDF invoices in 60 seconds with 0% platform fees. 2 PDFs/day free with no signup, 10 clean PDFs/mo free, or $8/mo Pro billed yearly.',
+    'Make crisp PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. 2 PDFs/day free no signup, 10 clean PDFs/mo free, or $8/mo Pro.',
   alternates: {
     canonical: 'https://www.freeinvoice.live',
   },
   openGraph: {
     title: 'Free Invoice Generator for Small Business — No-Signup PDF Invoice Maker',
     description:
-      'Create and download crisp PDF invoices in 60 seconds with zero signup. $0 Free Account removes watermarks (10/mo); Pro ($10/mo) unlocks unlimited PDFs, custom logos, Email & WhatsApp.',
+      'Create and download crisp PDF invoices in 60s with zero signup and 0% platform fee on Payment Links & bank transfers (no platform markup). $0 Free Account removes watermarks (10/mo); Pro ($10/mo) unlocks unlimited PDFs, Email & WhatsApp.',
     url: 'https://www.freeinvoice.live',
     siteName: 'Free Invoice',
     locale: 'en_US',
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Free Invoice Generator for Small Business — No-Signup PDF Maker',
     description:
-      'Build and download small-business PDF invoices in 60s. $0 no-signup Guest Mode, $0 Free Account (10 watermark-free PDFs/mo), $10/mo Pro unlimited + Email & WhatsApp.',
+      'Build small-business PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10 clean PDFs/mo), $10/mo Pro.',
   },
 };
 

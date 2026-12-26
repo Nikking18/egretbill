@@ -125,47 +125,54 @@ export const verification = pgTable(
   (t) => [index('verification_identifier_idx').on(t.identifier)]
 );
 
-export const organization = pgTable('organization', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  slug: text('slug').notNull().unique(),
-  logo: text('logo'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  metadata: text('metadata'),
-  // --- Custom SaaS columns (all input: false in Better Auth org plugin) ---
-  type: text('type', { enum: ['personal', 'team'] }).notNull().default('personal'),
-  plan: text('plan', { enum: ['free', 'pro', 'business'] }).notNull().default('free'),
-  subscriptionStatus: text('subscription_status', {
-    enum: ['active', 'trialing', 'past_due', 'canceled'],
-  })
-    .notNull()
-    .default('active'),
-  trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
-  gracePeriodEndsAt: timestamp('grace_period_ends_at', { withTimezone: true }),
-  seatsPurchased: integer('seats_purchased').notNull().default(1),
-  billingProvider: text('billing_provider'), // 'dodo' | 'paddle' | null
-  billingInterval: text('billing_interval', { enum: ['month', 'year'] }),
-  currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
-  cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
-  billingCustomerId: text('billing_customer_id').unique(),
-  billingSubscriptionId: text('billing_subscription_id').unique(),
-  billingSeatItemId: text('billing_seat_item_id'),
-  saveOfferClaimedAt: timestamp('save_offer_claimed_at', { withTimezone: true }),
-  saveOfferCode: text('save_offer_code'),
-  emailSendingPaused: boolean('email_sending_paused').notNull().default(false),
-  emailPauseReason: text('email_pause_reason'),
-  ftuChecklistDismissedAt: timestamp('ftu_checklist_dismissed_at', { withTimezone: true }),
-  reviewLinkUrl: text('review_link_url'),
-  // R2b Stripe Connect direct client payments (0% FreeInvoice platform fee)
-  stripeConnectAccountId: text('stripe_connect_account_id').unique(),
-  stripeConnectChargesEnabled: boolean('stripe_connect_charges_enabled').notNull().default(false),
-  stripeConnectPayoutsEnabled: boolean('stripe_connect_payouts_enabled').notNull().default(false),
-  stripeConnectDetailsSubmitted: boolean('stripe_connect_details_submitted').notNull().default(false),
-  stripeConnectConnectedAt: timestamp('stripe_connect_connected_at', { withTimezone: true }),
-  // Wave 1B customizable AR payment reminders (nullable -> falls back to [-3, 1, 7, 14])
-  reminderConfigJson: jsonb('reminder_config_json').$type<ReminderConfig | null>(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const organization = pgTable(
+  'organization',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull().unique(),
+    logo: text('logo'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    metadata: text('metadata'),
+    // --- Custom SaaS columns (all input: false in Better Auth org plugin) ---
+    type: text('type', { enum: ['personal', 'team'] }).notNull().default('personal'),
+    plan: text('plan', { enum: ['free', 'pro', 'business'] }).notNull().default('free'),
+    subscriptionStatus: text('subscription_status', {
+      enum: ['active', 'trialing', 'past_due', 'canceled'],
+    })
+      .notNull()
+      .default('active'),
+    trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+    gracePeriodEndsAt: timestamp('grace_period_ends_at', { withTimezone: true }),
+    seatsPurchased: integer('seats_purchased').notNull().default(1),
+    billingProvider: text('billing_provider'), // 'dodo' | 'paddle' | null
+    billingInterval: text('billing_interval', { enum: ['month', 'year'] }),
+    currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
+    cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+    billingCustomerId: text('billing_customer_id').unique(),
+    billingSubscriptionId: text('billing_subscription_id').unique(),
+    billingSeatItemId: text('billing_seat_item_id'),
+    saveOfferClaimedAt: timestamp('save_offer_claimed_at', { withTimezone: true }),
+    saveOfferCode: text('save_offer_code'),
+    emailSendingPaused: boolean('email_sending_paused').notNull().default(false),
+    emailPauseReason: text('email_pause_reason'),
+    ftuChecklistDismissedAt: timestamp('ftu_checklist_dismissed_at', { withTimezone: true }),
+    reviewLinkUrl: text('review_link_url'),
+    // R2b Stripe Connect direct client payments (0% FreeInvoice platform fee)
+    stripeConnectAccountId: text('stripe_connect_account_id').unique(),
+    stripeConnectChargesEnabled: boolean('stripe_connect_charges_enabled').notNull().default(false),
+    stripeConnectPayoutsEnabled: boolean('stripe_connect_payouts_enabled').notNull().default(false),
+    stripeConnectDetailsSubmitted: boolean('stripe_connect_details_submitted').notNull().default(false),
+    stripeConnectConnectedAt: timestamp('stripe_connect_connected_at', { withTimezone: true }),
+    // Wave 1B customizable AR payment reminders (nullable -> falls back to [-3, 1, 7, 14])
+    reminderConfigJson: jsonb('reminder_config_json').$type<ReminderConfig | null>(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('organization_billing_customer_idx').on(t.billingCustomerId),
+    index('organization_email_paused_idx').on(t.emailSendingPaused),
+  ]
+);
 
 export const member = pgTable(
   'member',
@@ -401,6 +408,10 @@ export const invoices = pgTable(
     uniqueIndex('invoices_org_ext_local_uidx').on(t.organizationId, t.externalLocalId),
     index('invoices_org_updated_idx').on(t.organizationId, t.updatedAt),
     index('invoices_org_status_idx').on(t.organizationId, t.status),
+    index('invoices_org_issue_date_idx').on(t.organizationId, t.issueDate),
+    index('invoices_ar_cron_idx')
+      .on(t.status, t.reminderEnabled, t.dueDate)
+      .where(sql`${t.voidedAt} IS NULL AND ${t.balanceDueMu} > 0`),
   ]
 );
 
@@ -552,6 +563,7 @@ export const auditLogs = pgTable(
   },
   (t) => [
     index('audit_logs_org_created_idx').on(t.organizationId, t.createdAt),
+    index('audit_logs_org_action_created_idx').on(t.organizationId, t.action, t.createdAt),
     index('audit_logs_entity_idx').on(t.entityType, t.entityId),
   ]
 );
@@ -624,6 +636,7 @@ export const webhookEvents = pgTable(
   (t) => [
     uniqueIndex('webhook_events_provider_event_uidx').on(t.provider, t.providerEventId),
     index('webhook_events_org_received_idx').on(t.organizationId, t.receivedAt),
+    index('webhook_events_provider_received_idx').on(t.provider, t.receivedAt),
     index('webhook_events_status_idx').on(t.status),
   ]
 );
@@ -691,6 +704,7 @@ export const payments = pgTable(
       .on(t.provider, t.providerPaymentId, t.invoiceId)
       .where(sql`${t.providerPaymentId} IS NOT NULL`),
     index('payments_org_invoice_paid_idx').on(t.organizationId, t.invoiceId, t.paidAt),
+    index('payments_org_status_paid_idx').on(t.organizationId, t.status, t.paidAt),
   ]
 );
 

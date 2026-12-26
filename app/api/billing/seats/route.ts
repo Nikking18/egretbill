@@ -81,7 +81,9 @@ export async function POST(req: Request) {
     }
 
     const db = getDb();
-    const committed = await db.transaction(async (tx) => {
+
+    // Phase 1: Lock org, verify seat allocation constraints, snapshot previous state, release lock.
+    const phase1 = await db.transaction(async (tx) => {
       const [lockedOrg] = await tx
         .select()
         .from(schema.organization)
@@ -120,24 +122,39 @@ export async function POST(req: Request) {
         );
       }
 
-      const result = await provider.updateSubscriptionSeats({
-        subscriptionId: lockedOrg.billingSubscriptionId,
-        interval: lockedOrg.billingInterval === 'year' ? 'year' : 'month',
-        totalSeats: input.seats,
-        existingSeatItemId: lockedOrg.billingSeatItemId,
-      });
+      return {
+        billingSubscriptionId: lockedOrg.billingSubscriptionId,
+        interval: (lockedOrg.billingInterval === 'year' ? 'year' : 'month') as 'year' | 'month',
+        previousSeats: lockedOrg.seatsPurchased,
+        previousSeatItemId: lockedOrg.billingSeatItemId,
+      };
+    });
 
+    // Phase 2: Call Dodo outside all Postgres locks/transactions.
+    const result = await provider.updateSubscriptionSeats({
+      subscriptionId: phase1.billingSubscriptionId,
+      interval: phase1.interval,
+      totalSeats: input.seats,
+      existingSeatItemId: phase1.previousSeatItemId,
+    });
+
+    // Phase 3: Re-lock org, verify no concurrent seat allocation race occurred, persist + audit.
+    const committed = await db.transaction(async (tx) => {
+      const [lockedOrg] = await tx
+        .select()
+        .from(schema.organization)
+        .where(eq(schema.organization.id, ctx.organization.id))
+        .for('update');
+      if (!lockedOrg) {
+        throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+
+      const fresh = await countPaidAllocations(tx, ctx.organization.id, new Date());
       if (result.seatsPurchased < fresh.allocatedSeats) {
-        console.error('[billing/seats] concurrent seat allocation race detected; provider seat reconciliation required', {
-          organizationId: ctx.organization.id,
-          requestedSeats: result.seatsPurchased,
+        return {
+          raceDetected: true as const,
           allocatedSeats: fresh.allocatedSeats,
-        });
-        throw new ApiError(
-          409,
-          'conflict',
-          'Team seats changed while updating your subscription. Please refresh and try again.'
-        );
+        };
       }
 
       await tx
@@ -168,6 +185,7 @@ export async function POST(req: Request) {
       );
 
       return {
+        raceDetected: false as const,
         seatsPurchased: result.seatsPurchased,
         activeMembers: fresh.activeMembers,
         pendingInvites: fresh.pendingInvites,
@@ -175,7 +193,45 @@ export async function POST(req: Request) {
       };
     });
 
-    return jsonNoStore(committed);
+    if (committed.raceDetected) {
+      console.error('[billing/seats] concurrent seat allocation race detected; attempting provider rollback', {
+        organizationId: ctx.organization.id,
+        requestedSeats: result.seatsPurchased,
+        previousSeats: phase1.previousSeats,
+        allocatedSeats: committed.allocatedSeats,
+      });
+      if (
+        input.seats !== phase1.previousSeats &&
+        phase1.previousSeats >= committed.allocatedSeats
+      ) {
+        try {
+          await provider.updateSubscriptionSeats({
+            subscriptionId: phase1.billingSubscriptionId,
+            interval: phase1.interval,
+            totalSeats: phase1.previousSeats,
+            existingSeatItemId: phase1.previousSeatItemId,
+          });
+        } catch (rollbackErr) {
+          console.error('[billing/seats] CRITICAL compensating updateSubscriptionSeats rollback failed:', {
+            organizationId: ctx.organization.id,
+            previousSeats: phase1.previousSeats,
+            error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+          });
+        }
+      }
+      throw new ApiError(
+        409,
+        'conflict',
+        'Team seats changed while updating your subscription. Please refresh and try again.'
+      );
+    }
+
+    return jsonNoStore({
+      seatsPurchased: committed.seatsPurchased,
+      activeMembers: committed.activeMembers,
+      pendingInvites: committed.pendingInvites,
+      availableSeats: committed.availableSeats,
+    });
   } catch (err) {
     return handleApiError(err);
   }

@@ -3,6 +3,7 @@ import { getDb } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
 import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
 import {
+  assertPermission,
   hasPermission,
   isFreeSeatRole,
   MAX_FREE_OBSERVER_SEATS,
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'workspace:read');
     const db = getDb();
     const now = new Date();
 
