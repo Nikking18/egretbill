@@ -19,9 +19,11 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { useAuthBridge } from './AuthBridgeProvider';
 import { computeLargestRemainderPercentages } from '../lib/arPipeline';
 import { formatCurrency } from '../lib/calculations';
 import {
@@ -225,8 +227,10 @@ function normalizeCurrencyBuckets(data: ArAgingResponse | null): AgingCurrencySu
 }
 
 export function ArDashboardPanel() {
+  const { data: authData, isPending: authPending } = useAuthBridge();
   const [aging, setAging] = useState<ArAgingResponse | null>(null);
   const [schedules, setSchedules] = useState<RecurringScheduleItem[]>([]);
+  const [effectivePlan, setEffectivePlan] = useState<'free' | 'pro' | 'business' | null>(null);
   const [loading, setLoading] = useState(true);
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -285,7 +289,31 @@ export function ArDashboardPanel() {
     }
   }, []);
 
+  const loadWorkspacePlan = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/workspace', { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as { effectivePlan?: string };
+        if (
+          json.effectivePlan === 'free' ||
+          json.effectivePlan === 'pro' ||
+          json.effectivePlan === 'business'
+        ) {
+          setEffectivePlan(json.effectivePlan);
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
   const loadDashboard = useCallback(async () => {
+    if (authPending) return;
+    if (!authData?.user) {
+      setRequiresAuth(true);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setRequiresAuth(false);
@@ -322,16 +350,27 @@ export function ArDashboardPanel() {
 
       void loadTaxSummary(taxYear, taxRegime);
       void loadReminderConfig();
+      void loadWorkspacePlan();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load Money-in-Flight pipeline.');
     } finally {
       setLoading(false);
     }
-  }, [loadReminderConfig, loadTaxSummary, taxRegime, taxYear]);
+  }, [authData?.user, authPending, loadReminderConfig, loadTaxSummary, loadWorkspacePlan, taxRegime, taxYear]);
 
   useEffect(() => {
+    if (authPending) return;
     let active = true;
     (async () => {
+      if (!authData?.user) {
+        if (active) {
+          setRequiresAuth(true);
+          setLoading(false);
+        }
+        return;
+      }
+      setRequiresAuth(false);
+      setLoading(true);
       try {
         const [agingRes, recRes] = await Promise.all([
           fetch('/api/v1/dashboard/ar-aging', { cache: 'no-store' }),
@@ -366,6 +405,7 @@ export function ArDashboardPanel() {
           setSchedules([]);
         }
         void loadReminderConfig();
+        void loadWorkspacePlan();
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to load Money-in-Flight pipeline.');
@@ -376,10 +416,10 @@ export function ArDashboardPanel() {
     return () => {
       active = false;
     };
-  }, [loadReminderConfig]);
+  }, [authData?.user, authPending, loadReminderConfig, loadWorkspacePlan]);
 
   useEffect(() => {
-    if (loading || requiresAuth) return;
+    if (authPending || !authData?.user || loading || requiresAuth) return;
     let active = true;
     (async () => {
       try {
@@ -399,7 +439,7 @@ export function ArDashboardPanel() {
     return () => {
       active = false;
     };
-  }, [loading, requiresAuth, taxRegime, taxYear]);
+  }, [authData?.user, authPending, loading, requiresAuth, taxRegime, taxYear]);
 
   const currencyRows = useMemo(() => normalizeCurrencyBuckets(aging), [aging]);
   const activeEntry = useMemo(() => {
@@ -568,7 +608,9 @@ export function ArDashboardPanel() {
     }
   };
 
-  if (loading) {
+  const isUnauthenticated = !authPending && !authData?.user;
+
+  if (authPending || (loading && !requiresAuth && !isUnauthenticated)) {
     return (
       <div className="flex items-center justify-center py-20 text-[#4A5D52] gap-2.5 text-sm font-medium">
         <Loader2 className="w-4 h-4 animate-spin text-[#112A1F]" aria-hidden="true" />
@@ -577,7 +619,7 @@ export function ArDashboardPanel() {
     );
   }
 
-  if (requiresAuth) {
+  if (requiresAuth || isUnauthenticated) {
     return (
       <div className="max-w-lg mx-auto bg-white border border-[#D4DFD7] rounded-2xl p-8 text-center shadow-xs mt-6">
         <div className="w-12 h-12 rounded-2xl bg-[#112A1F] text-[#9FE870] flex items-center justify-center mx-auto mb-4">
@@ -591,10 +633,16 @@ export function ArDashboardPanel() {
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Link
-            href="/login"
+            href="/login?next=/dashboard"
             className="inline-flex items-center justify-center gap-1.5 px-6 min-h-[44px] bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-sm font-bold rounded-full transition-colors"
           >
             Sign in
+          </Link>
+          <Link
+            href="/sign-up?next=/dashboard"
+            className="inline-flex items-center justify-center gap-1.5 px-5 min-h-[44px] bg-[#112A1F] hover:bg-[#1B3E2E] text-white text-sm font-semibold rounded-full transition-colors"
+          >
+            Create free account
           </Link>
           <Link
             href="/builder"
@@ -695,6 +743,28 @@ export function ArDashboardPanel() {
         <div className="flex items-center gap-2 p-3.5 rounded-xl bg-[#EBF9E1] border border-[#B7E999] text-[#112A1F] text-sm font-medium">
           <CheckCircle2 className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
           <span>{actionNotice}</span>
+        </div>
+      )}
+
+      {effectivePlan === 'free' && (
+        <div
+          role="region"
+          aria-label="Upgrade to Pro"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#EBF9E1] border border-[#B7E999] text-[#0D1912]"
+        >
+          <div className="flex items-start sm:items-center gap-2.5 text-xs">
+            <Sparkles className="w-4 h-4 text-[#1A6E35] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <span>
+              <strong className="font-bold">Free workspace:</strong> Upgrade to Pro ($8/mo billed yearly) for unlimited PDFs, automated reminders, and recurring retainers.
+            </span>
+          </div>
+          <Link
+            href="/pricing?plan=pro"
+            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[36px] rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors shrink-0 whitespace-nowrap"
+          >
+            Upgrade to Pro
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </Link>
         </div>
       )}
 

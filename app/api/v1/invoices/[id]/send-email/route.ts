@@ -29,6 +29,7 @@ import {
   resolveAppOrigin,
 } from '../../../../../../lib/server/http';
 import { utcMonth } from '../../../../../../lib/server/monthlyQuota';
+import { loadOrgLogoDataUri } from '../../../../../../lib/server/logo';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { safeFileName } from '../../../../../../lib/server/renderRequest';
 import { sanitizeSafeUrl } from '../../../../../../lib/server/schemas';
@@ -43,6 +44,7 @@ import { getObjectStorage } from '../../../../../../lib/server/storage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 /** Resend safe total payload cap for direct email attachments (PDF + supporting files). */
 const MAX_EMAIL_ATTACHMENTS_BYTES = 10 * 1024 * 1024;
@@ -131,18 +133,9 @@ export async function POST(
     );
 
     // Fetch private logo so Pro/Business PDFs include the business logo
-    let logoBase64 = '';
-    if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-      try {
-        const stored = await getObjectStorage().get(profileRow.logoStorageKey);
-        if (stored) {
-          logoBase64 = `data:image/png;base64,${stored.body.toString('base64')}`;
-        }
-      } catch (err) {
-        console.error('[send-email] logo fetch failed:', err);
-      }
-    }
-    profile.logoBase64 = logoBase64;
+    profile.logoBase64 = entitlements.logoOnExport
+      ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
+      : '';
 
     const pdfBuffer = await renderInvoicePdf(invoice, profile, policyFor(ctx.effectivePlan));
     const { code, symbol } = getInvoiceCurrency(invoice, profile);
@@ -296,84 +289,96 @@ export async function POST(
       if (sendErr instanceof ApiError) {
         throw sendErr;
       }
-      const detail = sendErr instanceof Error ? sendErr.message : '';
+      console.error('[send-email] delivery failed:', sendErr);
       throw new ApiError(
         502,
         'email_delivery_failed' as ApiErrorCode,
-        detail
-          ? `Could not deliver invoice email (${detail}). Check your recipient address and verified Reply-To email, then try again.`
-          : 'Could not deliver invoice email right now. Please check your recipient address and try again.'
+        'Could not deliver invoice email right now. Please check your recipient address and verified Reply-To email, then try again.'
       );
     }
 
     const month = utcMonth(now);
 
-    const [delivery] = await db.transaction(async (tx) => {
-      const updated = await tx
-        .update(schema.invoiceDeliveries)
-        .set({
-          providerMessageId,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
-        .returning();
+    let delivery: typeof schema.invoiceDeliveries.$inferSelect | undefined;
+    try {
+      const [updatedDelivery] = await db.transaction(async (tx) => {
+        const updated = await tx
+          .update(schema.invoiceDeliveries)
+          .set({
+            providerMessageId,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
+          .returning();
 
-      // Update invoice status Draft -> Sent and record sentAt
-      await tx
-        .update(schema.invoices)
-        .set({
-          ...(record.invoice.status === 'Draft' ? { status: 'Sent' as const } : {}),
-          sentAt: now,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(schema.invoices.id, record.invoice.id),
-            eq(schema.invoices.organizationId, ctx.organization.id)
-          )
+        // Update invoice status Draft -> Sent and record sentAt
+        await tx
+          .update(schema.invoices)
+          .set({
+            ...(record.invoice.status === 'Draft' ? { status: 'Sent' as const } : {}),
+            sentAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(schema.invoices.id, record.invoice.id),
+              eq(schema.invoices.organizationId, ctx.organization.id)
+            )
+          );
+
+        // Increment monthly emailsSentCount
+        await tx
+          .insert(schema.usageMonthly)
+          .values({
+            organizationId: ctx.organization.id,
+            month,
+            pdfExportsCount: 0,
+            emailsSentCount: 1,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: [schema.usageMonthly.organizationId, schema.usageMonthly.month],
+            set: {
+              emailsSentCount: sql`${schema.usageMonthly.emailsSentCount} + 1`,
+              updatedAt: now,
+            },
+          });
+
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'invoice.sent_email',
+            entityType: 'invoice',
+            entityId: record.invoice.id,
+            diff: {
+              invoiceNumber: record.invoice.invoiceNumber,
+              channel: 'email',
+              previousStatus: record.invoice.status,
+              nextStatus:
+                record.invoice.status === 'Draft' ? 'Sent' : record.invoice.status,
+            },
+            req,
+          },
+          tx
         );
 
-      // Increment monthly emailsSentCount
-      await tx
-        .insert(schema.usageMonthly)
-        .values({
-          organizationId: ctx.organization.id,
-          month,
-          pdfExportsCount: 0,
-          emailsSentCount: 1,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [schema.usageMonthly.organizationId, schema.usageMonthly.month],
-          set: {
-            emailsSentCount: sql`${schema.usageMonthly.emailsSentCount} + 1`,
-            updatedAt: now,
-          },
-        });
-
-      await writeAuditLog(
-        {
-          organizationId: ctx.organization.id,
-          actorUserId: ctx.user.id,
-          actorType: 'user',
-          actorRole: ctx.role,
-          action: 'invoice.sent_email',
-          entityType: 'invoice',
-          entityId: record.invoice.id,
-          diff: {
-            invoiceNumber: record.invoice.invoiceNumber,
-            channel: 'email',
-            previousStatus: record.invoice.status,
-            nextStatus:
-              record.invoice.status === 'Draft' ? 'Sent' : record.invoice.status,
-          },
-          req,
-        },
-        tx
-      );
-
-      return updated;
-    });
+        return updated;
+      });
+      delivery = updatedDelivery;
+    } catch (finalizeErr) {
+      // Email already sent: do NOT delete invoiceDeliveries row; log for reconciliation.
+      console.error('[send-email] critical_reconciliation_needed: email sent but DB finalize failed', {
+        organizationId: ctx.organization.id,
+        invoiceId: record.invoice.id,
+        deliveryId: reservation.delivery.id,
+        providerMessageId,
+        error: finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr),
+      });
+      throw finalizeErr;
+    }
 
     const finalDelivery = delivery ?? reservation.delivery;
 

@@ -1,4 +1,4 @@
-import { and, eq, gte, notLike } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, notLike, sql } from 'drizzle-orm';
 import {
   buildMonthlyVelocityBuckets,
   computeFeeSavings,
@@ -139,14 +139,17 @@ export async function GET(req: Request) {
             issuerSnapshot: schema.invoices.issuerSnapshot,
           })
           .from(schema.invoices)
-          .where(ctx.scoped.eqOrg(schema.invoices)),
+          .where(ctx.scoped.eqOrg(schema.invoices))
+          .orderBy(desc(schema.invoices.updatedAt))
+          .limit(5000),
         db
           .select({
             currencyCode: schema.payments.currencyCode,
             provider: schema.payments.provider,
-            amountMu: schema.payments.amountMu,
-            refundedMu: schema.payments.refundedMu,
-            paidAt: schema.payments.paidAt,
+            monthKey: sql<string>`to_char(${schema.payments.paidAt} AT TIME ZONE 'UTC', 'YYYY-MM')`,
+            txCount: sql<number>`count(*)::int`,
+            netMu: sql<number>`coalesce(sum(greatest(0, ${schema.payments.amountMu} - ${schema.payments.refundedMu})), 0)::bigint`,
+            recentNetMu: sql<number>`coalesce(sum(case when ${schema.payments.paidAt} >= ${thirtyDaysAgo} then greatest(0, ${schema.payments.amountMu} - ${schema.payments.refundedMu}) else 0 end), 0)::bigint`,
           })
           .from(schema.payments)
           .where(
@@ -155,8 +158,14 @@ export async function GET(req: Request) {
               eq(schema.payments.direction, 'inbound'),
               eq(schema.payments.status, 'succeeded'),
               notLike(schema.payments.idempotencyKey, 'deposit_carryover:%'),
-              gte(schema.payments.paidAt, sixMonthsStart)
+              gte(schema.payments.paidAt, sixMonthsStart),
+              gt(sql`${schema.payments.amountMu} - ${schema.payments.refundedMu}`, 0)
             )
+          )
+          .groupBy(
+            schema.payments.currencyCode,
+            schema.payments.provider,
+            sql`to_char(${schema.payments.paidAt} AT TIME ZONE 'UTC', 'YYYY-MM')`
           ),
         ctx.scoped.countClients(),
         ctx.scoped.getDefaultProfile(),
@@ -337,12 +346,13 @@ export async function GET(req: Request) {
     }
 
     for (const p of sixMonthPayments) {
-      const netMu = Math.max(0, p.amountMu - p.refundedMu);
-      if (netMu <= 0) continue;
+      const netMu = Number(p.netMu ?? 0);
+      const recentNetMu = Number(p.recentNetMu ?? 0);
+      const txCount = Number(p.txCount ?? 0);
+      if (netMu <= 0 || txCount <= 0) continue;
       const entry = ensure(p.currencyCode);
-      const paidDate = p.paidAt instanceof Date ? p.paidAt : new Date(p.paidAt);
 
-      entry.pipeline.settledLast6m.count += 1;
+      entry.pipeline.settledLast6m.count += txCount;
       entry.pipeline.settledLast6m.amountMu += netMu;
       if (p.provider !== 'stripe_connect') {
         zeroFeeSettledMuMap.set(
@@ -351,14 +361,13 @@ export async function GET(req: Request) {
         );
       }
 
-      if (paidDate >= thirtyDaysAgo) {
-        entry.paidLast30DaysMu += netMu;
+      if (recentNetMu > 0) {
+        entry.paidLast30DaysMu += recentNetMu;
       }
 
-      const mKey = `${paidDate.getUTCFullYear()}-${String(paidDate.getUTCMonth() + 1).padStart(2, '0')}`;
       const mMap = monthlyMaps.get(entry.currencyCode);
-      if (mMap) {
-        mMap.set(mKey, (mMap.get(mKey) ?? 0) + netMu);
+      if (mMap && p.monthKey) {
+        mMap.set(p.monthKey, (mMap.get(p.monthKey) ?? 0) + netMu);
       }
     }
 

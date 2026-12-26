@@ -156,6 +156,14 @@ export default function TeamSettingsPage() {
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [pendingRemoveMember, setPendingRemoveMember] = useState<{
+    id: string;
+    label: string;
+    isSelf: boolean;
+  } | null>(null);
+  const [removingMember, setRemovingMember] = useState<boolean>(false);
+  const cancelRemoveBtnRef = useRef<HTMLButtonElement>(null);
+  const removeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const activePromoCode = useSyncExternalStore(
     subscribePromoChange,
     getActivePromoCodeSnapshot,
@@ -454,11 +462,35 @@ export default function TeamSettingsPage() {
     }
   };
 
-  const handleRemoveMember = async (memberId: string, label: string) => {
-    if (!window.confirm(`Remove ${label} from this workspace?`)) return;
+  const closeRemoveDialog = useCallback(() => {
+    if (removingMember) return;
+    setPendingRemoveMember(null);
+    const trigger = removeTriggerRef.current;
+    if (trigger) {
+      requestAnimationFrame(() => trigger.focus());
+    }
+  }, [removingMember]);
+
+  useEffect(() => {
+    if (!pendingRemoveMember) return;
+    cancelRemoveBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRemoveDialog();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [pendingRemoveMember, closeRemoveDialog]);
+
+  const handleConfirmRemoveMember = async () => {
+    if (!pendingRemoveMember) return;
+    const { id, label, isSelf } = pendingRemoveMember;
+    setRemovingMember(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/v1/team/members/${memberId}`, {
+      const res = await fetch(`/api/v1/team/members/${id}`, {
         method: 'DELETE',
         credentials: 'same-origin',
       });
@@ -466,11 +498,17 @@ export default function TeamSettingsPage() {
       if (!res.ok) {
         setFeedback({ kind: 'err', text: data.message || 'Could not remove member.' });
       } else {
-        setFeedback({ kind: 'ok', text: `${label} removed from workspace.` });
+        setFeedback({
+          kind: 'ok',
+          text: isSelf ? 'You left the workspace.' : `${label} removed from workspace.`,
+        });
+        setPendingRemoveMember(null);
         await loadTeam();
       }
     } catch {
       setFeedback({ kind: 'err', text: 'Network error while removing member. Please try again.' });
+    } finally {
+      setRemovingMember(false);
     }
   };
 
@@ -1077,7 +1115,10 @@ export default function TeamSettingsPage() {
                       {canRemove && (
                         <button
                           type="button"
-                          onClick={() => void handleRemoveMember(m.id, m.email)}
+                          onClick={(e) => {
+                            removeTriggerRef.current = e.currentTarget;
+                            setPendingRemoveMember({ id: m.id, label: m.email, isSelf: m.isSelf });
+                          }}
                           className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                           aria-label={m.isSelf ? 'Leave workspace' : `Remove ${m.email}`}
                           title={m.isSelf ? 'Leave workspace' : 'Remove member'}
@@ -1193,6 +1234,61 @@ export default function TeamSettingsPage() {
           </section>
         )}
       </main>
+
+      {pendingRemoveMember && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-remove-member-title"
+          aria-describedby="confirm-remove-member-desc"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeRemoveDialog();
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div className="space-y-1.5">
+              <h3
+                id="confirm-remove-member-title"
+                className="text-sm font-bold text-slate-900"
+              >
+                {pendingRemoveMember.isSelf ? 'Leave workspace?' : 'Remove workspace member?'}
+              </h3>
+              <p
+                id="confirm-remove-member-desc"
+                className="text-xs text-slate-600 leading-relaxed"
+              >
+                {pendingRemoveMember.isSelf
+                  ? 'You will lose access to this shared workspace until an admin invites you again.'
+                  : `Remove ${pendingRemoveMember.label} from this workspace?`}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                ref={cancelRemoveBtnRef}
+                type="button"
+                disabled={removingMember}
+                onClick={closeRemoveDialog}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removingMember}
+                onClick={() => void handleConfirmRemoveMember()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {removingMember
+                  ? 'Removing...'
+                  : pendingRemoveMember.isSelf
+                    ? 'Leave workspace'
+                    : 'Remove member'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <SiteFooter />
     </div>

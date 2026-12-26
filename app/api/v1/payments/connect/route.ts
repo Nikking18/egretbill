@@ -8,6 +8,7 @@ import {
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
+  parseJsonBody,
   resolveAppOrigin,
 } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
@@ -62,19 +63,25 @@ export async function POST(req: Request) {
       req,
     });
 
-    const rawBody = await req.text();
-    let parsedAction: z.infer<typeof ConnectActionSchema>;
-    if (!rawBody.trim()) {
-      parsedAction = { action: 'onboard' };
-    } else {
-      let json: unknown;
-      try {
-        json = JSON.parse(rawBody);
-      } catch {
-        throw new ApiError(400, 'validation_error', 'Request body must be valid JSON.');
-      }
-      parsedAction = ConnectActionSchema.parse(json);
+    const contentLength = Number(req.headers.get('content-length') ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > 16_000) {
+      throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
     }
+    const rawBody = await req.text();
+    if (Buffer.byteLength(rawBody, 'utf8') > 16_000) {
+      throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
+    }
+    const parsedAction = rawBody.trim()
+      ? await parseJsonBody(
+          new Request(req.url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: rawBody,
+          }),
+          ConnectActionSchema,
+          16_000
+        )
+      : { action: 'onboard' as const };
 
     const db = getDb();
     const configured = isStripeConnectConfigured();

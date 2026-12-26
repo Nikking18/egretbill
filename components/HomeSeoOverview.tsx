@@ -45,9 +45,10 @@ export function HomeSeoOverview() {
               Free Invoice Generator &amp; PDF Invoice Maker for Small Businesses and Freelancers
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Build and download a PDF invoice in under a minute — no account needed and 0% fees on
-              client payments. Start free in Guest Mode (2 PDFs/day) or create a $0 account for 10
-              watermark-free PDFs a month and 1-click CSV exports.
+              Build and download a PDF invoice in under a minute — no account needed and 0% platform
+              fees on Payment Links &amp; bank transfers (no platform markup). Start free in Guest
+              Mode (2 PDFs/day) or create a $0 account for 10 watermark-free PDFs a month and
+              1-click CSV exports.
             </p>
             <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold">
               <Link
@@ -112,7 +113,8 @@ export function HomeSeoOverview() {
               <p className="text-slate-600 leading-relaxed">
                 Unlimited clean PDFs, custom logo &amp; brand colors, all 5 templates, e-signed
                 estimates, deposits, recurring schedules, automated reminders, payable client
-                statements, auto-receipts, credit notes, file attachments, 0%-fee Payment Links,
+                statements, auto-receipts, credit notes, file attachments, 0%-fee Payment Links (no
+                platform markup),
                 and direct Email &amp; WhatsApp send.
               </p>
             </div>
@@ -137,11 +139,12 @@ export function HomeSeoOverview() {
           <div className="flex items-start gap-3 bg-white border border-slate-200 rounded-xl p-4">
             <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
             <div>
-              <h3 className="font-bold text-slate-900">Zero Lock-In &amp; 0% Fees</h3>
+              <h3 className="font-bold text-slate-900">Zero Lock-In &amp; 0% Platform Fee</h3>
               <p className="text-slate-600 mt-0.5 leading-relaxed">
                 Paste your PayPal, Wise, Square, or bank checkout link in the Payment Link field
-                (0% Free Invoice fee) and export a 1-click 15-column CSV spreadsheet (Excel,
-                QuickBooks, or Xero ready) or JSON backup anytime.
+                (0% Free Invoice fee on Payment Links &amp; bank transfers, no platform markup) and
+                export a 1-click 15-column CSV spreadsheet (Excel, QuickBooks, or Xero ready) or
+                JSON backup anytime.
               </p>
             </div>
           </div>

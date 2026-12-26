@@ -1,4 +1,4 @@
-import { CURRENCIES, type UnitType } from './types';
+import { ALL_TEMPLATE_STYLES, CURRENCIES, type PdfTemplateStyle, type UnitType } from './types';
 
 export interface SmartPasteLineItem {
   description: string;
@@ -8,6 +8,8 @@ export interface SmartPasteLineItem {
 }
 
 export interface SmartPasteResult {
+  fromName?: string;
+  templateStyle?: PdfTemplateStyle;
   clientName?: string;
   clientEmail?: string;
   clientPhone?: string;
@@ -15,6 +17,8 @@ export interface SmartPasteResult {
   poNumber?: string;
   currencyCode?: string;
   taxRate?: number;
+  secondaryTaxRate?: number;
+  secondaryTaxLabel?: string;
   paymentTerms?: string;
   lineItems: SmartPasteLineItem[];
   notes?: string;
@@ -23,6 +27,7 @@ export interface SmartPasteResult {
 }
 
 const VALID_CURRENCY_CODES = new Set(CURRENCIES.map((c) => c.code));
+const VALID_TEMPLATES = new Set<PdfTemplateStyle>(ALL_TEMPLATE_STYLES);
 const VALID_UNIT_TYPES: ReadonlySet<UnitType> = new Set([
   'hour',
   'item',
@@ -115,6 +120,26 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
     // Skip explicit header/metadata lines
     if (/^(from|to|bill\s*to|client|email|phone|tel|address|addr|po|purchase\s*order|tax|gst|hst|qst|vat|terms|payment\s*terms|due|note|notes|subject|date|hi|hello|hey|thanks|regards|best|cheers)\b\s*[:#]?/i.test(line)) {
       continue;
+    }
+
+    // Pattern 0: "12 hours of UX consulting at $150/hr" or "3 days of workshop at CA$400/day"
+    const p0 = new RegExp(
+      `^(\\d+(?:\\.\\d+)?)\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s+of\\s+(.{2,140}?)\\s+(?:@|at)\\s*${moneySym}\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?$`,
+      'i'
+    ).exec(line);
+    if (p0) {
+      const qty = parseNumberSafe(p0[1]);
+      const desc = clampText(p0[3], 200);
+      const price = parseNumberSafe(p0[4]);
+      if (desc && qty && qty > 0 && price !== undefined && price >= 0) {
+        items.push({
+          description: desc,
+          quantity: Math.min(100000, qty),
+          unitType: mapUnitWord(p0[2]),
+          unitPrice: Math.min(10000000, price),
+        });
+        continue;
+      }
     }
 
     // Pattern 1: "5 hrs @ $120/hr - Kitchen rewiring" or "5 hours at £95 - Consulting"
@@ -232,10 +257,13 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
     clientPhone = clampText(phoneAny[0], 40);
   }
 
-  // PO Number
-  const poMatch = /\b(?:PO|P\.O\.|Purchase\s*Order)\s*(?:#|No\.?|Number)?\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{1,28})/i.exec(cleaned);
+  // PO Number (preserves explicit "PO-" prefix like PO-4821 while keeping "PO #4821" as "4821")
+  const poMatch =
+    /\b(?:(PO-[A-Za-z0-9\-/]*\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*[:\-]?|\s*:\s*|\s+-\s+|\s+)\s*([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i.exec(
+      cleaned
+    );
   if (poMatch) {
-    poNumber = clampText(poMatch[1], 40);
+    poNumber = clampText(poMatch[1] || poMatch[2], 40);
   }
 
   // Tax Rate (supports 3-decimal rates like 8.875% and 9.975%)
@@ -321,6 +349,10 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
 }
 
 export function parseBuilderPrefillParams(params: URLSearchParams): SmartPasteResult | null {
+  const fromName = clampText(params.get('sp_from'), 200);
+  const templateRaw = params.get('sp_template')?.trim().toLowerCase() as PdfTemplateStyle | undefined;
+  const templateStyle = templateRaw && VALID_TEMPLATES.has(templateRaw) ? templateRaw : undefined;
+
   const clientName = clampText(params.get('sp_client'), 200);
   const clientEmailRaw = clampText(params.get('sp_email'), 200);
   const clientEmail =
@@ -341,6 +373,13 @@ export function parseBuilderPrefillParams(params: URLSearchParams): SmartPasteRe
       ? Math.round(taxNum * 1000) / 1000
       : undefined;
 
+  const secTaxNum = parseNumberSafe(params.get('sp_secondary_tax'));
+  const secondaryTaxRate =
+    secTaxNum !== undefined && secTaxNum >= 0 && secTaxNum <= 100
+      ? Math.round(secTaxNum * 1000) / 1000
+      : undefined;
+  const secondaryTaxLabel = clampText(params.get('sp_secondary_label'), 40);
+
   const notes = clampMultiline(params.get('sp_notes'), 500);
   const source = clampText(params.get('sp_source'), 40);
 
@@ -352,7 +391,51 @@ export function parseBuilderPrefillParams(params: URLSearchParams): SmartPasteRe
     rawUnit && VALID_UNIT_TYPES.has(rawUnit) ? rawUnit : 'hour';
 
   const lineItems: SmartPasteLineItem[] = [];
-  if (desc || rawRate !== undefined || rawQty !== undefined) {
+  const rawItemsParam = params.get('sp_items');
+  if (rawItemsParam) {
+    try {
+      const parsedArr: unknown = JSON.parse(rawItemsParam);
+      if (Array.isArray(parsedArr)) {
+        for (const entry of parsedArr.slice(0, 25)) {
+          if (!entry || typeof entry !== 'object') continue;
+          const rec = entry as Record<string, unknown>;
+          const itemDesc =
+            typeof rec.description === 'string'
+              ? clampText(rec.description, 200)
+              : undefined;
+          const itemQty =
+            typeof rec.quantity === 'number' && Number.isFinite(rec.quantity)
+              ? rec.quantity
+              : parseNumberSafe(typeof rec.quantity === 'string' ? rec.quantity : undefined);
+          const itemPrice =
+            typeof rec.unitPrice === 'number' && Number.isFinite(rec.unitPrice)
+              ? rec.unitPrice
+              : parseNumberSafe(typeof rec.unitPrice === 'string' ? rec.unitPrice : undefined);
+          const itemUnitRaw =
+            typeof rec.unitType === 'string'
+              ? (rec.unitType.trim().toLowerCase() as UnitType)
+              : undefined;
+          const itemUnit: UnitType =
+            itemUnitRaw && VALID_UNIT_TYPES.has(itemUnitRaw) ? itemUnitRaw : 'item';
+
+          if (itemDesc || itemPrice !== undefined || itemQty !== undefined) {
+            lineItems.push({
+              description: itemDesc || 'Services rendered',
+              quantity:
+                itemQty !== undefined ? Math.min(100000, Math.max(0.01, itemQty)) : 1,
+              unitType: itemUnit,
+              unitPrice:
+                itemPrice !== undefined ? Math.min(10000000, Math.max(0, itemPrice)) : 0,
+            });
+          }
+        }
+      }
+    } catch {
+      /* ignore malformed sp_items JSON and fall back to sp_desc */
+    }
+  }
+
+  if (lineItems.length === 0 && (desc || rawRate !== undefined || rawQty !== undefined)) {
     const quantity =
       rawQty !== undefined ? Math.min(100000, Math.max(0.01, rawQty)) : 1;
     const unitPrice =
@@ -366,6 +449,8 @@ export function parseBuilderPrefillParams(params: URLSearchParams): SmartPasteRe
   }
 
   const partial: Omit<SmartPasteResult, 'matchedFieldCount'> = {
+    ...(fromName ? { fromName } : {}),
+    ...(templateStyle ? { templateStyle } : {}),
     ...(clientName ? { clientName } : {}),
     ...(clientEmail ? { clientEmail } : {}),
     ...(clientPhone ? { clientPhone } : {}),
@@ -373,12 +458,20 @@ export function parseBuilderPrefillParams(params: URLSearchParams): SmartPasteRe
     ...(poNumber ? { poNumber } : {}),
     ...(currencyCode ? { currencyCode } : {}),
     ...(taxRate !== undefined ? { taxRate } : {}),
+    ...(secondaryTaxRate !== undefined ? { secondaryTaxRate } : {}),
+    ...(secondaryTaxLabel ? { secondaryTaxLabel } : {}),
     ...(notes ? { notes } : {}),
     ...(source ? { source } : {}),
     lineItems,
   };
 
-  const matchedFieldCount = countMatchedFields(partial) + (notes ? 1 : 0);
+  const matchedFieldCount =
+    countMatchedFields(partial) +
+    (notes ? 1 : 0) +
+    (fromName ? 1 : 0) +
+    (templateStyle ? 1 : 0) +
+    (secondaryTaxRate !== undefined ? 1 : 0) +
+    (secondaryTaxLabel ? 1 : 0);
   if (matchedFieldCount === 0) return null;
 
   return {

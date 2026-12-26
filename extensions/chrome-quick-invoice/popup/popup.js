@@ -38,18 +38,29 @@ const pastePreview = document.getElementById('paste-preview');
 const pasteOpenBtn = document.getElementById('paste-open-btn');
 
 let state = {
+  activeTab: 'calc',
   currency: 'USD',
   presetId: 'none',
   customTax: 8.875,
+  calcQty: 1,
+  calcRate: 1000,
+  calcDesc: '',
   timerRate: 100,
   timerClient: '',
   timerTask: '',
   timerRunning: false,
   timerStartedAt: 0,
   timerElapsedMs: 0,
+  pasteInput: '',
 };
 
 let tickerId = null;
+
+function clampTaxRate(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.min(100, Math.max(0, Math.round(num * 1000) / 1000));
+}
 
 function getCurrency() {
   return EXT_CURRENCIES.find((c) => c.code === state.currency) || EXT_CURRENCIES[0];
@@ -58,19 +69,21 @@ function getCurrency() {
 function getActiveTax() {
   const preset = EXT_TAX_PRESETS.find((p) => p.id === state.presetId) || EXT_TAX_PRESETS[0];
   if (preset.id === 'custom') {
-    return { primary: Number(state.customTax) || 0, secondary: 0, secondaryLabel: '' };
+    return { primary: clampTaxRate(state.customTax), secondary: 0, secondaryLabel: '' };
   }
   return preset;
 }
 
 function getCombinedTaxPayload() {
   const tax = getActiveTax();
-  const taxRate = Math.round((tax.primary + (tax.secondary || 0)) * 1000) / 1000;
-  const notes =
-    tax.secondary > 0
-      ? `Includes ${tax.primary}% GST + ${tax.secondary}% ${tax.secondaryLabel || 'Tax 2'}`
-      : undefined;
-  return { taxRate, notes };
+  const primaryRate = clampTaxRate(tax.primary);
+  const secondaryTaxRate = clampTaxRate(tax.secondary || 0);
+  const secondaryTaxLabel = secondaryTaxRate > 0 ? tax.secondaryLabel || 'Tax 2' : '';
+  return {
+    taxRate: primaryRate,
+    secondaryTaxRate,
+    secondaryTaxLabel,
+  };
 }
 
 function fmtMoney(amount) {
@@ -148,7 +161,13 @@ function renderTimer() {
 
   const hours = ms / 3600000;
   const rate = Number(timerRateInput.value) || 0;
-  timerEarned.textContent = `${fmtMoney(hours * rate)} earned`;
+  const hasBillableTime = ms >= 1000;
+  timerBillBtn.disabled = !hasBillableTime;
+  timerEarned.textContent = hasBillableTime
+    ? `${fmtMoney(hours * rate)} earned`
+    : state.timerRunning
+      ? 'Recording time…'
+      : 'Start timer to bill hours';
   timerToggleBtn.textContent = state.timerRunning ? 'Pause Timer' : ms > 0 ? 'Resume Timer' : 'Start Timer';
 }
 
@@ -183,25 +202,36 @@ function renderPastePreview() {
 
 async function openTabUrl(url) {
   if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
-    await chrome.tabs.create({ url });
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    try {
+      await chrome.tabs.create({ url });
+      return;
+    } catch {
+      /* fall back to window.open if chrome.tabs.create throws */
+    }
   }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function setActiveTab(target) {
+  const safeTarget = target === 'timer' || target === 'paste' ? target : 'calc';
+  const tabs = document.querySelectorAll('.fi-tab');
+  for (const t of tabs) {
+    const active = t.dataset.tab === safeTarget;
+    t.classList.toggle('active', active);
+    t.setAttribute('aria-selected', String(active));
+  }
+  document.getElementById('panel-calc').classList.toggle('active', safeTarget === 'calc');
+  document.getElementById('panel-timer').classList.toggle('active', safeTarget === 'timer');
+  document.getElementById('panel-paste').classList.toggle('active', safeTarget === 'paste');
+  state.activeTab = safeTarget;
 }
 
 function wireTabs() {
   const tabs = document.querySelectorAll('.fi-tab');
   for (const tab of tabs) {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.tab;
-      for (const t of tabs) {
-        const active = t.dataset.tab === target;
-        t.classList.toggle('active', active);
-        t.setAttribute('aria-selected', String(active));
-      }
-      document.getElementById('panel-calc').classList.toggle('active', target === 'calc');
-      document.getElementById('panel-timer').classList.toggle('active', target === 'timer');
-      document.getElementById('panel-paste').classList.toggle('active', target === 'paste');
+    tab.addEventListener('click', async () => {
+      setActiveTab(tab.dataset.tab);
+      await saveState();
     });
   }
 }
@@ -211,21 +241,32 @@ async function init() {
   wireTabs();
 
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-    const saved = await chrome.storage.local.get(STORAGE_KEY);
-    if (saved?.[STORAGE_KEY]) {
-      state = { ...state, ...saved[STORAGE_KEY] };
+    try {
+      const saved = await chrome.storage.local.get(STORAGE_KEY);
+      if (saved?.[STORAGE_KEY]) {
+        state = { ...state, ...saved[STORAGE_KEY] };
+      }
+    } catch {
+      /* ignore storage read errors and fall back to defaults */
     }
   }
 
+  state.customTax = clampTaxRate(state.customTax);
   currencySelect.value = state.currency;
   presetSelect.value = state.presetId;
   customTaxInput.value = String(state.customTax);
+  qtyInput.value = String(state.calcQty ?? 1);
+  rateInput.value = String(state.calcRate ?? 1000);
+  descInput.value = state.calcDesc ?? '';
   timerRateInput.value = String(state.timerRate);
   timerClientInput.value = state.timerClient;
   timerTaskInput.value = state.timerTask;
+  pasteInput.value = state.pasteInput ?? '';
 
+  setActiveTab(state.activeTab);
   renderCalculator();
   renderTimer();
+  renderPastePreview();
   syncTicker();
 
   currencySelect.addEventListener('change', async () => {
@@ -242,20 +283,39 @@ async function init() {
   });
 
   customTaxInput.addEventListener('input', async () => {
-    state.customTax = Number(customTaxInput.value) || 0;
+    const clamped = clampTaxRate(customTaxInput.value);
+    state.customTax = clamped;
+    if (customTaxInput.value !== '' && Number(customTaxInput.value) !== clamped && (Number(customTaxInput.value) < 0 || Number(customTaxInput.value) > 100)) {
+      customTaxInput.value = String(clamped);
+    }
     renderCalculator();
     await saveState();
   });
 
-  qtyInput.addEventListener('input', renderCalculator);
-  rateInput.addEventListener('input', renderCalculator);
+  qtyInput.addEventListener('input', async () => {
+    state.calcQty = Math.max(0, Number(qtyInput.value) || 0);
+    renderCalculator();
+    await saveState();
+  });
+
+  rateInput.addEventListener('input', async () => {
+    state.calcRate = Math.max(0, Number(rateInput.value) || 0);
+    renderCalculator();
+    await saveState();
+  });
+
+  descInput.addEventListener('input', async () => {
+    state.calcDesc = descInput.value;
+    await saveState();
+  });
 
   calcOpenBtn.addEventListener('click', async () => {
     const taxPayload = getCombinedTaxPayload();
     const url = buildPrefillUrl({
       currencyCode: state.currency,
       taxRate: taxPayload.taxRate,
-      notes: taxPayload.notes,
+      secondaryTaxRate: taxPayload.secondaryTaxRate,
+      secondaryTaxLabel: taxPayload.secondaryTaxLabel,
       description: descInput.value.trim() || 'Services rendered',
       quantity: Number(qtyInput.value) || 1,
       unitType: 'item',
@@ -304,13 +364,19 @@ async function init() {
   });
 
   timerBillBtn.addEventListener('click', async () => {
-    const hours = Math.max(0.25, Math.round((getTimerElapsedMs() / 3600000) * 100) / 100);
+    const elapsedMs = getTimerElapsedMs();
+    if (elapsedMs < 1000) {
+      renderTimer();
+      return;
+    }
+    const hours = Math.max(0.25, Math.round((elapsedMs / 3600000) * 100) / 100);
     const taxPayload = getCombinedTaxPayload();
     const url = buildPrefillUrl({
       clientName: timerClientInput.value.trim(),
       currencyCode: state.currency,
       taxRate: taxPayload.taxRate,
-      notes: taxPayload.notes,
+      secondaryTaxRate: taxPayload.secondaryTaxRate,
+      secondaryTaxLabel: taxPayload.secondaryTaxLabel,
       description: timerTaskInput.value.trim() || 'Tracked billable time',
       quantity: hours,
       unitType: 'hour',
@@ -319,7 +385,11 @@ async function init() {
     await openTabUrl(url);
   });
 
-  pasteInput.addEventListener('input', renderPastePreview);
+  pasteInput.addEventListener('input', async () => {
+    state.pasteInput = pasteInput.value;
+    renderPastePreview();
+    await saveState();
+  });
 
   pasteOpenBtn.addEventListener('click', async () => {
     const parsed = parseSelectionText(pasteInput.value);

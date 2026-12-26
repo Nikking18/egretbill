@@ -23,6 +23,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'workspace:read');
     const profileRow = await ctx.scoped.getDefaultProfile();
     return jsonNoStore({ profile: serializeProfile(profileRow) });
   } catch (err) {

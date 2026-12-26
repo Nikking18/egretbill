@@ -7,6 +7,25 @@ import { registerPdfFonts } from './fonts';
 import { InvoiceDocument } from './InvoiceDocument';
 import { StatementDocument } from './StatementDocument';
 
+export const PDF_RENDER_TIMEOUT_MS = 25_000;
+
+async function renderToBufferWithTimeout(
+  element: Parameters<typeof renderToBuffer>[0],
+  timeoutMs = PDF_RENDER_TIMEOUT_MS
+): Promise<Buffer> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`PDF rendering timed out after ${timeoutMs}ms.`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([renderToBuffer(element), timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export interface RenderPolicy {
   plan: Plan;
   watermark: boolean;
@@ -50,7 +69,7 @@ export async function renderInvoicePdf(invoice: Invoice, profile: BusinessProfil
 
   const safeProfile: BusinessProfile = policy.logoOnExport ? profile : { ...profile, logoBase64: '' };
 
-  return renderToBuffer(
+  return renderToBufferWithTimeout(
     <InvoiceDocument
       invoice={invoice}
       profile={safeProfile}
@@ -83,7 +102,7 @@ export async function renderStatementPdf(
     ? bundle.profile
     : { ...bundle.profile, logoBase64: '' };
 
-  return renderToBuffer(
+  return renderToBufferWithTimeout(
     <StatementDocument
       profile={safeProfile}
       client={bundle.client}

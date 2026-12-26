@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.freeinvoice.live/dpa' },
 };
 
-const LAST_UPDATED = 'December 22, 2026';
+const LAST_UPDATED = 'December 26, 2026';
 const SUPPORT_EMAIL = 'support@freeinvoice.live';
 const SIGNED_DPA_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Signed%20DPA%20Request`;
 
@@ -30,7 +30,7 @@ const SUB_PROCESSORS = [
   {
     name: 'Neon / Postgres',
     purpose: 'Managed relational database for optional signed-in cloud workspaces.',
-    data: 'Workspace profiles, invoices, line items, clients, delivery timestamps, team roles.',
+    data: 'Workspace profiles, invoices, line items, clients, invoice_attachments metadata, drawn/typed estimate e-signatures (estimateSignatureData), payments, credit_notes, recurring_schedules, delivery timestamps, audit_logs, and 6 RBAC roles (owner, admin, member, viewer, accountant, approver).',
     location: 'United States / EU-compatible cloud region',
   },
   {
@@ -41,8 +41,8 @@ const SUB_PROCESSORS = [
   },
   {
     name: 'Vercel Blob / Cloudflare R2',
-    purpose: 'Private object storage for optional sanitized business logos and cached PDF assets.',
-    data: 'Re-encoded, EXIF-stripped logo images and workspace-scoped private objects.',
+    purpose: 'Private object storage for optional sanitized business logos, invoice_attachments, and cached PDF assets.',
+    data: 'Re-encoded, EXIF-stripped logo images, private invoice file attachments, and workspace-scoped private objects.',
     location: 'Global cloud storage',
   },
   {
@@ -63,6 +63,12 @@ const SUB_PROCESSORS = [
     data: 'Transient browser signals and IP metadata processed by Cloudflare.',
     location: 'Global edge',
   },
+  {
+    name: 'Google Analytics 4',
+    purpose: 'Privacy-respecting aggregate site traffic, AI/search referral, and conversion funnel measurement (opt-in in EEA/UK/CH; ad storage permanently denied).',
+    data: 'Aggregate page views and funnel events (zero invoice contents, client names, line items, or totals).',
+    location: 'United States / Global',
+  },
 ] as const;
 
 const GDPR_RIGHTS = [
@@ -76,7 +82,7 @@ const GDPR_RIGHTS = [
   },
   {
     right: 'Art. 17 — Erasure',
-    action: 'Guest Mode: click Clear Local Data in the Privacy modal (opened from the header/footer privacy link) or clear browser storage. Cloud Mode: delete individual records in-app or email support@freeinvoice.live for full account & logo deletion (within 7 business days; statutory max 30 days).',
+    action: 'Guest Mode: click Clear Local Data in /builder’s Privacy notice (see /privacy) or clear browser storage. Cloud Mode: delete individual records in-app or email support@freeinvoice.live for full account & logo deletion (within 7 business days; statutory max 30 days).',
   },
   {
     right: 'Art. 18 — Restriction',
@@ -290,10 +296,12 @@ export default function DpaSecurityPage() {
               <li>
                 <strong>Tenant isolation &amp; RBAC:</strong> Cloud database queries and mutations are scoped by{' '}
                 <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">organizationId</code> with
-                role-based permissions (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">owner</code>,{' '}
+                6 role-based permission levels (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">owner</code>,{' '}
                 <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">admin</code>,{' '}
-                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">member</code>, and read-only{' '}
-                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">viewer</code>).
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">member</code>,{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">viewer</code>,{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">accountant</code>, and{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">approver</code>).
               </li>
               <li>
                 <strong>Token &amp; webhook security:</strong> Hosted share links and team invitations use 160-bit

@@ -144,6 +144,18 @@ export function resolveTaxPeriodFilter(params: {
   };
 }
 
+const TAX_SUMMARY_PAGE_SIZE = 1000;
+const TAX_SUMMARY_MAX_PAGES = 50;
+const TAX_SUMMARY_ID_CHUNK = 500;
+
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 export async function buildWorkspaceTaxSummary(
   db: DbOrTx,
   organizationId: string,
@@ -165,11 +177,67 @@ export async function buildWorkspaceTaxSummary(
     conditions.push(lte(schema.invoices.issueDate, period.endDate));
   }
 
-  const invRows = await db
-    .select()
-    .from(schema.invoices)
-    .where(and(...conditions))
-    .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt));
+  // Prune large text/JSON/signature fields and paginate safely in bounded batches.
+  const invRows: Array<{
+    id: string;
+    status: typeof schema.invoices.$inferSelect.status;
+    issueDate: string;
+    currencyCode: string;
+    discountType: typeof schema.invoices.$inferSelect.discountType;
+    discountValue: number;
+    taxRateBps: number;
+    taxRatePpm: number | null;
+    shippingFeeMu: number;
+    subtotalMu: number;
+    discountTotalMu: number;
+    taxableSubtotalMu: number;
+    taxTotalMu: number;
+    grandTotalMu: number;
+    amountPaidMu: number;
+    balanceDueMu: number;
+    taxMode: typeof schema.invoices.$inferSelect.taxMode;
+    withholdingRateBps: number;
+    voidedAt: Date | null;
+    issuerSnapshot: typeof schema.invoices.$inferSelect.issuerSnapshot;
+  }> = [];
+
+  for (let page = 0; page < TAX_SUMMARY_MAX_PAGES; page += 1) {
+    const batch = await db
+      .select({
+        id: schema.invoices.id,
+        status: schema.invoices.status,
+        issueDate: schema.invoices.issueDate,
+        currencyCode: schema.invoices.currencyCode,
+        discountType: schema.invoices.discountType,
+        discountValue: schema.invoices.discountValue,
+        taxRateBps: schema.invoices.taxRateBps,
+        taxRatePpm: schema.invoices.taxRatePpm,
+        shippingFeeMu: schema.invoices.shippingFeeMu,
+        subtotalMu: schema.invoices.subtotalMu,
+        discountTotalMu: schema.invoices.discountTotalMu,
+        taxableSubtotalMu: schema.invoices.taxableSubtotalMu,
+        taxTotalMu: schema.invoices.taxTotalMu,
+        grandTotalMu: schema.invoices.grandTotalMu,
+        amountPaidMu: schema.invoices.amountPaidMu,
+        balanceDueMu: schema.invoices.balanceDueMu,
+        taxMode: schema.invoices.taxMode,
+        withholdingRateBps: schema.invoices.withholdingRateBps,
+        voidedAt: schema.invoices.voidedAt,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
+      })
+      .from(schema.invoices)
+      .where(and(...conditions))
+      .orderBy(
+        asc(schema.invoices.issueDate),
+        asc(schema.invoices.createdAt),
+        asc(schema.invoices.id)
+      )
+      .limit(TAX_SUMMARY_PAGE_SIZE)
+      .offset(page * TAX_SUMMARY_PAGE_SIZE);
+
+    invRows.push(...batch);
+    if (batch.length < TAX_SUMMARY_PAGE_SIZE) break;
+  }
 
   const eligibleInvoices = invRows.filter((inv) => {
     if (inv.voidedAt || inv.status === 'Cancelled') return false;
@@ -195,48 +263,86 @@ export async function buildWorkspaceTaxSummary(
     })
     .map((i) => i.id);
 
-  const [secondaryLines, paymentRows, creditRows] = await Promise.all([
-    secondaryIds.length > 0
-      ? db
-          .select()
-          .from(schema.invoiceLineItems)
-          .where(
-            and(
-              eq(schema.invoiceLineItems.organizationId, organizationId),
-              inArray(schema.invoiceLineItems.invoiceId, secondaryIds)
-            )
-          )
-          .orderBy(asc(schema.invoiceLineItems.position))
-      : Promise.resolve([]),
-    eligibleIds.length > 0
-      ? db
-          .select()
-          .from(schema.payments)
-          .where(
-            and(
-              eq(schema.payments.organizationId, organizationId),
-              inArray(schema.payments.invoiceId, eligibleIds),
-              eq(schema.payments.direction, 'inbound'),
-              eq(schema.payments.status, 'succeeded'),
-              notLike(schema.payments.idempotencyKey, 'deposit_carryover:%')
-            )
-          )
-      : Promise.resolve([]),
-    eligibleIds.length > 0
-      ? db
-          .select()
-          .from(schema.creditNotes)
-          .where(
-            and(
-              eq(schema.creditNotes.organizationId, organizationId),
-              inArray(schema.creditNotes.invoiceId, eligibleIds),
-              eq(schema.creditNotes.status, 'applied')
-            )
-          )
-      : Promise.resolve([]),
-  ]);
+  const secondaryLines: Array<{
+    id: string;
+    invoiceId: string;
+    description: string;
+    quantityMilli: number;
+    unitType: string;
+    unitPriceMu: number;
+    discountMu: number;
+    taxable: boolean;
+  }> = [];
+  for (const idChunk of chunkArray(secondaryIds, TAX_SUMMARY_ID_CHUNK)) {
+    const chunkRows = await db
+      .select({
+        id: schema.invoiceLineItems.id,
+        invoiceId: schema.invoiceLineItems.invoiceId,
+        description: schema.invoiceLineItems.description,
+        quantityMilli: schema.invoiceLineItems.quantityMilli,
+        unitType: schema.invoiceLineItems.unitType,
+        unitPriceMu: schema.invoiceLineItems.unitPriceMu,
+        discountMu: schema.invoiceLineItems.discountMu,
+        taxable: schema.invoiceLineItems.taxable,
+      })
+      .from(schema.invoiceLineItems)
+      .where(
+        and(
+          eq(schema.invoiceLineItems.organizationId, organizationId),
+          inArray(schema.invoiceLineItems.invoiceId, idChunk)
+        )
+      )
+      .orderBy(asc(schema.invoiceLineItems.position));
+    secondaryLines.push(...chunkRows);
+  }
 
-  const linesByInv = new Map<string, Array<typeof schema.invoiceLineItems.$inferSelect>>();
+  const paymentRows: Array<{
+    currencyCode: string;
+    amountMu: number;
+    refundedMu: number;
+  }> = [];
+  const creditRows: Array<{
+    currencyCode: string;
+    amountMu: number;
+  }> = [];
+
+  for (const idChunk of chunkArray(eligibleIds, TAX_SUMMARY_ID_CHUNK)) {
+    const [payChunk, credChunk] = await Promise.all([
+      db
+        .select({
+          currencyCode: schema.payments.currencyCode,
+          amountMu: schema.payments.amountMu,
+          refundedMu: schema.payments.refundedMu,
+        })
+        .from(schema.payments)
+        .where(
+          and(
+            eq(schema.payments.organizationId, organizationId),
+            inArray(schema.payments.invoiceId, idChunk),
+            eq(schema.payments.direction, 'inbound'),
+            eq(schema.payments.status, 'succeeded'),
+            notLike(schema.payments.idempotencyKey, 'deposit_carryover:%')
+          )
+        ),
+      db
+        .select({
+          currencyCode: schema.creditNotes.currencyCode,
+          amountMu: schema.creditNotes.amountMu,
+        })
+        .from(schema.creditNotes)
+        .where(
+          and(
+            eq(schema.creditNotes.organizationId, organizationId),
+            inArray(schema.creditNotes.invoiceId, idChunk),
+            eq(schema.creditNotes.status, 'applied')
+          )
+        ),
+    ]);
+    paymentRows.push(...payChunk);
+    creditRows.push(...credChunk);
+  }
+
+  const linesByInv = new Map<string, typeof secondaryLines>();
   for (const li of secondaryLines) {
     const arr = linesByInv.get(li.invoiceId) ?? [];
     arr.push(li);

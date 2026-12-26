@@ -23,6 +23,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 export async function GET(req: Request, context: RouteContext) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'item:read');
     const { id } = await context.params;
     const validId = parseUuidParam(id);
 

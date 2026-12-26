@@ -6,7 +6,7 @@ import { safeJsonLd } from '../../lib/safeJsonLd';
 export const metadata: Metadata = {
   title: 'Free Invoice Pricing — $0 Free, $8/mo Pro (0% Fees)',
   description:
-    'Compare $0 Guest (2 PDFs/day), $0 Free Cloud (10 clean PDFs/mo), $10/mo Pro ($8/mo yearly), and $19.99/mo Business with 3 paid + 5 free advisor seats.',
+    'Compare $0 Guest, $0 Free Cloud (10 clean PDFs/mo), $10/mo Pro, and $19.99/mo Business with 0% platform fee on Payment Links & bank transfers.',
   keywords: [
     'free invoice generator pricing',
     'cheap invoice software for freelancers',
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Free Invoice Pricing — $0 Free, $10/mo Pro, $19.99/mo Business',
     description:
-      'Transparent invoicing plans with zero transaction fees, 7-day free trial for eligible new users, and full JSON portability.',
+      'Transparent invoicing plans with 0% platform fee on Payment Links & bank transfers (no platform markup), 7-day free trial, and JSON export.',
     images: ['https://www.freeinvoice.live/twitter-image'],
   },
   alternates: {

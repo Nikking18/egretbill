@@ -18,6 +18,7 @@ import {
 } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
+import { loadOrgLogoDataUri } from '../../../../../lib/server/logo';
 import { safeFileName } from '../../../../../lib/server/renderRequest';
 import {
   applyIssuerSnapshot,
@@ -40,6 +41,7 @@ import { serializeCreditNote, serializePayment } from '../../../../../lib/server
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 /** Hard per-request cap to prevent serverless memory/timeout spikes on large workspaces. */
 const MAX_EXPORT_PACK_PDFS = 100;
@@ -179,14 +181,7 @@ export async function GET(req: Request) {
     const storage = getObjectStorage();
 
     if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-      try {
-        const storedLogo = await storage.get(profileRow.logoStorageKey);
-        if (storedLogo) {
-          baseProfile.logoBase64 = `data:image/png;base64,${storedLogo.body.toString('base64')}`;
-        }
-      } catch {
-        // Non-fatal: continue without logo
-      }
+      baseProfile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
     }
 
     const zipEntries: ZipEntryInput[] = [];

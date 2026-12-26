@@ -266,14 +266,19 @@ export function calculateInvoiceTotals(
 
 export function formatCurrency(amount: number, currencyCode = 'USD', symbol = '$'): string {
   const safeAmount = isNaN(amount) ? 0 : amount;
-  
+
   try {
     const matchedCurr = CURRENCIES.find(c => c.code === currencyCode);
-    const locale = matchedCurr?.locale || 'en-US';
-    return new Intl.NumberFormat(locale, {
+    const disambiguateDollar = currencyCode === 'CAD' || currencyCode === 'AUD' || currencyCode === 'NZD';
+    const locale = disambiguateDollar ? 'en-US' : (matchedCurr?.locale || 'en-US');
+    let formatted = new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: currencyCode,
     }).format(safeAmount);
+    if (currencyCode === 'SEK' || currencyCode === 'DKK' || currencyCode === 'NOK') {
+      formatted = `${currencyCode} ${formatted}`;
+    }
+    return formatted;
   } catch {
     return `${symbol}${safeAmount.toFixed(2)}`;
   }

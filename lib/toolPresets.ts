@@ -51,7 +51,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Construction & Contractor Invoice Generator',
     shortDescription:
       'Itemize labor, materials, permits, and progress draws with instant tax math and print-ready PDF output.',
-    metaTitle: 'Free Construction & Contractor Invoice Generator | Free Invoice',
+    metaTitle: 'Free Construction Invoice Generator (PDF) | Free Invoice',
     metaDescription:
       'Create a construction or contractor invoice online with no signup. Itemize labor, materials, permits, and tax, then print or save as PDF immediately.',
     h1: 'Free Construction & Contractor Invoice Generator',
@@ -127,7 +127,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Freelance Invoice Generator',
     shortDescription:
       'Bill hourly work, project milestones, or monthly retainers cleanly in minutes with zero signup.',
-    metaTitle: 'Free Freelance Invoice Generator (No Signup PDF) | Free Invoice',
+    metaTitle: 'Free Freelance Invoice Generator (PDF) | Free Invoice',
     metaDescription:
       'Generate a clean freelance invoice in seconds with no account required. Edit hours, project fees, currency, and tax, then print or save directly as PDF.',
     h1: 'Free Freelance Invoice Generator',
@@ -279,7 +279,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Auto Repair Invoice Generator',
     shortDescription:
       'Break down parts, diagnostic fees, shop labor hours, and sales tax on a crisp customer receipt.',
-    metaTitle: 'Free Auto Repair Invoice Generator (Parts & Labor) | Free Invoice',
+    metaTitle: 'Free Auto Repair Invoice Generator (PDF) | Free Invoice',
     metaDescription:
       'Create a clean auto repair invoice with parts, labor hours, diagnostics, and tax math. Zero signup required — edit in browser and print or save as PDF.',
     h1: 'Free Auto Repair Invoice Generator',
@@ -355,7 +355,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Free Payment Receipt Generator',
     shortDescription:
       'Issue clear, printable payment receipts confirming funds received, itemized items, tax, and paid totals.',
-    metaTitle: 'Free Payment Receipt Generator (Printable PDF) | Free Invoice',
+    metaTitle: 'Free Payment Receipt Generator (PDF) | Free Invoice',
     metaDescription:
       'Create a printable payment receipt online with zero signup. Confirm amounts received, item details, tax, and payment method, then print or save as PDF.',
     h1: 'Free Payment Receipt Generator',

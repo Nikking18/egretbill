@@ -27,6 +27,18 @@ type OrgScopedTable =
   | typeof recurringSchedules
   | typeof notifications;
 
+export const DEFAULT_ORG_LIST_LIMIT = 1000;
+
+function clampListLimit(limit?: number): number {
+  if (limit === undefined || !Number.isFinite(limit)) return DEFAULT_ORG_LIST_LIMIT;
+  return Math.min(DEFAULT_ORG_LIST_LIMIT, Math.max(1, Math.trunc(limit)));
+}
+
+function clampListOffset(offset?: number): number {
+  if (offset === undefined || !Number.isFinite(offset)) return 0;
+  return Math.max(0, Math.trunc(offset));
+}
+
 export function withOrgScope(organizationId: string, executor: DbOrTx = getDb()) {
   if (!organizationId || !organizationId.trim()) {
     throw new Error('withOrgScope requires a non-empty organizationId');
@@ -80,12 +92,14 @@ export function withOrgScope(organizationId: string, executor: DbOrTx = getDb())
     },
 
     // --- Clients ---
-    async listClients() {
+    async listClients(opts?: { limit?: number; offset?: number }) {
       return executor
         .select()
         .from(clients)
         .where(eqOrg(clients))
-        .orderBy(clients.name);
+        .orderBy(clients.name)
+        .limit(clampListLimit(opts?.limit))
+        .offset(clampListOffset(opts?.offset));
     },
     async getClient(id: string) {
       if (!UUID_RE.test(id)) return null;
@@ -114,12 +128,14 @@ export function withOrgScope(organizationId: string, executor: DbOrTx = getDb())
     },
 
     // --- Reusable Items ---
-    async listItems() {
+    async listItems(opts?: { limit?: number; offset?: number }) {
       return executor
         .select()
         .from(reusableItems)
         .where(eqOrg(reusableItems))
-        .orderBy(reusableItems.name);
+        .orderBy(reusableItems.name)
+        .limit(clampListLimit(opts?.limit))
+        .offset(clampListOffset(opts?.offset));
     },
     async getItem(id: string) {
       if (!UUID_RE.test(id)) return null;
@@ -146,21 +162,28 @@ export function withOrgScope(organizationId: string, executor: DbOrTx = getDb())
         );
     },
 
-    async listInvoicesWithItems() {
+    async listInvoicesWithItems(opts?: { limit?: number; offset?: number }) {
       const invRows = await executor
         .select()
         .from(invoices)
         .where(eqOrg(invoices))
-        .orderBy(desc(invoices.updatedAt));
+        .orderBy(desc(invoices.updatedAt))
+        .limit(clampListLimit(opts?.limit))
+        .offset(clampListOffset(opts?.offset));
 
       if (invRows.length === 0) return [];
 
       const ids = invRows.map((i) => i.id);
-      const lineRows = await executor
-        .select()
-        .from(invoiceLineItems)
-        .where(whereOrg(invoiceLineItems, inArray(invoiceLineItems.invoiceId, ids)))
-        .orderBy(invoiceLineItems.position);
+      const lineRows: Array<typeof invoiceLineItems.$inferSelect> = [];
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        const rows = await executor
+          .select()
+          .from(invoiceLineItems)
+          .where(whereOrg(invoiceLineItems, inArray(invoiceLineItems.invoiceId, chunk)))
+          .orderBy(invoiceLineItems.position);
+        lineRows.push(...rows);
+      }
 
       const byInvoice = new Map<string, (typeof lineRows)[number][]>();
       for (const li of lineRows) {

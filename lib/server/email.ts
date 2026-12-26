@@ -10,9 +10,48 @@ export interface DevMagicLinkEntry {
 
 declare global {
   var __figDevMagicLinks: Map<string, DevMagicLinkEntry> | undefined;
+  var __figResendClient: { key: string; client: Resend } | undefined;
 }
 
 const DEV_LINK_TTL_MS = 10 * 60 * 1000;
+export const RESEND_TIMEOUT_MS = 15_000;
+
+let customResendClientForTests: Resend | null = null;
+
+/** Test-only hook to intercept Resend API calls without live network access. */
+export function setResendClientForTests(client: Resend | null): void {
+  customResendClientForTests = client;
+}
+
+export function getResendClient(apiKey: string): Resend {
+  if (customResendClientForTests) return customResendClientForTests;
+  const trimmed = apiKey.trim();
+  if (!globalThis.__figResendClient || globalThis.__figResendClient.key !== trimmed) {
+    globalThis.__figResendClient = {
+      key: trimmed,
+      client: new Resend(trimmed),
+    };
+  }
+  return globalThis.__figResendClient.client;
+}
+
+export async function withResendTimeout<T>(
+  promise: Promise<T>,
+  operation: string,
+  timeoutMs = RESEND_TIMEOUT_MS
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Resend ${operation} timed out after ${timeoutMs}ms.`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 export function isResendConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY);
@@ -420,8 +459,11 @@ export async function forwardInboundSupportEmail(params: {
     return { forwarded: false, reason: 'ignored_unmatched_recipient' };
   }
 
-  const resend = params.resendClient ?? new Resend(apiKey);
-  const inbound = await resend.emails.receiving.get(params.emailId);
+  const resend = params.resendClient ?? getResendClient(apiKey!);
+  const inbound = await withResendTimeout(
+    resend.emails.receiving.get(params.emailId),
+    'emails.receiving.get'
+  );
   if (inbound.error || !inbound.data) {
     throw new Error(
       `Failed to fetch inbound email ${params.emailId}: ${inbound.error?.message ?? 'empty response'}`
@@ -467,16 +509,19 @@ export async function forwardInboundSupportEmail(params: {
     ? sanitizeInboundEmailHtml(email.html)
     : `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap;margin:0;">${escapeHtml(email.text || '(No message body)')}</pre>`;
 
-  const sent = await resend.emails.send(
-    {
-      from: forwardFrom,
-      to: forwardTo,
-      replyTo: replyToEmail.includes('@') ? replyToEmail : undefined,
-      subject: `[Support] ${originalSubject}`,
-      text: textBody,
-      html: `${headerHtml}${bodyHtml}${attachmentNoteHtml}`,
-    },
-    { idempotencyKey: `inbound-fwd:${params.emailId}` }
+  const sent = await withResendTimeout(
+    resend.emails.send(
+      {
+        from: forwardFrom,
+        to: forwardTo,
+        replyTo: replyToEmail.includes('@') ? replyToEmail : undefined,
+        subject: `[Support] ${originalSubject}`,
+        text: textBody,
+        html: `${headerHtml}${bodyHtml}${attachmentNoteHtml}`,
+      },
+      { idempotencyKey: `inbound-fwd:${params.emailId}` }
+    ),
+    'inbound.forward'
   );
 
   if (sent.error || !sent.data) {
@@ -513,16 +558,17 @@ export async function sendMagicLinkEmail({
     return;
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const from = process.env.EMAIL_FROM_AUTH || 'FreeInvoice <auth@mail.freeinvoice.live>';
   const safeHref = escapeHtmlAttr(url);
 
-  const { error } = await resend.emails.send({
-    from,
-    to: email,
-    subject: 'Sign in to FreeInvoice',
-    text: `Click this link to sign in to your FreeInvoice workspace (expires in 10 minutes):\n\n${url}\n\nIf you didn't request this email, you can safely ignore it.`,
-    html: `
+  const { error } = await withResendTimeout(
+    resend.emails.send({
+      from,
+      to: email,
+      subject: 'Sign in to FreeInvoice',
+      text: `Click this link to sign in to your FreeInvoice workspace (expires in 10 minutes):\n\n${url}\n\nIf you didn't request this email, you can safely ignore it.`,
+      html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
         <h2 style="margin: 0 0 12px; font-size: 20px;">Sign in to FreeInvoice</h2>
         <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #374151;">
@@ -536,7 +582,9 @@ export async function sendMagicLinkEmail({
         </p>
       </div>
     `,
-  });
+    }),
+    'magic_link.send'
+  );
 
   if (error) {
     console.error('[email] Resend magic link error:', error);
@@ -576,19 +624,20 @@ export async function sendTeamInviteEmail({
     return { delivered: true };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const from = process.env.EMAIL_FROM_AUTH || 'FreeInvoice <auth@mail.freeinvoice.live>';
   const safeHref = escapeHtmlAttr(inviteUrl);
   const safeOrg = escapeHtmlAttr(organizationName);
   const safeInviter = escapeHtmlAttr(inviterName);
   const safeRole = escapeHtmlAttr(role);
 
-  const { error } = await resend.emails.send({
-    from,
-    to: email,
-    subject: `${inviterName} invited you to ${organizationName} on FreeInvoice`,
-    text: `${inviterName} invited you to join "${organizationName}" on FreeInvoice as a ${role}.\n\nAccept your invitation (expires in 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can ignore this email.`,
-    html: `
+  const { error } = await withResendTimeout(
+    resend.emails.send({
+      from,
+      to: email,
+      subject: `${inviterName} invited you to ${organizationName} on FreeInvoice`,
+      text: `${inviterName} invited you to join "${organizationName}" on FreeInvoice as a ${role}.\n\nAccept your invitation (expires in 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can ignore this email.`,
+      html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; color: #111827;">
         <h2 style="margin: 0 0 12px; font-size: 20px;">You&apos;re invited to ${safeOrg}</h2>
         <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #374151;">
@@ -602,7 +651,9 @@ export async function sendTeamInviteEmail({
         </p>
       </div>
     `,
-  });
+    }),
+    'team_invite.send'
+  );
 
   if (error) {
     console.error('[email] Resend team invite error:', error);
@@ -637,17 +688,18 @@ export async function sendReplyToVerificationEmail(params: {
     return { delivered: true };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const from = process.env.EMAIL_FROM_AUTH || 'FreeInvoice <auth@mail.freeinvoice.live>';
   const safeHref = escapeHtmlAttr(params.verifyUrl);
   const safeBiz = escapeHtmlAttr(params.businessName || 'your business');
 
-  const { error } = await resend.emails.send({
-    from,
-    to: params.email,
-    subject: 'Verify your business Reply-To email on FreeInvoice',
-    text: `Confirm that ${params.email} can be used as the Reply-To address when sending invoices for ${params.businessName || 'your workspace'}:\n\n${params.verifyUrl}\n\nThis link expires in 24 hours.`,
-    html: `
+  const { error } = await withResendTimeout(
+    resend.emails.send({
+      from,
+      to: params.email,
+      subject: 'Verify your business Reply-To email on FreeInvoice',
+      text: `Confirm that ${params.email} can be used as the Reply-To address when sending invoices for ${params.businessName || 'your workspace'}:\n\n${params.verifyUrl}\n\nThis link expires in 24 hours.`,
+      html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
         <h2 style="margin: 0 0 12px; font-size: 20px;">Verify your Reply-To email</h2>
         <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #374151;">
@@ -661,7 +713,9 @@ export async function sendReplyToVerificationEmail(params: {
         </p>
       </div>
     `,
-  });
+    }),
+    'reply_to_verify.send'
+  );
 
   if (error) {
     console.error('[email] Resend Reply-To verification error:', error);
@@ -732,7 +786,7 @@ export async function sendInvoiceEmail(params: {
     return { id: fakeId };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.freeinvoice.live';
   const fromAddress =
     process.env.EMAIL_FROM_INVOICES ||
@@ -804,13 +858,15 @@ export async function sendInvoiceEmail(params: {
     `The PDF invoice is also attached to this email. Reply directly to contact ${safeBizDisplay}.`,
   ].filter((line) => line !== '');
 
-  const { data, error } = await resend.emails.send({
-    from: fromAddress,
-    to: params.to,
-    replyTo: params.replyTo,
-    subject,
-    text: textLines.join('\n'),
-    html: `
+  const { data, error } = await withResendTimeout(
+    resend.emails.send({
+      from: fromAddress,
+      to: params.to,
+      replyTo: params.replyTo,
+      subject,
+      tags: [{ name: 'category', value: 'invoice_delivery' }],
+      text: textLines.join('\n'),
+      html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #111827;">
         <div style="border-bottom: 2px solid #111827; padding-bottom: 14px; margin-bottom: 20px;">
           <p style="margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #6b7280; font-weight: 700;">Invoice from ${safeBizHtml}</p>
@@ -849,14 +905,16 @@ export async function sendInvoiceEmail(params: {
         </p>
       </div>
     `,
-    attachments: [
-      {
-        filename: params.pdfFilename,
-        content: params.pdfBuffer,
-      },
-      ...extraAttachments,
-    ],
-  });
+      attachments: [
+        {
+          filename: params.pdfFilename,
+          content: params.pdfBuffer,
+        },
+        ...extraAttachments,
+      ],
+    }),
+    'invoice.send'
+  );
 
   if (error) {
     console.error('[email] Resend sendInvoiceEmail error:', error);
@@ -903,7 +961,7 @@ export async function sendPaymentReceiptEmail(params: {
     return { delivered: true, skipped: true, id: devId };
   }
 
-  const resend = new Resend(apiKey);
+  const resend = getResendClient(apiKey);
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.freeinvoice.live';
   const fromAddress =
     process.env.EMAIL_FROM_INVOICES ||
@@ -928,13 +986,14 @@ export async function sendPaymentReceiptEmail(params: {
     safeHostedUrl ? `View invoice: ${safeHostedUrl}` : '',
   ].filter(Boolean);
 
-  const { data, error } = await resend.emails.send({
-    from: fromAddress,
-    to: params.to,
-    ...(params.replyTo ? { replyTo: params.replyTo } : {}),
-    subject,
-    text: textLines.join('\n'),
-    html: `
+  const { data, error } = await withResendTimeout(
+    resend.emails.send({
+      from: fromAddress,
+      to: params.to,
+      ...(params.replyTo ? { replyTo: params.replyTo } : {}),
+      subject,
+      text: textLines.join('\n'),
+      html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">
         <div style="border-bottom: 2px solid #047857; padding-bottom: 12px; margin-bottom: 18px;">
           <p style="margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #047857; font-weight: 700;">Payment Receipt</p>
@@ -982,17 +1041,19 @@ export async function sendPaymentReceiptEmail(params: {
         </p>
       </div>
     `,
-    ...(params.pdfFilename && params.pdfBuffer && params.pdfBuffer.length > 0
-      ? {
-          attachments: [
-            {
-              filename: params.pdfFilename,
-              content: params.pdfBuffer,
-            },
-          ],
-        }
-      : {}),
-  });
+      ...(params.pdfFilename && params.pdfBuffer && params.pdfBuffer.length > 0
+        ? {
+            attachments: [
+              {
+                filename: params.pdfFilename,
+                content: params.pdfBuffer,
+              },
+            ],
+          }
+        : {}),
+    }),
+    'payment_receipt.send'
+  );
 
   if (error) {
     console.error('[email] Resend sendPaymentReceiptEmail error:', error);

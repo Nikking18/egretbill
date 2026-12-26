@@ -1,8 +1,13 @@
 import type { NextConfig } from 'next';
 
+const SCRIPT_SRC =
+  process.env.NODE_ENV === 'production'
+    ? "script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com";
+
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com",
+  SCRIPT_SRC,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https://img.clerk.com https://images.clerk.dev https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://accounts.google.com https://*.googleusercontent.com https://api.producthunt.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.google.com https://www.google.co.in",
@@ -58,6 +63,21 @@ const nextConfig: NextConfig = {
       './node_modules/pdfkit/js/data/**/*',
     ],
     '/api/webhooks/stripe-connect': [
+      './assets/fonts/**/*',
+      './node_modules/pdfkit/js/standard-fonts/**/*',
+      './node_modules/pdfkit/js/data/**/*',
+    ],
+    '/api/v1/exports/pack': [
+      './assets/fonts/**/*',
+      './node_modules/pdfkit/js/standard-fonts/**/*',
+      './node_modules/pdfkit/js/data/**/*',
+    ],
+    '/api/v1/invoices/batch': [
+      './assets/fonts/**/*',
+      './node_modules/pdfkit/js/standard-fonts/**/*',
+      './node_modules/pdfkit/js/data/**/*',
+    ],
+    '/api/cron/ar-automation': [
       './assets/fonts/**/*',
       './node_modules/pdfkit/js/standard-fonts/**/*',
       './node_modules/pdfkit/js/data/**/*',

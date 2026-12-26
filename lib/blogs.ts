@@ -4,6 +4,8 @@ export interface BlogPost {
   id: string;
   title: string;
   slug: string;
+  metaTitle?: string;
+  metaDescription?: string;
   category: 'Invoicing 101' | 'Payment Terms' | 'Late Payments' | 'Privacy & Security';
   readTime: string;
   date: string;
@@ -278,6 +280,8 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-4',
     title: 'Guest Mode vs. Cloud Sync: Invoice Privacy',
     slug: 'client-side-privacy-serverless-invoicing-benefits',
+    metaDescription:
+      'Compare Guest Mode (2 PDFs/day, browser-only drafts) vs optional Free Cloud (10 clean PDFs/mo), Pro, and Business sync and backups.',
     category: 'Privacy & Security',
     readTime: '4 min read',
     date: 'December 9, 2026',
@@ -813,6 +817,8 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-11',
     title: 'Top 10 Free Invoice Generators (2026)',
     slug: 'top-10-free-invoice-generators-freelancers-2026',
+    metaDescription:
+      'Compare 10 free & low-cost invoice generators in 2026 across monthly caps, watermarks, platform fees, and team seats — plus where each wins.',
     category: 'Invoicing 101',
     readTime: '6 min read',
     date: 'December 3, 2026',
@@ -1000,6 +1006,8 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-12',
     title: 'Best Small Business Invoice Software (2026)',
     slug: 'best-invoice-software-small-business-comparison',
+    metaDescription:
+      'Compare real annual costs for a 3-person small business across QuickBooks Online, FreshBooks, and lean invoicing tools to cut software bloat.',
     category: 'Invoicing 101',
     readTime: '4 min read',
     date: 'November 26, 2026',
@@ -1778,6 +1786,9 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-22',
     title: 'UK Making Tax Digital (MTD) Invoicing Checklist for Sole Traders (2026–2027)',
     slug: 'uk-making-tax-digital-invoicing-checklist-sole-traders',
+    metaTitle: 'UK MTD Invoicing Checklist for Sole Traders | Free Invoice',
+    metaDescription:
+      'UK Making Tax Digital checklist for sole traders (£50k/£30k thresholds): format compliant GBP invoices, handle £90k VAT, and export CSV ledgers.',
     category: 'Invoicing 101',
     readTime: '6 min read',
     date: 'December 25, 2026',
@@ -1848,6 +1859,9 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-23',
     title: 'Australia Tax Invoice Requirements (2026): ABN, GST Threshold & $1,000 Rules',
     slug: 'australia-abn-gst-tax-invoice-requirements-guide',
+    metaTitle: 'Australia ABN & GST Tax Invoice Guide (2026) | Free Invoice',
+    metaDescription:
+      'Australia ATO tax invoice rules: 10% GST registration ($75k AUD), $1,000+ buyer ABN rules, 11-digit ABN 47% withholding, and 5-year storage.',
     category: 'Invoicing 101',
     readTime: '6 min read',
     date: 'December 26, 2026',
@@ -2041,6 +2055,8 @@ export function getBlogPosts(lang: AppLanguage = 'en'): BlogPost[] {
     return {
       ...post,
       title: override.title || post.title,
+      metaTitle: override.metaTitle || post.metaTitle,
+      metaDescription: override.metaDescription || post.metaDescription,
       readTime: override.readTime || post.readTime,
       date: override.date || post.date,
       summary: override.summary || post.summary,

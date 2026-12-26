@@ -16,11 +16,8 @@ import {
   invoiceContentHash,
   safeFileName,
 } from '../../../../../../lib/server/renderRequest';
-import {
-  applyIssuerSnapshot,
-  serializeInvoice,
-  serializeProfile,
-} from '../../../../../../lib/server/serializers';
+import { applyIssuerSnapshot, serializeInvoice, serializeProfile } from '../../../../../../lib/server/serializers';
+import { assertPermission } from '../../../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 import type { BusinessProfile } from '../../../../../../lib/types';
 
@@ -70,6 +67,7 @@ export async function GET(
 ) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'invoice:read');
     await enforceRateLimit({
       key: `pdf:org:${ctx.organization.id}`,
       limit: AUTH_PDF_BURST_LIMIT,

@@ -109,6 +109,7 @@ export async function stripeRequest<T>(
       method,
       headers,
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
+      signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
     console.error('[stripe-connect] network error:', err);

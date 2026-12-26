@@ -95,16 +95,30 @@ export function HeroLiveInvoiceSheet() {
   const builderHref = useMemo(() => {
     const params = new URLSearchParams();
     params.set('sp_currency', currencyCode);
+    if (fromName.trim()) params.set('sp_from', fromName.trim());
     if (clientName.trim()) params.set('sp_client', clientName.trim());
+    params.set('sp_template', template);
     if (taxRate > 0) params.set('sp_tax', String(taxRate));
     if (items[0]) {
       if (items[0].description.trim()) params.set('sp_desc', items[0].description.trim());
       if (Number(items[0].qty) > 0) params.set('sp_qty', String(items[0].qty));
       if (Number(items[0].rate) >= 0) params.set('sp_rate', String(items[0].rate));
     }
+    const validItems = items
+      .filter((row) => row.description.trim() || Number(row.rate) > 0)
+      .slice(0, 25)
+      .map((row) => ({
+        description: row.description.trim() || 'Services rendered',
+        quantity: Number(row.qty) > 0 ? Number(row.qty) : 1,
+        unitType: 'item',
+        unitPrice: Number(row.rate) >= 0 ? Number(row.rate) : 0,
+      }));
+    if (validItems.length > 0) {
+      params.set('sp_items', JSON.stringify(validItems));
+    }
     params.set('sp_source', 'home_sheet');
     return `/builder?${params.toString()}`;
-  }, [currencyCode, clientName, taxRate, items]);
+  }, [currencyCode, fromName, clientName, template, taxRate, items]);
 
   return (
     <section

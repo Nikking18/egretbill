@@ -87,6 +87,7 @@ async function hasLedgerRows(
 export async function GET(req: Request, context: RouteContext) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'invoice:read');
     const { id } = await context.params;
     const validId = parseUuidParam(id);
 
@@ -150,11 +151,9 @@ export async function PUT(req: Request, context: RouteContext) {
       const existingCurrency = existing.invoice.currencyCode.trim() || 'USD';
       const incomingAmountPaidMu = toMinorUnits(input.amountPaid, input.currencyCode || existingCurrency);
       const touchesPrivilegedState =
-        existing.invoice.status === 'Paid' ||
-        existing.invoice.status === 'Cancelled' ||
+        existing.invoice.status !== 'Draft' ||
         input.status === 'Paid' ||
         input.status === 'Cancelled' ||
-        (existing.invoice.status !== 'Draft' && input.status === 'Draft') ||
         incomingAmountPaidMu !== existing.invoice.amountPaidMu;
       if (touchesPrivilegedState) {
         assertPermission(ctx, 'invoice:privileged_state');
@@ -271,6 +270,7 @@ export async function PUT(req: Request, context: RouteContext) {
           targetCurrency !== existingCurrency ||
           (encoded.invoiceValues.terms ?? '') !== (existing.invoice.terms ?? '') ||
           (encoded.invoiceValues.notes ?? '') !== (existing.invoice.notes ?? '') ||
+          (encoded.invoiceValues.paymentLink ?? '') !== (existing.invoice.paymentLink ?? '') ||
           (encoded.invoiceValues.issuerSnapshot?.documentType ?? 'invoice') !==
             (existing.invoice.issuerSnapshot?.documentType ?? 'invoice'));
 

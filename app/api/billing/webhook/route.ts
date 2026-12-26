@@ -1,12 +1,24 @@
 import { getBillingProvider } from '../../../../lib/billing/dodo';
 import { processBillingEvent } from '../../../../lib/billing/sync';
 import { ensureDbReady } from '../../../../lib/server/db';
-import { jsonNoStore } from '../../../../lib/server/http';
+import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  try {
+    await enforceRateLimit({
+      key: `wh:dodo:${ipRateLimitIdentifier(req)}`,
+      limit: 300,
+      windowSeconds: 60,
+      req,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+
   const webhookId = req.headers.get('webhook-id') || '';
   const webhookSignature = req.headers.get('webhook-signature') || '';
   const webhookTimestamp = req.headers.get('webhook-timestamp') || '';

@@ -44,6 +44,7 @@ function resolveClampedTodayIso(todayParam: string | undefined, now: Date = new 
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'invoice:read');
     const { searchParams } = new URL(req.url);
     const todayParam = searchParams.get('today')?.trim();
     const todayIso = resolveClampedTodayIso(todayParam);

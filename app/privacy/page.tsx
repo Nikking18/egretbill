@@ -71,7 +71,11 @@ export default function PrivacyPolicyPage() {
               Without an account, your business profile, logo, clients, reusable items, and invoices are saved only in
               your browser&apos;s local storage (IndexedDB and LocalStorage) on your device. We do not receive or keep a
               copy of this data. You can erase all local browser data in 1 click via{' '}
-              <strong>Privacy modal → Clear Local Data</strong> (opened from the header/footer privacy link), or export a portable JSON backup anytime from Backup &amp; Restore.
+              <strong>Privacy notice → Clear Local Data</strong> in{' '}
+              <Link href="/builder" className="text-emerald-700 font-medium underline underline-offset-2">
+                /builder
+              </Link>
+              , or export a portable JSON backup anytime from Backup &amp; Restore.
             </p>
             <p>
               <strong>Print / Local PDF</strong> (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">window.print()</code>)
@@ -137,14 +141,20 @@ export default function PrivacyPolicyPage() {
                 Business plans. We never store your credit card numbers.
               </li>
               <li>
-                <strong>Neon:</strong> managed Postgres database storing cloud workspaces for signed-in accounts.
+                <strong>Neon:</strong> managed Postgres database storing cloud workspaces for signed-in accounts
+                (profiles, clients, invoices, line items, file attachments (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">invoice_attachments</code>),
+                drawn/typed estimate e-signatures (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">estimateSignatureData</code>),
+                payment records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">payments</code>),
+                credit notes (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">credit_notes</code>),
+                recurring schedules (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">recurring_schedules</code>),
+                workspace <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">audit_logs</code>, and 6 RBAC roles).
               </li>
               <li>
                 <strong>Vercel:</strong> website hosting, API routes, and ephemeral HTTPS PDF generation servers.
               </li>
               <li>
                 <strong>Vercel Blob / Cloudflare R2:</strong> private object storage for sanitized, EXIF-stripped business
-                logo images.
+                logo images and invoice file attachments (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">invoice_attachments</code>).
               </li>
               <li>
                 <strong>Resend:</strong> transactional email delivery for direct client invoice emails and team
@@ -162,10 +172,10 @@ export default function PrivacyPolicyPage() {
                 Google Fonts.
               </li>
               <li>
-                <strong>Google Analytics 4 &amp; Google Ads (when enabled):</strong> privacy-respecting aggregate
-                website traffic measurement and paid-search conversion attribution (such as page views, account sign-ups,
-                and subscription upgrades). We <strong>never</strong> send invoice contents, client names, line items,
-                or client invoice totals to Google Analytics or Google Ads.
+                <strong>Google Analytics 4 (when enabled):</strong> privacy-respecting aggregate website traffic
+                measurement (such as page views, AI/search referrals, account sign-ups, and subscription upgrades). We{' '}
+                <strong>never</strong> send invoice contents, client names, line items, or client invoice totals to
+                Google Analytics.
               </li>
             </ul>
             <p>
@@ -185,14 +195,13 @@ export default function PrivacyPolicyPage() {
               first-party cookie remembers your discount code for 30 days.
             </p>
             <p>
-              When Google Analytics 4 or Google Ads conversion tags are configured, Google may set first-party
-              measurement cookies (such as{' '}
+              When Google Analytics 4 is configured, Google may set first-party measurement cookies (such as{' '}
               <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">_ga</code>) to measure aggregate
               site visits, AI/search referrals, and subscription conversion effectiveness. Your private invoice data,
-              client directory, and line items are never shared with analytics or advertising tags, and you can block
-              analytics cookies anytime using your browser privacy controls or ad blocker without affecting core
-              invoicing features. For visitors in the 30 EEA countries, United Kingdom, and Switzerland, Google Consent
-              Mode v2 (Advanced mode) keeps{' '}
+              client directory, and line items are never shared with analytics tags, and you can block analytics cookies
+              anytime using your browser privacy controls or ad blocker without affecting core invoicing features. For
+              visitors in the 30 EEA countries, United Kingdom, and Switzerland, Google Consent Mode v2 (Advanced mode)
+              keeps{' '}
               <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">analytics_storage</code>,{' '}
               <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">ad_storage</code>,{' '}
               <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">ad_user_data</code>, and{' '}
@@ -224,8 +233,14 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 <strong>Workspace data:</strong> your business profile, sanitized logo image (re-encoded on upload to
-                strip EXIF and location metadata), saved clients, reusable items, invoices, line items, delivery/view
-                status timestamps, and monthly PDF usage counter.
+                strip EXIF and location metadata), saved clients, reusable items, invoices, line items, invoice file
+                attachments (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">invoice_attachments</code>),
+                drawn or typed client estimate e-signatures (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">estimateSignatureData</code>),
+                payment records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">payments</code>),
+                credit notes (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">credit_notes</code>),
+                recurring billing schedules (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">recurring_schedules</code>),
+                delivery/view status timestamps, workspace <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">audit_logs</code>,
+                6 RBAC team roles (Owner, Admin, Member, Viewer, Accountant, Approver), and monthly PDF usage counter.
               </li>
             </ul>
             <p>

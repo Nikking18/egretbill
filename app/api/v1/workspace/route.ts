@@ -26,6 +26,7 @@ const RenameWorkspaceSchema = z.object({
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'workspace:read');
     const entitlements = getEntitlements(ctx.effectivePlan);
     const db = getDb();
 

@@ -6,7 +6,7 @@ import { ensureDbReady, type DbOrTx } from './db';
 import * as schema from './db/schema';
 import { applyIssuerSnapshot, serializeInvoice, serializeProfile } from './serializers';
 import { sanitizeSafeUrl } from './schemas';
-import { getObjectStorage } from './storage';
+import { loadOrgLogoDataUri } from './logo';
 
 /**
  * Tiered daily email sending caps (anti-spam warm-up schedule):
@@ -205,17 +205,9 @@ export async function loadPublicInvoiceByToken(
     row.invoice.issuerSnapshot
   );
 
-  let logoBase64 = '';
-  if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
-    try {
-      const stored = await getObjectStorage().get(profileRow.logoStorageKey);
-      if (stored) {
-        logoBase64 = `data:image/png;base64,${stored.body.toString('base64')}`;
-      }
-    } catch {
-      // Non-fatal: invoice still renders without logo
-    }
-  }
+  const logoBase64 = entitlements.logoOnExport
+    ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
+    : '';
 
   profile.logoUrl = null; // Public page uses inline sanitized base64 only when entitled
   profile.logoBase64 = logoBase64;
