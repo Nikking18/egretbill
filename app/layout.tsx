@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
 import { Bricolage_Grotesque, Figtree, Instrument_Serif, Martian_Mono } from 'next/font/google';
 import './globals.css';
@@ -39,11 +39,15 @@ const martianMono = Martian_Mono({
 });
 
 const DESCRIPTION =
-  'Free PDF invoice generator for small businesses & freelancers. 2/day free no signup, 10/mo clean, or $10/mo Pro with 0% fees on Payment Links.';
+  'Free PDF invoice generator for small businesses & freelancers. 2/day no signup, 10/mo clean, or $10/mo Pro with 0% platform fee on Payment Links.';
+
+export const viewport: Viewport = {
+  themeColor: '#112A1F',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.freeinvoice.live'),
-  title: 'Free Invoice Generator — No-Signup PDF Maker (0% Fees)',
+  title: 'Free Invoice Generator — No-Signup PDFs, 0% Platform Fee',
   description: DESCRIPTION,
   keywords: [
     'free invoice generator',
@@ -77,12 +81,12 @@ export const metadata: Metadata = {
       { url: '/icon.png', type: 'image/png' },
     ],
     shortcut: ['/favicon.ico'],
-    apple: [{ url: '/favicon.png' }],
+    apple: [{ url: '/apple-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   openGraph: {
-    title: 'Free Invoice Generator for Small Business — No-Signup PDF Invoice Maker',
+    title: 'Free Invoice Generator — No-Signup PDFs, 0% Platform Fee',
     description:
-      'Create and download crisp PDF invoices in 60 seconds with no login required. Free Cloud Account removes watermarks (10 PDFs/mo); Pro ($10/mo) unlocks unlimited PDFs, custom logos, payment links, Email & WhatsApp.',
+      'Create and download PDF invoices in 60s with 0% platform fee on direct bank transfers & Payment Links. $0 no-signup Guest Mode, $0 Free Account (10 clean PDFs/mo), $10/mo Pro unlimited.',
     url: 'https://www.freeinvoice.live',
     siteName: 'Free Invoice',
     locale: 'en_US',
@@ -90,9 +94,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice Generator for Small Business — No-Signup PDF Maker',
+    title: 'Free Invoice Generator — No-Signup PDFs, 0% Platform Fee',
     description:
-      'Build and download small-business PDF invoices in 60s. $0 no-signup Guest Mode, $0 Free Account (10 watermark-free PDFs/mo), $10/mo Pro unlimited + Email & WhatsApp.',
+      'Build PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10/mo clean), $10/mo Pro unlimited.',
   },
   robots: {
     index: true,
@@ -134,6 +138,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         sameAs: [
           'https://www.linkedin.com/company/freeinvoice-live/',
           'https://www.producthunt.com/products/free-invoice-generator-23',
+          'https://x.com/nikhilkhanpara',
         ],
       },
       {
@@ -158,7 +163,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         featureList: [
           'Private Guest Mode with zero account signup (2 PDFs/day stored in browser)',
           'Free Cloud Account with 10 watermark-free PDFs/month and 25 cloud invoices',
-          'Pro Plan ($10/mo or $96/yr) with unlimited PDFs, custom logos, all 5 templates, estimates with client e-signatures, deposits, payable client statements, auto-receipts, automated reminders, recurring invoices, attachments, credit notes, and 0%-fee Payment Links',
+          'Pro Plan ($10/mo or $96/yr) with unlimited PDFs, custom logos, all 5 templates, estimates with client e-signatures, deposits, payable client statements, auto-receipts, automated reminders, recurring invoices, attachments, credit notes, and 0% platform fee Payment Links',
           'Direct Email delivery with PDF attachment and Hosted Client Links with live Viewed tracking',
           'Direct WhatsApp invoice sharing',
           'Business Plan ($19.99/mo or $192/yr) with 3 paid seats included plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver), approval workflows, and audit logs',
@@ -188,7 +193,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             price: '10.00',
             priceCurrency: 'USD',
             description:
-              'Unlimited watermark-free PDFs, custom logo exports, all 5 templates, e-signed estimates, deposits, recurring invoices, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Hosted Client Links, Direct Email & WhatsApp, and 0%-fee Payment Links ($96/year billed annually).',
+              'Unlimited watermark-free PDFs, custom logo exports, all 5 templates, e-signed estimates, deposits, recurring invoices, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Hosted Client Links, Direct Email & WhatsApp, and 0% platform fee Payment Links ($96/year billed annually).',
           },
           {
             '@type': 'Offer',
@@ -212,7 +217,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" href="/favicon.png" type="image/png" />
-        <link rel="apple-touch-icon" href="/favicon.png" />
+        <link rel="apple-touch-icon" href="/apple-icon.png" sizes="180x180" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: safeJsonLd(structuredDataGraph) }}
