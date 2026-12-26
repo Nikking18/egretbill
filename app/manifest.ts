@@ -2,14 +2,20 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Free Invoice Generator - 100% Client-Side & Private',
+    name: 'Free Invoice — 0% Platform Fee Invoice Generator',
     short_name: 'Free Invoice',
-    description: 'Build and download professional PDF invoices instantly in your browser with 100% data privacy.',
+    description:
+      'Create and download PDF invoices in seconds with 0% platform fees across 18 ISO currencies. Zero-signup Guest Mode or cloud sync.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#ffffff',
-    theme_color: '#0f172a',
+    background_color: '#F5F8F5',
+    theme_color: '#112A1F',
     icons: [
+      {
+        src: '/icon-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+      },
       {
         src: '/favicon.png',
         sizes: '512x512',

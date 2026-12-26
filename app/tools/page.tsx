@@ -7,11 +7,11 @@ import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
 export const metadata: Metadata = {
-  title: 'Free Invoice, Receipt & Purchase Order Generators | Free Invoice',
+  title: 'Free Invoice, Receipt & PO Generators | Free Invoice',
   description:
-    'Six free, zero-signup document generators for contractors, freelancers, consultants, auto repair shops, payment receipts, and purchase orders. Print or save as PDF.',
+    'Six free, zero-signup PDF generators for contractors, freelancers, consultants, auto shops, receipts, and purchase orders. Print or save in seconds.',
   openGraph: {
-    title: 'Free Invoice, Receipt & Purchase Order Generators | Free Invoice',
+    title: 'Free Invoice, Receipt & PO Generators | Free Invoice',
     description:
       'Edit directly in your browser with zero signup and print or save as PDF. Built by Free Invoice for contractors, freelancers, consultants, and small shops.',
     url: 'https://www.freeinvoice.live/tools',
@@ -22,13 +22,13 @@ export const metadata: Metadata = {
         url: 'https://www.freeinvoice.live/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Free Invoice, Receipt & Purchase Order Generators',
+        alt: 'Free Invoice — Free Invoice, Receipt & PO Generators (0% platform fee)',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice, Receipt & Purchase Order Generators',
+    title: 'Free Invoice, Receipt & PO Generators | Free Invoice',
     description:
       'Six browser-only, zero-signup PDF document generators for invoices, payment receipts, and purchase orders.',
     images: ['https://www.freeinvoice.live/twitter-image'],
@@ -130,20 +130,20 @@ export default function ToolsHubPage() {
         <section aria-labelledby="fee-calc-banner-heading">
           <Link
             href="/tools/payment-fee-calculator"
-            className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl bg-[#0F172A] text-white p-6 hover:bg-slate-900 transition-colors"
+            className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl bg-[#112A1F] border border-[#1E4735] text-white p-6 hover:bg-[#173A2B] transition-colors"
           >
             <div className="space-y-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#9FE870]">
                 Free Savings Calculator · Zero Signup
               </p>
               <h2 id="fee-calc-banner-heading" className="text-lg font-bold">
                 Invoice Payment Fee Savings Calculator
               </h2>
-              <p className="text-xs sm:text-sm text-slate-300">
+              <p className="text-xs sm:text-sm text-[#D2E3D8]">
                 See how much 2.9%–3.5% payment fees cost you each year vs 0% Free Invoice platform fees.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 group-hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#9FE870] group-hover:bg-[#B2F08B] text-[#0B1F16] text-xs font-bold shrink-0 transition-colors">
               <span>Calculate Savings</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
@@ -189,17 +189,17 @@ export default function ToolsHubPage() {
           </div>
         </section>
 
-        <section className="no-print bg-[#0F172A] text-white rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="no-print bg-[#112A1F] border border-[#1E4735] text-white rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <h2 className="text-lg font-bold">Need cloud history, saved clients, or Email &amp; WhatsApp?</h2>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#D2E3D8] leading-relaxed">
               Move into the full Free Invoice builder anytime for saved templates, client lists,
               CSV/JSON exports, and optional hosted links on paid plans.
             </p>
           </div>
           <Link
             href="/builder"
-            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold shrink-0 transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-lg bg-[#9FE870] hover:bg-[#B2F08B] text-[#0B1F16] text-xs sm:text-sm font-bold shrink-0 transition-colors"
           >
             <span>Open Full Invoice Builder</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
