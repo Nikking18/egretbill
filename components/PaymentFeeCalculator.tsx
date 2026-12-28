@@ -207,8 +207,8 @@ export function PaymentFeeCalculator() {
           <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3.5">
             <strong>How EgretBill keeps it at 0%:</strong> Put your own bank transfer details
             (ACH, Interac e-Transfer, Faster Payments, PayID, or wire) as the primary option, and
-            paste your preferred checkout URL into the <strong>Payment Link</strong> field. Free
-            Invoice charges <strong>0% platform fees</strong> and never holds your payouts. Any
+            paste your preferred checkout URL into the <strong>Payment Link</strong> field.
+            EgretBill charges <strong>0% platform fees</strong> and never holds your payouts. Any
             fee charged by your own bank or external processor still applies directly.
           </p>
         </div>

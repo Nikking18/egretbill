@@ -115,7 +115,7 @@ describe('EgretBill rebrand & zero-downtime Clerk CSP helper', () => {
       for (const slug of allowedLegacySlugs) {
         src = src.replaceAll(slug, '');
       }
-      if (/Free(?:\s|%20|&nbsp;)Invoice/.test(src)) leaks.push(`${rel}: capitalized Free Invoice`);
+      if (/Free(?:\s|%20|&nbsp;)+Invoice/.test(src)) leaks.push(`${rel}: capitalized Free Invoice`);
       if (/freeinvoice/i.test(src)) leaks.push(`${rel}: freeinvoice`);
       if (/free-invoice-generator/i.test(src)) leaks.push(`${rel}: free-invoice-generator`);
     }
