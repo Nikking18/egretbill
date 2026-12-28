@@ -194,7 +194,7 @@ export function LandingPage() {
                   href="/builder"
                   className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto px-7 h-12 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[15px] font-bold tracking-[-0.01em] transition-colors focus-visible:outline-[#9FE870]"
                 >
-                  <span>Create Free Invoice (No Signup)</span>
+                  <span>Create an Invoice Free (No Signup)</span>
                   <ArrowRight className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
                 </Link>
                 <Link

@@ -12,7 +12,7 @@ import { safeJsonLd } from '../../lib/safeJsonLd';
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: 'Best Free Invoice Generator Alternatives (2026 Compared)',
+  title: 'Best Online Invoice Generator Alternatives (2026 Compared)',
   description:
     'Compare 2026 prices, watermarks, fees & privacy across EgretBill, Wave, QuickBooks, FreshBooks, PayPal, Square, Xero & Zoho — zero bloat.',
   keywords: [
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     'invoice2go alternative',
   ],
   openGraph: {
-    title: 'Best Free Invoice Generator Alternatives (2026) | EgretBill',
+    title: 'Best Online Invoice Generator Alternatives (2026) | EgretBill',
     description:
       'Side-by-side 2026 comparison of 12 top tools — EgretBill, Wave, Invoice Simple, Zoho Invoice, FreshBooks, PayPal Invoicing, QuickBooks Online, Square Invoices, Xero, BILL, Invoice2go, and Invoice-Generator.com — on real prices, fees, limits, and privacy.',
     url: 'https://www.egretbill.com/alternatives',
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Best Free Invoice Generator Alternatives (2026) | EgretBill',
+    title: 'Best Online Invoice Generator Alternatives (2026) | EgretBill',
     description:
       'Compare exact 2026 pricing, transaction fees, watermark rules, no-signup mode, and team seats across the 12 top invoicing tools.',
     images: ['https://www.egretbill.com/twitter-image'],
@@ -139,7 +139,7 @@ export default function AlternativesPage() {
             2026 Invoicing Comparison · Prices current as of {PRICES_VERIFIED_DATE}
           </p>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-950 tracking-tight leading-tight">
-            Best Free Invoice Generator Alternatives in 2026
+            Best Online Invoice Generator Alternatives in 2026
           </h1>
           <p className="text-base text-slate-700 leading-relaxed">
             If you want to create and download a PDF invoice without signing up,{' '}

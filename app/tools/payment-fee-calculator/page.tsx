@@ -202,7 +202,7 @@ export default function PaymentFeeCalculatorPage() {
             href="/tools"
             className="px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800"
           >
-            Free Invoice Templates &amp; Tools
+            EgretBill Invoice Templates &amp; Tools
           </Link>
           <Link
             href="/compare"

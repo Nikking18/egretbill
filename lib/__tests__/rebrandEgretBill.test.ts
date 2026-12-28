@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -71,5 +71,55 @@ describe('EgretBill rebrand & zero-downtime Clerk CSP helper', () => {
         permanent: true,
       },
     ]);
+  });
+
+  it('keeps zero capitalized Free Invoice, FreeInvoice, freeinvoice.live, or non-slug free-invoice-generator leaks across app, components, lib, scripts, and README.md', () => {
+    const textExt = /\.(ts|tsx|js|jsx|mjs|cjs|md|json|css|html|txt)$/i;
+    const allowedLegacySlugs = [
+      'free-invoice-generator-without-watermark',
+      'free-invoice-generator-with-logo-branding-guide',
+      'top-10-free-invoice-generators-freelancers-2026',
+    ];
+    const skipFiles = new Set([
+      'lib/__tests__/rebrandEgretBill.test.ts',
+      'lib/__tests__/complianceAndClickwrap.test.ts',
+    ]);
+
+    function walk(relDir: string): string[] {
+      const absDir = path.join(REPO_ROOT, relDir);
+      const out: string[] = [];
+      for (const entry of readdirSync(absDir)) {
+        if (entry === 'node_modules' || entry === '.next') continue;
+        const rel = `${relDir}/${entry}`;
+        const abs = path.join(REPO_ROOT, rel);
+        if (statSync(abs).isDirectory()) {
+          out.push(...walk(rel));
+        } else if (textExt.test(entry)) {
+          out.push(rel);
+        }
+      }
+      return out;
+    }
+
+    const targets = [
+      ...walk('app'),
+      ...walk('components'),
+      ...walk('lib'),
+      ...walk('scripts'),
+      'README.md',
+    ].filter((rel) => !skipFiles.has(rel));
+
+    const leaks: string[] = [];
+    for (const rel of targets) {
+      let src = readRepoFile(rel);
+      for (const slug of allowedLegacySlugs) {
+        src = src.replaceAll(slug, '');
+      }
+      if (/Free(?:\s|%20|&nbsp;)Invoice/.test(src)) leaks.push(`${rel}: capitalized Free Invoice`);
+      if (/freeinvoice/i.test(src)) leaks.push(`${rel}: freeinvoice`);
+      if (/free-invoice-generator/i.test(src)) leaks.push(`${rel}: free-invoice-generator`);
+    }
+
+    expect(leaks).toEqual([]);
   });
 });

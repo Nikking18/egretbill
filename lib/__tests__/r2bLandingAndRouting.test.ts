@@ -155,7 +155,7 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
     const html = renderToStaticMarkup(element);
     expect(html).toContain('application/ld+json');
     expect(html).toContain('FAQPage');
-    expect(html).toContain('Create Free Invoice (No Signup)');
+    expect(html).toContain('Create an Invoice Free (No Signup)');
     expect(html).not.toMatch(/stripe/i);
   });
 
