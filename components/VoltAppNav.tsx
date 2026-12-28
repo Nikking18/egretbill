@@ -41,7 +41,7 @@ export function VoltAppNav({ active, newInvoiceHref = '/builder' }: VoltAppNavPr
           >
             <BrandMark variant="dark" size={26} />
             <span className="font-display text-[17px] font-bold tracking-[-0.03em] leading-none truncate">
-              Free Invoice
+              EgretBill
             </span>
           </Link>
 

@@ -67,12 +67,12 @@ function getSignUpReasonBanner(
         tone: 'emerald',
         headline: 'Invoice downloaded — now make your next 10 PDFs watermark-free',
         subtext:
-          'Create your free account in seconds to remove the FreeInvoice watermark, sync across devices, and import existing browser drafts in 1 click.',
+          'Create your free account in seconds to remove the EgretBill watermark, sync across devices, and import existing browser drafts in 1 click.',
       };
     case 'watermark_preview':
       return {
         tone: 'emerald',
-        headline: 'Remove the subtle FreeInvoice watermark for free',
+        headline: 'Remove the subtle EgretBill watermark for free',
         subtext:
           'Create a free account (no credit card required) for 10 clean, watermark-free PDFs every month and cloud sync across devices.',
       };
@@ -117,7 +117,7 @@ function getSignUpReasonBanner(
           tone: 'emerald',
           headline: 'Create your account to continue to pricing & checkout',
           subtext:
-            'Your FreeInvoice account takes seconds to set up — you will return straight to pricing right after sign-up.',
+            'Your EgretBill account takes seconds to set up — you will return straight to pricing right after sign-up.',
         };
       }
       return null;
@@ -167,7 +167,7 @@ function parseUpgradeContext(
       plan,
       interval,
       seats,
-      headline: `Step 1 of 2: Create your account to activate FreeInvoice Pro (${priceDetail})`,
+      headline: `Step 1 of 2: Create your account to activate EgretBill Pro (${priceDetail})`,
       subtext:
         'Step 2 is Dodo Payments-secured checkout with a 7-day free trial for eligible new users. Your selected plan stays ready right after sign-up.',
       panelBadge: 'Pro Upgrade',
@@ -193,7 +193,7 @@ function parseUpgradeContext(
     plan,
     interval,
     seats,
-    headline: `Step 1 of 2: Create your account to activate FreeInvoice Business (${priceDetail})`,
+    headline: `Step 1 of 2: Create your account to activate EgretBill Business (${priceDetail})`,
     subtext:
       'Step 2 is Dodo Payments-secured checkout with a 7-day free trial for eligible new users. Your selected team seats stay ready right after sign-up.',
     panelBadge: 'Business Team Upgrade',

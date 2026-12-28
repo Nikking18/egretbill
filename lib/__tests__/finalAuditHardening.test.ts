@@ -573,14 +573,14 @@ describe('Final Audit Hardening Regression Suite (M3)', () => {
   // =========================================================================
   it('5. rejects Turnstile responses missing action when TURNSTILE_SECRET_KEY is configured', async () => {
     process.env.TURNSTILE_SECRET_KEY = 'secret_test_key';
-    process.env.TURNSTILE_HOSTNAMES = 'www.freeinvoice.live';
+    process.env.TURNSTILE_HOSTNAMES = 'www.egretbill.com';
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           success: true,
-          hostname: 'www.freeinvoice.live',
+          hostname: 'www.egretbill.com',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
@@ -591,7 +591,7 @@ describe('Final Audit Hardening Regression Suite (M3)', () => {
       new Response(
         JSON.stringify({
           success: true,
-          hostname: 'www.freeinvoice.live',
+          hostname: 'www.egretbill.com',
           action: '',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -700,7 +700,7 @@ describe('Final Audit Hardening Regression Suite (M3)', () => {
               data: {
                 id,
                 from: 'Sender <sender@client.com>',
-                to: ['support@freeinvoice.live'],
+                to: ['support@egretbill.com'],
                 subject: 'HTML sanitization test',
                 text: 'Hello',
                 html: [
@@ -744,7 +744,7 @@ describe('Final Audit Hardening Regression Suite (M3)', () => {
     const result = await emailMod.forwardInboundSupportEmail({
       emailId: 'email_xss_1',
       from: 'Sender <sender@client.com>',
-      to: ['support@freeinvoice.live'],
+      to: ['support@egretbill.com'],
       subject: 'HTML sanitization test',
       resendClient: mockResend as never,
     });

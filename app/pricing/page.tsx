@@ -4,7 +4,7 @@ import { PRICING_FAQS } from '../../lib/pricingFaqs';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
 export const metadata: Metadata = {
-  title: 'Free Invoice Pricing — $0 Free, $8/mo Pro (0% Fees)',
+  title: 'EgretBill Pricing — $0 Free, $8/mo Pro (0% Fees)',
   description:
     'Compare $0 Guest, $0 Free Cloud (10 clean PDFs/mo), $10/mo Pro, and $19.99/mo Business with 0% platform fee on Payment Links & bank transfers.',
   keywords: [
@@ -15,30 +15,30 @@ export const metadata: Metadata = {
     'invoice generator without watermark free',
   ],
   openGraph: {
-    title: 'Free Invoice Pricing — $0 Free, $10/mo Pro, $19.99/mo Business (3 Seats)',
+    title: 'EgretBill Pricing — $0 Free, $10/mo Pro, $19.99/mo Business (3 Seats)',
     description:
       'Compare Private Guest Mode ($0), Free Cloud Account ($0, 10 clean PDFs/mo), Pro ($10/mo unlimited + Email & WhatsApp), and Business ($19.99/mo incl. 3 team seats).',
-    url: 'https://www.freeinvoice.live/pricing',
-    siteName: 'Free Invoice',
+    url: 'https://www.egretbill.com/pricing',
+    siteName: 'EgretBill',
     type: 'website',
     images: [
       {
-        url: 'https://www.freeinvoice.live/opengraph-image',
+        url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+        alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice Pricing — $0 Free, $10/mo Pro, $19.99/mo Business',
+    title: 'EgretBill Pricing — $0 Free, $10/mo Pro, $19.99/mo Business',
     description:
       'Transparent invoicing plans with 0% platform fee on Payment Links & bank transfers (no platform markup), 7-day free trial, and JSON export.',
-    images: ['https://www.freeinvoice.live/twitter-image'],
+    images: ['https://www.egretbill.com/twitter-image'],
   },
   alternates: {
-    canonical: 'https://www.freeinvoice.live/pricing',
+    canonical: 'https://www.egretbill.com/pricing',
   },
 };
 
@@ -60,12 +60,12 @@ export default function PricingPage() {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.freeinvoice.live' },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.egretbill.com' },
       {
         '@type': 'ListItem',
         position: 2,
         name: 'Pricing & Plans',
-        item: 'https://www.freeinvoice.live/pricing',
+        item: 'https://www.egretbill.com/pricing',
       },
     ],
   };

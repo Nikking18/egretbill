@@ -854,7 +854,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
     setClearBillingSub(false);
     setPauseReason(
       org.emailPauseReason ||
-        'Email sending has been temporarily paused by Free Invoice Support. Please contact support@freeinvoice.live.'
+        'Email sending has been temporarily paused by EgretBill Support. Please contact support@egretbill.com.'
     );
     setPendingConfirm(null);
     setActionToast(null);
@@ -1378,7 +1378,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                     <p className="font-bold text-slate-900">Private Logo Storage</p>
                     <p className="text-[11px] text-slate-600">{systemHealth.storage.provider}</p>
                     <a
-                      href="https://vercel.com/workwebdesign/free-invoice-generator/settings/environment-variables"
+                      href="https://vercel.com/workwebdesign/egretbill/settings/environment-variables"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline pt-0.5"
@@ -2556,7 +2556,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                       maxLength={300}
                       value={pauseReason}
                       onChange={(e) => setPauseReason(e.target.value)}
-                      placeholder="Email sending has been temporarily paused by Free Invoice Support..."
+                      placeholder="Email sending has been temporarily paused by EgretBill Support..."
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
                     />
                   </div>
@@ -2573,7 +2573,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                           ? `Pause email sending for ${managingOrg.name}?`
                           : `Resume email sending for ${managingOrg.name}?`,
                         description: nextPaused
-                          ? `Users in "${managingOrg.name}" (${managingOrg.ownerEmail}) will be blocked from emailing invoices and shown: "${pauseReason.trim() || 'Email sending has been temporarily paused by Free Invoice Support. Please contact support@freeinvoice.live.'}"`
+                          ? `Users in "${managingOrg.name}" (${managingOrg.ownerEmail}) will be blocked from emailing invoices and shown: "${pauseReason.trim() || 'Email sending has been temporarily paused by EgretBill Support. Please contact support@egretbill.com.'}"`
                           : `Users in "${managingOrg.name}" (${managingOrg.ownerEmail}) will be able to send invoice emails again immediately.`,
                         confirmLabel: nextPaused ? 'Confirm Pause Emailing' : 'Confirm Resume Emailing',
                         tone: nextPaused ? 'rose' : 'emerald',

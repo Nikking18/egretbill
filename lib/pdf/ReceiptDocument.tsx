@@ -144,9 +144,9 @@ export function ReceiptDocument(props: ReceiptDocumentProps) {
   return (
     <Document
       title={`Payment Receipt - ${props.invoiceNumber}`}
-      author={props.businessName || 'freeinvoice.live'}
-      creator="freeinvoice.live"
-      producer="freeinvoice.live"
+      author={props.businessName || 'egretbill.com'}
+      creator="egretbill.com"
+      producer="egretbill.com"
     >
       <Page size="A4" style={s.page}>
         <View style={s.header}>
@@ -205,7 +205,7 @@ export function ReceiptDocument(props: ReceiptDocumentProps) {
         </View>
 
         <Text style={s.footer}>
-          Issued via freeinvoice.live · Official payment confirmation for invoice {props.invoiceNumber}.
+          Issued via egretbill.com · Official payment confirmation for invoice {props.invoiceNumber}.
         </Text>
       </Page>
     </Document>

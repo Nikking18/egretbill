@@ -1,4 +1,4 @@
-# Free Invoice — VOLT LEDGER Design System (`DESIGN.md`)
+# EgretBill — VOLT LEDGER Design System (`DESIGN.md`)
 
 Brand world: **VOLT LEDGER** — Deep Forest Canopy (`#112A1F`) + Electric Volt Lime (`#9FE870`) + Pure Crisp Paper (`#FFFFFF`) + Warm-Sage Studio Mat (`#ECF2ED`).
 

@@ -218,7 +218,7 @@ describe('R1b independent security & code review fixes (RED -> GREEN)', () => {
     expect(
       (
         await RESEND_WEBHOOK_POST(
-          new Request('https://www.freeinvoice.live/api/webhooks/resend', {
+          new Request('https://www.egretbill.com/api/webhooks/resend', {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -239,7 +239,7 @@ describe('R1b independent security & code review fixes (RED -> GREEN)', () => {
 
     const bodyDel = JSON.stringify({ type: 'email.delivered', data: { email_id: 're_i5_msg' } });
     const delRes = await RESEND_WEBHOOK_POST(
-      new Request('https://www.freeinvoice.live/api/webhooks/resend', {
+      new Request('https://www.egretbill.com/api/webhooks/resend', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

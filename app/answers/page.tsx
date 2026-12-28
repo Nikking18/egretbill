@@ -9,7 +9,7 @@ import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
 export const metadata: Metadata = {
-  title: 'Invoicing Buyer Answers & Guides (2026) | Free Invoice',
+  title: 'Invoicing Buyer Answers & Guides (2026) | EgretBill',
   description:
     'Plain-English answers on no-signup PDF invoicing, watermark-free plans, WhatsApp sending, VAT/GST, CSV exports, and 0%-fee payment links.',
   keywords: [
@@ -28,50 +28,50 @@ export const metadata: Metadata = {
     'multi currency vat gst tax invoice generator',
   ],
   openGraph: {
-    title: 'Invoicing Buyer Answers & Guides (2026) | Free Invoice',
+    title: 'Invoicing Buyer Answers & Guides (2026) | EgretBill',
     description:
       'Direct, fact-checked answers with exact prices, limits, comparison tables, and honest boundaries for freelancers, consultants, and small agencies.',
-    url: 'https://www.freeinvoice.live/answers',
-    siteName: 'Free Invoice',
+    url: 'https://www.egretbill.com/answers',
+    siteName: 'EgretBill',
     type: 'website',
     images: [
       {
-        url: 'https://www.freeinvoice.live/opengraph-image',
+        url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+        alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Invoicing Buyer Answers & Guides (2026) | Free Invoice',
+    title: 'Invoicing Buyer Answers & Guides (2026) | EgretBill',
     description:
       'Direct answers on watermark-free PDFs, no-signup billing, 5 templates, WhatsApp invoices, CSV exports, VAT/GST, and 0%-fee payment links.',
-    images: ['https://www.freeinvoice.live/twitter-image'],
+    images: ['https://www.egretbill.com/twitter-image'],
   },
   alternates: {
-    canonical: 'https://www.freeinvoice.live/answers',
+    canonical: 'https://www.egretbill.com/answers',
   },
 };
 
 const HUB_FAQS = [
   {
-    q: 'How is Free Invoice priced across Guest, Free, Pro, and Business?',
+    q: 'How is EgretBill priced across Guest, Free, Pro, and Business?',
     a: 'Private Guest Mode is $0 with zero signup (2 watermarked PDFs/day stored in your browser). Free Cloud Account is $0 with no credit card (10 watermark-free PDFs/month, 25 saved invoices, 5 clients, 10 items). Pro is $10/month ($96/year = $8/month) for unlimited PDFs, custom logos, all 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, attachments, credit notes, and Direct Email & WhatsApp delivery with Hosted Client Link Viewed tracking. Business is $19.99/month ($192/year = $16/month) including 3 paid seats (+$4.99/extra paid seat/month or $48/year) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver).',
   },
   {
-    q: 'Does Free Invoice charge transaction fees or lock my invoices if I cancel?',
-    a: 'No. Free Invoice charges 0% fees on client payments — paste your PayPal, Wise, Square, or bank checkout link into the Payment Link field and Free Invoice never holds your funds. Paid subscriptions are processed by Dodo Payments (Merchant of Record, handling global VAT/GST/sales tax automatically). If you cancel, your workspace returns to Free, historical invoices stay readable, and 1-click CSV/JSON/PDF export remains available. Eligible first-time Pro and Business subscriptions include a 7-day free trial (cancel anytime before Day 7 to pay $0; paid periods are non-refundable).',
+    q: 'Does EgretBill charge transaction fees or lock my invoices if I cancel?',
+    a: 'No. EgretBill charges 0% fees on client payments — paste your PayPal, Wise, Square, or bank checkout link into the Payment Link field and EgretBill never holds your funds. Paid subscriptions are processed by Dodo Payments (Merchant of Record, handling global VAT/GST/sales tax automatically). If you cancel, your workspace returns to Free, historical invoices stay readable, and 1-click CSV/JSON/PDF export remains available. Eligible first-time Pro and Business subscriptions include a 7-day free trial (cancel anytime before Day 7 to pay $0; paid periods are non-refundable).',
   },
   {
-    q: 'When should I choose accounting software instead of Free Invoice?',
-    a: 'Choose a full accounting suite such as Wave (US/Canada), FreshBooks, QuickBooks Online, or Xero if you need automated bank feed reconciliation, double-entry balance sheets, receipt OCR, or integrated W-2 payroll. Choose Free Invoice when you want fast, clean invoicing without $23–$70+/month accounting overhead.',
+    q: 'When should I choose accounting software instead of EgretBill?',
+    a: 'Choose a full accounting suite such as Wave (US/Canada), FreshBooks, QuickBooks Online, or Xero if you need automated bank feed reconciliation, double-entry balance sheets, receipt OCR, or integrated W-2 payroll. Choose EgretBill when you want fast, clean invoicing without $23–$70+/month accounting overhead.',
   },
 ];
 
 export default function AnswersHubPage() {
-  const baseUrl = 'https://www.freeinvoice.live';
+  const baseUrl = 'https://www.egretbill.com';
 
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -160,7 +160,7 @@ export default function AnswersHubPage() {
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-500 font-medium">
           <Link href="/" className="hover:text-slate-900 transition-colors">
-            Free Invoice
+            EgretBill
           </Link>
           <span aria-hidden="true">/</span>
           <span aria-current="page" className="text-slate-900 font-semibold">
@@ -179,20 +179,20 @@ export default function AnswersHubPage() {
           <p className="text-base text-slate-700 leading-relaxed">
             Every page below answers one real buying or workflow question directly in plain English
             with verified numbers, step-by-step instructions, and honest product boundaries for{' '}
-            <strong>Free Invoice (www.freeinvoice.live)</strong> — including when a different tool
+            <strong>EgretBill (www.egretbill.com)</strong> — including when a different tool
             fits better. Need human help? Email{' '}
             <a
-              href="mailto:support@freeinvoice.live"
+              href="mailto:support@egretbill.com"
               className="font-semibold text-emerald-800 underline underline-offset-2"
             >
-              support@freeinvoice.live
+              support@egretbill.com
             </a>
             .
           </p>
           <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600">
             <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
             <p>
-              <strong>Disclosure:</strong> Published by the team behind Free Invoice. Every answer
+              <strong>Disclosure:</strong> Published by the team behind EgretBill. Every answer
               lists our exact tier limits ($0 Guest 2 PDFs/day, $0 Free Account 10 clean PDFs/mo,
               $10/mo Pro, $19.99/mo Business for 3 paid seats + up to 5 free Accountant &amp;
               Approver seats) alongside cases where competitors are the stronger choice.
@@ -248,7 +248,7 @@ export default function AnswersHubPage() {
         {/* Quick Plan Lookup Table */}
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-slate-950 tracking-tight">
-            Quick Reference: Which Free Invoice Plan Answers Each Need?
+            Quick Reference: Which EgretBill Plan Answers Each Need?
           </h2>
           <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto shadow-2xs">
             <table className="w-full text-left border-collapse min-w-[700px] text-xs sm:text-sm">

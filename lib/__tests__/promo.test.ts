@@ -104,16 +104,16 @@ describe('Early Adopter 25% marketing promo (EARLY25)', () => {
   it('strips promo query params cleanly while preserving unrelated params and hash', () => {
     expect(
       stripPromoParamsFromUrl(
-        'https://www.freeinvoice.live/pricing?plan=pro&interval=year&promo=EARLY25&coupon=LAUNCH25#plans'
+        'https://www.egretbill.com/pricing?plan=pro&interval=year&promo=EARLY25&coupon=LAUNCH25#plans'
       )
     ).toBe('/pricing?plan=pro&interval=year#plans');
-    expect(stripPromoParamsFromUrl('https://www.freeinvoice.live/pricing?promo=EARLY25')).toBe(
+    expect(stripPromoParamsFromUrl('https://www.egretbill.com/pricing?promo=EARLY25')).toBe(
       '/pricing'
     );
     expect(
-      stripPromoParamsFromUrl('https://www.freeinvoice.live/pricing?code=EARLY25&discount=EARLY25')
+      stripPromoParamsFromUrl('https://www.egretbill.com/pricing?code=EARLY25&discount=EARLY25')
     ).toBe('/pricing');
-    expect(stripPromoParamsFromUrl('https://www.freeinvoice.live/pricing?plan=pro')).toBeNull();
+    expect(stripPromoParamsFromUrl('https://www.egretbill.com/pricing?plan=pro')).toBeNull();
   });
 
   describe('browser fallback & URL cleanup on clearActivePromo', () => {
@@ -140,7 +140,7 @@ describe('Early Adopter 25% marketing promo (EARLY25)', () => {
       vi.stubGlobal('window', {
         localStorage: blockedStorage,
         location: {
-          href: 'https://www.freeinvoice.live/pricing?plan=pro&promo=EARLY25',
+          href: 'https://www.egretbill.com/pricing?plan=pro&promo=EARLY25',
           protocol: 'https:',
         },
         history: {

@@ -1,23 +1,26 @@
 import type { NextConfig } from 'next';
+import { getClerkCspOrigins } from './lib/clerkCsp';
+
+const CLERK_CSP_ORIGINS = getClerkCspOrigins(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY).join(' ');
 
 const SCRIPT_SRC =
   process.env.NODE_ENV === 'production'
-    ? "script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com";
+    ? `script-src 'self' 'unsafe-inline' ${CLERK_CSP_ORIGINS} https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com`
+    : `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${CLERK_CSP_ORIGINS} https://*.protect.clerk.com https://accounts.google.com https://challenges.cloudflare.com https://www.googletagmanager.com`;
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   SCRIPT_SRC,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https://img.clerk.com https://images.clerk.dev https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://accounts.google.com https://*.googleusercontent.com https://api.producthunt.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.google.com https://www.google.co.in",
-  "connect-src 'self' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://*.protect.clerk.com https://*.client.protect.clerk.com:* https://clerk-telemetry.com https://accounts.google.com https://live.dodopayments.com https://test.dodopayments.com https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.google.com https://*.google.com",
-  "frame-src 'self' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://accounts.google.com https://challenges.cloudflare.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://www.googletagmanager.com",
+  `img-src 'self' data: blob: https://img.clerk.com https://images.clerk.dev ${CLERK_CSP_ORIGINS} https://accounts.google.com https://*.googleusercontent.com https://api.producthunt.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.google.com https://www.google.co.in`,
+  `connect-src 'self' ${CLERK_CSP_ORIGINS} https://*.protect.clerk.com https://*.client.protect.clerk.com:* https://clerk-telemetry.com https://accounts.google.com https://live.dodopayments.com https://test.dodopayments.com https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.google.com https://*.google.com`,
+  `frame-src 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com https://challenges.cloudflare.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://www.googletagmanager.com`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
-  "form-action 'self' https://*.clerk.accounts.dev https://clerk.freeinvoice.live https://accounts.freeinvoice.live https://accounts.google.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://customer.dodopayments.com https://app.dodopayments.com",
+  `form-action 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://customer.dodopayments.com https://app.dodopayments.com`,
 ].join('; ');
 
 const nextConfig: NextConfig = {
@@ -95,14 +98,7 @@ const nextConfig: NextConfig = {
   },
   output: 'standalone',
   async redirects() {
-    // Old Vercel preview host -> canonical domain (server-side 308 instead of a client-side JS redirect)
     return [
-      {
-        source: '/:path*',
-        has: [{ type: 'host', value: 'free-invoice-generator-two.vercel.app' }],
-        destination: 'https://www.freeinvoice.live/:path*',
-        permanent: true,
-      },
       {
         source: '/tools/freelance-invoice-generator',
         destination: '/tools/invoice-generator-freelancer',

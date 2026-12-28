@@ -451,7 +451,7 @@ describe('R1b T-R1b-03: tax_rates, webhook_events & migration 0005', () => {
       data: {
         email_id: 're_in_1',
         from: 'customer@secret-pii.example',
-        to: ['support@freeinvoice.live'],
+        to: ['support@egretbill.com'],
         subject: 'Private subject',
       },
     });

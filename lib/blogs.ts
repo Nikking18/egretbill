@@ -287,7 +287,7 @@ export const BLOG_POSTS: BlogPost[] = [
     date: 'December 9, 2026',
     summary: 'See how Guest Mode (2 watermarked PDFs/day, zero signup) keeps drafts on your device with browser PDF printing, while optional Free Cloud (10 clean PDFs/mo), Pro, and Business add sync and backups.',
     content: {
-      intro: 'Most invoicing apps force you to create an account and hand over client details before downloading a single PDF. At freeinvoice.live/builder, you choose how your records are stored: keep drafts on your own device in Private Guest Mode ($0, no signup, 2 watermarked PDFs/day, or local browser print-to-PDF), or switch to an optional Free Cloud Account ($0, 10 watermark-free PDFs/month), Pro ($10/month), or Business ($19.99/month, 3 paid seats + up to 5 free Accountant & Approver seats) when you need cross-device sync.',
+      intro: 'Most invoicing apps force you to create an account and hand over client details before downloading a single PDF. At egretbill.com/builder, you choose how your records are stored: keep drafts on your own device in Private Guest Mode ($0, no signup, 2 watermarked PDFs/day, or local browser print-to-PDF), or switch to an optional Free Cloud Account ($0, 10 watermark-free PDFs/month), Pro ($10/month), or Business ($19.99/month, 3 paid seats + up to 5 free Accountant & Approver seats) when you need cross-device sync.',
       sections: [
         {
           heading: '1. Why Privacy-First Architecture Matters for Financial Records',
@@ -333,12 +333,12 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'Documented GDPR legal basis for anonymous daily fair-use limits and cloud workspaces',
             '1-click 15-column CSV spreadsheet and full JSON export in both Guest Mode and Cloud Mode',
-            'Direct privacy & account deletion support via support@freeinvoice.live (completed within 7 business days)',
+            'Direct privacy & account deletion support via support@egretbill.com (completed within 7 business days)',
           ],
         },
         {
           heading: '6. Zero Vendor Lock-In & Never Deleting Your Data',
-          body: 'Unlike traditional accounting suites that lock historical tax invoices behind a paywall when a subscription lapses, freeinvoice.live guarantees permanent access to your records.',
+          body: 'Unlike traditional accounting suites that lock historical tax invoices behind a paywall when a subscription lapses, egretbill.com guarantees permanent access to your records.',
           bullets: [
             'Export your entire workspace—invoices, clients, items, and profile—as portable CSV and JSON anytime',
             'Downgrading from Pro or Business returns your workspace to Free without ever deleting your saved invoices, clients, or items',
@@ -727,7 +727,7 @@ export const BLOG_POSTS: BlogPost[] = [
         },
         {
           heading: '7. How to Format Both Models on Professional PDF Invoices',
-          body: 'Formatting clean, legible PDF invoices in freeinvoice.live takes seconds regardless of your chosen billing structure.',
+          body: 'Formatting clean, legible PDF invoices in egretbill.com takes seconds regardless of your chosen billing structure.',
           bullets: [
             'Use Quantity & Rate columns for itemized hourly breakdowns',
             'Use single-line fixed deliverable descriptions for flat-rate milestones',
@@ -760,7 +760,7 @@ export const BLOG_POSTS: BlogPost[] = [
         },
         {
           heading: '2. Private Guest Mode & Local Browser Storage',
-          body: 'In Private Guest Mode on freeinvoice.live/builder, your business profile, saved clients, reusable items, and drafts live privately inside your browser on your own device with zero signup required.',
+          body: 'In Private Guest Mode on egretbill.com/builder, your business profile, saved clients, reusable items, and drafts live privately inside your browser on your own device with zero signup required.',
           bullets: [
             'Local Draft Ownership: Guest drafts stay on your device without creating a cloud account',
             'Ephemeral Zero-Storage HTTPS PDFs: Clicking Download PDF renders a crisp vector PDF over HTTPS without storing generated files on our servers',
@@ -773,7 +773,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'Guest Mode Data Minimization: Keep drafts strictly on your own device when you do not need cloud sync',
             'Optional Isolated Cloud Sync: When you opt into a Free, Pro, or Business cloud workspace, records are isolated per workspace and logos are EXIF-stripped on upload',
-            'Clear Deletion & Export Rights: Export portable JSON anytime in-app, or email support@freeinvoice.live for complete cloud account deletion within 7 business days',
+            'Clear Deletion & Export Rights: Export portable JSON anytime in-app, or email support@egretbill.com for complete cloud account deletion within 7 business days',
           ],
         },
         {
@@ -824,7 +824,7 @@ export const BLOG_POSTS: BlogPost[] = [
     date: 'December 3, 2026',
     summary: 'Side-by-side 2026 comparison of 10 free and low-cost invoice generators across free monthly caps, watermarks, platform fees, and team seats — including when each competitor wins.',
     content: {
-      intro: 'Disclosure: This comparison is published by the team behind Free Invoice (www.freeinvoice.live). We list our own free caps and limits alongside nine other tools so you can pick the option that matches how you actually bill clients in 2026. Below is a quick comparison table first, followed by honest pros, limits, and where each tool wins.',
+      intro: 'Disclosure: This comparison is published by the team behind EgretBill (www.egretbill.com). We list our own free caps and limits alongside nine other tools so you can pick the option that matches how you actually bill clients in 2026. Below is a quick comparison table first, followed by honest pros, limits, and where each tool wins.',
       sections: [
         {
           heading: 'Quick Side-by-Side Comparison (December 2026)',
@@ -833,7 +833,7 @@ export const BLOG_POSTS: BlogPost[] = [
             headers: ['Tool', 'Free Tier / Cap', 'Watermark', 'Platform Fee', 'Paid Upgrade / Team'],
             rows: [
               [
-                'Free Invoice (freeinvoice.live)',
+                'EgretBill (egretbill.com)',
                 '$0 Guest (2 PDFs/day, no signup) · $0 Free Cloud (10 PDFs/mo, 25 invoices)',
                 'Small footer in Guest; 0 on Free Cloud+',
                 '0% (Payment Link field)',
@@ -906,15 +906,15 @@ export const BLOG_POSTS: BlogPost[] = [
           },
         },
         {
-          heading: '1. Free Invoice (freeinvoice.live) — Best for No-Signup Speed, 0% Fees & Lean Teams',
-          body: 'Free Invoice is built for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland who want fast PDFs without paying $23–$70/month for accounting bloat.',
+          heading: '1. EgretBill (egretbill.com) — Best for No-Signup Speed, 0% Fees & Lean Teams',
+          body: 'EgretBill is built for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland who want fast PDFs without paying $23–$70/month for accounting bloat.',
           bullets: [
             'What Is Free: Private Guest Mode ($0, zero signup, 2 watermarked PDFs/day saved in your browser, 3 templates) and Free Cloud Account ($0, no card, 10 watermark-free PDFs/month, 25 invoices, 5 clients, 10 items, 1-click 15-column CSV & JSON export)',
             'Paid Plans ($10/mo Pro or $96/yr): Unlimited watermark-free PDFs, custom logos, all 5 templates, e-signed estimates, deposits, 1-click estimate-to-invoice conversion, recurring schedules, automated payment reminders (-3d/+1d/+7d/+14d), payable client statements, auto-emailed PDF receipts, file attachments, credit notes, Email + WhatsApp delivery, and 0% platform fees via the Payment Link field',
             'Team Plan ($19.99/mo Business or $192/yr): Includes 3 paid seats (+$4.99/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), invoice approval workflows, and workspace audit logs',
             'Honest Limits: Dedicated to invoicing — no double-entry bank feeds, no receipt OCR, no built-in card processing (uses your Payment Link or bank details), and no native iOS/Android app',
           ],
-          proTip: 'On a $4,000 invoice paid by bank transfer or your Payment Link, Free Invoice costs $0 in platform fees compared to $116–$140 in 2.9%–3.5% invoicing app markups.',
+          proTip: 'On a $4,000 invoice paid by bank transfer or your Payment Link, EgretBill costs $0 in platform fees compared to $116–$140 in 2.9%–3.5% invoicing app markups.',
         },
         {
           heading: '2. Wave Starter — Best Free Choice for US & Canada Bookkeeping',
@@ -992,7 +992,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: 'How to Pick the Right Generator in 30 Seconds',
           body: 'Match the tool to what you actually need this month rather than overpaying for unused features.',
           bullets: [
-            'Pick Free Invoice (freeinvoice.live) if you want zero-signup speed, 10 watermark-free PDFs/mo for $0, 0% fees via the Payment Link field, e-signed estimates, automated reminders, payable statements ($10/mo Pro), or 3 paid seats + 5 free Accountant/Approver seats ($19.99/mo Business)',
+            'Pick EgretBill (egretbill.com) if you want zero-signup speed, 10 watermark-free PDFs/mo for $0, 0% fees via the Payment Link field, e-signed estimates, automated reminders, payable statements ($10/mo Pro), or 3 paid seats + 5 free Accountant/Approver seats ($19.99/mo Business)',
             'Pick Wave Starter if you are in the US or Canada and want free double-entry bookkeeping with your invoices',
             'Pick Zoho Invoice if you send 20–40 invoices/mo for $0 and already run Zoho CRM',
             'Pick Square Invoices if you take in-person tap-to-pay cards on a physical counter reader',
@@ -1021,7 +1021,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'QuickBooks Online Essentials (3 users): ~$65–$75/month = ~$780–$900/year at standard list pricing',
             'FreshBooks Plus (50 clients, 1 user) + 2 extra team seats ($11/user/mo): ~$65/month = ~$780/year (more if you also add a paid seat for an external collaborator)',
-            'Free Invoice Business (3 paid team seats + up to 5 free Accountant & Approver seats): $192/year billed annually ($19.99/month monthly) — saving $588–$708/year while keeping your bookkeeper seat at $0',
+            'EgretBill Business (3 paid team seats + up to 5 free Accountant & Approver seats): $192/year billed annually ($19.99/month monthly) — saving $588–$708/year while keeping your bookkeeper seat at $0',
             'Renewal creep: legacy accounting suites regularly raise list rates once intro promos expire, and canceling can restrict access to past tax years',
           ],
           proTip: 'Divide your annual software bill by the invoices you issue. On a $780/year suite sending 180 invoices, you spend $4.33 per invoice before payment fees.',
@@ -1073,7 +1073,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: '7. Decision Matrix: Selecting the Ideal Billing Tool',
           body: 'Use this straightforward rule of thumb to choose between lean invoicing and full accounting suites.',
           bullets: [
-            'Choose a Focused Invoicing Tool (such as Free Invoice) If: You are a freelancer, contractor, consultant, or 1–10 person service agency wanting fast PDFs, e-signed estimates, WhatsApp/Email delivery, 0%-fee Payment Links, and free Accountant seats',
+            'Choose a Focused Invoicing Tool (such as EgretBill) If: You are a freelancer, contractor, consultant, or 1–10 person service agency wanting fast PDFs, e-signed estimates, WhatsApp/Email delivery, 0%-fee Payment Links, and free Accountant seats',
             'Choose Full Accounting SaaS (QuickBooks, Xero, FreshBooks, Wave) If: You manage physical inventory, run W-2 payroll, or require automated double-entry bank feeds inside the same app',
           ],
         },
@@ -1090,7 +1090,7 @@ export const BLOG_POSTS: BlogPost[] = [
     date: 'December 1, 2026',
     summary: 'Step-by-step guide to creating and downloading a clean PDF invoice in under 60 seconds with no account signup or credit card required.',
     content: {
-      intro: 'When you finish a client job, you want to send a clean PDF invoice right away — not fill out a 5-minute signup wizard or enter a credit card. Here is the exact 5-step workflow to draft and download a print-ready invoice in under 60 seconds using a no-signup browser builder like www.freeinvoice.live/builder.',
+      intro: 'When you finish a client job, you want to send a clean PDF invoice right away — not fill out a 5-minute signup wizard or enter a credit card. Here is the exact 5-step workflow to draft and download a print-ready invoice in under 60 seconds using a no-signup browser builder like www.egretbill.com/builder.',
       sections: [
         {
           heading: '1. Skip Mandatory Registration with Private Guest Mode',
@@ -1098,7 +1098,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'Zero Signup Needed: Open /builder and edit your invoice immediately with no login prompt',
             'Browser-Saved Drafts: Business details, clients, and drafts stay saved locally in your browser',
-            'Clear Free Limits: On Free Invoice, Guest Mode includes 2 watermarked PDFs/day across 3 free templates (Classic, Minimal, Compact) — or create a $0 Free Account anytime for 10 watermark-free PDFs/month',
+            'Clear Free Limits: On EgretBill, Guest Mode includes 2 watermarked PDFs/day across 3 free templates (Classic, Minimal, Compact) — or create a $0 Free Account anytime for 10 watermark-free PDFs/month',
           ],
           proTip: 'Before leaving a shared computer, download a JSON backup or click Clear Local Data so your client rates are not left behind in the browser.',
         },
@@ -1219,7 +1219,7 @@ export const BLOG_POSTS: BlogPost[] = [
         },
         {
           heading: '7. The Verdict: Upgrading to a Dedicated PDF Invoice Generator',
-          body: 'Replacing static Word/Excel templates with a dedicated web generator (like freeinvoice.live) saves hours every month in repetitive copy-pasting and formatting fixes.',
+          body: 'Replacing static Word/Excel templates with a dedicated web generator (like egretbill.com) saves hours every month in repetitive copy-pasting and formatting fixes.',
           bullets: [
             'Save Administrative Hours: Generate, duplicate, and download clean vector PDFs in seconds',
             '100% Calculation Accuracy: Zero broken spreadsheet formulas or miscalculated tax subtotals',
@@ -1298,8 +1298,8 @@ export const BLOG_POSTS: BlogPost[] = [
           ],
         },
         {
-          heading: '7. Formatting Professional Sole Proprietor Invoices in Free Invoice',
-          body: 'Creating sleek, audit-ready PDF invoices as a sole proprietor takes under 60 seconds with freeinvoice.live.',
+          heading: '7. Formatting Professional Sole Proprietor Invoices in EgretBill',
+          body: 'Creating sleek, audit-ready PDF invoices as a sole proprietor takes under 60 seconds with egretbill.com.',
           bullets: [
             'Include your legal name, mailing address, tax ID, and live logo preview (export custom logos on PDFs with Pro)',
             'Add unique sequential invoice numbers (e.g., INV-2026-001) and start with clean 0% default tax until you add applicable local rates',
@@ -1362,7 +1362,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: '5. Secure Invoice Delivery: Hosted Client Links & Ephemeral Vector PDFs',
           body: 'Sending static attachments across untrusted threads makes tampering harder to spot. Combining clean vector PDFs with direct HTTPS delivery links improves verification.',
           bullets: [
-            'Hosted Client Links (Pro): Share an authenticated HTTPS invoice link directly from freeinvoice.live with automatic Viewed tracking so clients always view the authentic source invoice',
+            'Hosted Client Links (Pro): Share an authenticated HTTPS invoice link directly from egretbill.com with automatic Viewed tracking so clients always view the authentic source invoice',
             'Ephemeral Zero-Storage PDF Rendering: Vector PDFs are rendered over encrypted HTTPS and streamed straight to your device without lingering file caches on disk',
           ],
         },
@@ -1530,8 +1530,8 @@ export const BLOG_POSTS: BlogPost[] = [
           ],
         },
         {
-          heading: '7. Generating Audit-Ready Contractor Invoices in Free Invoice',
-          body: 'Free Invoice (freeinvoice.live) enables independent contractors to issue compliant PDF invoices in seconds.',
+          heading: '7. Generating Audit-Ready Contractor Invoices in EgretBill',
+          body: 'EgretBill (egretbill.com) enables independent contractors to issue compliant PDF invoices in seconds.',
           bullets: [
             'Include sender EIN/SSN tax identifiers and complete legal address',
             'Sequential numbering (INV-0001) for year-end 1099-NEC audit reconciliation',
@@ -1615,7 +1615,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'Keep Original Invoice Number: Issue as "INV-2026-001-R1" or keep original number with updated issue date',
             'Itemize Late Fee Charge: Add a distinct line item titled "Late Payment Interest Penalty (14 Days Past Due)"',
-            'Download & Deliver: Render a fresh vector PDF on freeinvoice.live and deliver with a firm follow-up email',
+            'Download & Deliver: Render a fresh vector PDF on egretbill.com and deliver with a firm follow-up email',
           ],
         },
       ],
@@ -1664,7 +1664,7 @@ export const BLOG_POSTS: BlogPost[] = [
         },
         {
           heading: '4. Exporting Portable JSON Backups (Guest Mode & Cloud Workspaces)',
-          body: 'Whether you work locally in Private Guest Mode or sync across devices in a Free, Pro, or Business cloud workspace on freeinvoice.live, your full billing history remains portable anytime.',
+          body: 'Whether you work locally in Private Guest Mode or sync across devices in a Free, Pro, or Business cloud workspace on egretbill.com, your full billing history remains portable anytime.',
           bullets: [
             '1-Click JSON Backup: Export your entire invoice history, business profile, client list, and reusable items as a structured JSON file anytime',
             'Zero Deletion on Downgrade: Even if you cancel a paid plan, your saved invoices, clients, and items are never deleted',
@@ -1771,7 +1771,7 @@ export const BLOG_POSTS: BlogPost[] = [
         },
         {
           heading: '7. Live Logo Preview on Free + Branded PDF Exports on Pro',
-          body: 'On Free Invoice (www.freeinvoice.live/builder), you can test how your logo looks across layouts before deciding whether to upgrade.',
+          body: 'On EgretBill (www.egretbill.com/builder), you can test how your logo looks across layouts before deciding whether to upgrade.',
           bullets: [
             'Live Logo Preview (Guest & Free): Upload your PNG or JPEG logo in Settings to see it live across Classic, Minimal, and Compact — and preview Modern and Bold in real time',
             'Custom Logo & Brand-Color PDF Exports (Pro — $10/mo or $96/yr): Embed your logo and custom brand accent color into every exported PDF across all 5 templates, alongside e-signed estimates, recurring schedules, automated reminders, payable client statements, and Email & WhatsApp delivery',
@@ -1786,7 +1786,7 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-22',
     title: 'UK Making Tax Digital (MTD) Invoicing Checklist for Sole Traders (2026–2027)',
     slug: 'uk-making-tax-digital-invoicing-checklist-sole-traders',
-    metaTitle: 'UK MTD Invoicing Checklist for Sole Traders | Free Invoice',
+    metaTitle: 'UK MTD Invoicing Checklist for Sole Traders | EgretBill',
     metaDescription:
       'UK Making Tax Digital checklist for sole traders (£50k/£30k thresholds): format compliant GBP invoices, handle £90k VAT, and export CSV ledgers.',
     category: 'Invoicing 101',
@@ -1834,7 +1834,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'No. A standalone PDF invoice maker does not file quarterly MTD updates to HMRC directly; you still need HMRC-compatible accounting software or a bridging spreadsheet tool to submit the four updates. Where a clean invoicing tool helps is keeping your sales log accurate from day one so nothing gets retyped by hand before each quarterly deadline.',
           bullets: [
             'Step 1 — Issue every bill digitally in GBP: Create INV-2026-042 with sequential numbering, supply date, and UK Faster Payments bank details (Account Name, 6-digit Sort Code, 8-digit Account Number) so clients settle without 2.9% card fees',
-            'Step 2 — Export one monthly CSV ledger: At month-end, export your invoice table as a CSV (tools like Free Invoice include 1-click CSV and JSON exports on free accounts without paywalls) showing invoice number, dates, client, net, tax, gross, and Paid status',
+            'Step 2 — Export one monthly CSV ledger: At month-end, export your invoice table as a CSV (tools like EgretBill include 1-click CSV and JSON exports on free accounts without paywalls) showing invoice number, dates, client, net, tax, gross, and Paid status',
             'Step 3 — Hand off or bridge cleanly: Drop that CSV into your HMRC-compatible bridging sheet or send it straight to your accountant ahead of 7 August, 7 November, 7 February, and 7 May',
             'Step 4 — Never delete a sent invoice: If a client cancels or you overbilled by £100, void the invoice or issue a credit note so your sequential ledger matches your bank feed to the penny',
           ],
@@ -1859,7 +1859,7 @@ export const BLOG_POSTS: BlogPost[] = [
     id: 'post-23',
     title: 'Australia Tax Invoice Requirements (2026): ABN, GST Threshold & $1,000 Rules',
     slug: 'australia-abn-gst-tax-invoice-requirements-guide',
-    metaTitle: 'Australia ABN & GST Tax Invoice Guide (2026) | Free Invoice',
+    metaTitle: 'Australia ABN & GST Tax Invoice Guide (2026) | EgretBill',
     metaDescription:
       'Australia ATO tax invoice rules: 10% GST registration ($75k AUD), $1,000+ buyer ABN rules, 11-digit ABN 47% withholding, and 5-year storage.',
     category: 'Invoicing 101',
@@ -1937,8 +1937,8 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'Card fees quietly eat contractor margins: a 2% card fee costs $1,640 a year on Tessa\'s $82,000 turnover. Putting Australian bank transfer details right on the invoice lets clients pay with 0% fees via BSB and Account Number or PayID.',
           bullets: [
             'Include BSB, Account Number, PayID (ABN, email, or phone), and your invoice number as the transfer reference next to the total due',
-            'Setting up AUD and GST in Free Invoice (freeinvoice.live/builder): Select AUD (A$), apply the built-in AU GST 10% preset, switch to Tax Inclusive calculation for exact 1/11th extraction, toggle Taxable off per line for mixed supplies, and enter ABNs in Seller Tax ID and Client Tax ID. One straight caveat: its default English PDF heading prints "INVOICE", not "TAX INVOICE", so if you are GST-registered and a buyer requires the literal words "Tax invoice" at the top, verify the PDF header or add a compliant tax invoice label before sending',
-            '0% platform fees and CSV BAS export: Paste your own payment URL into the Payment Link field (0% fee charged by Free Invoice) or list PayID details in Payment Instructions. At quarter-end, export a 15-column CSV ledger (included on $0 Guest Mode and $0 Free Cloud Accounts) so your BAS agent can total taxable sales and GST without retyping PDFs',
+            'Setting up AUD and GST in EgretBill (egretbill.com/builder): Select AUD (A$), apply the built-in AU GST 10% preset, switch to Tax Inclusive calculation for exact 1/11th extraction, toggle Taxable off per line for mixed supplies, and enter ABNs in Seller Tax ID and Client Tax ID. One straight caveat: its default English PDF heading prints "INVOICE", not "TAX INVOICE", so if you are GST-registered and a buyer requires the literal words "Tax invoice" at the top, verify the PDF header or add a compliant tax invoice label before sending',
+            '0% platform fees and CSV BAS export: Paste your own payment URL into the Payment Link field (0% fee charged by EgretBill) or list PayID details in Payment Instructions. At quarter-end, export a 15-column CSV ledger (included on $0 Guest Mode and $0 Free Cloud Accounts) so your BAS agent can total taxable sales and GST without retyping PDFs',
             'Keep GST records for 5 years: The ATO requires you to retain sales and purchase invoices for 5 years from whichever is later: when you prepared or obtained the record, or when the transaction finished. For business equipment or capital assets, hold records while you own the asset plus 5 years after disposal',
           ],
         },

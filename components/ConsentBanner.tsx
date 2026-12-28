@@ -99,7 +99,7 @@ export function ConsentBanner() {
         <div className="space-y-2.5 text-xs leading-relaxed">
           <p className="text-slate-700">
             <strong className="font-semibold text-slate-900">Cookie Preferences:</strong> Core invoicing works
-            with essential storage only. Optional aggregate analytics cookies help us improve Free Invoice — we{' '}
+            with essential storage only. Optional aggregate analytics cookies help us improve EgretBill — we{' '}
             <strong>never</strong> send invoice contents or client data. Press{' '}
             <kbd className="font-mono text-[11px] font-semibold text-slate-900">Esc</kbd> to decline.{' '}
             <Link

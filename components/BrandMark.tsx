@@ -7,7 +7,7 @@ export interface BrandMarkProps {
 }
 
 /**
- * Custom Free Invoice geometric Split-Zero / Notched-Ledger mark.
+ * Custom EgretBill geometric Split-Zero / Notched-Ledger mark.
  * Uses React useId() so multiple marks on the same page never share SVG mask/clip IDs.
  */
 export function BrandMark({

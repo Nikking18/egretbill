@@ -669,7 +669,7 @@ export function InvoiceBuilder({
       message:
         via === 'url'
           ? result.source === 'extension'
-            ? 'Pre-filled from Free Invoice Quick Extension. Review details and download PDF.'
+            ? 'Pre-filled from EgretBill Quick Extension. Review details and download PDF.'
             : 'Pre-filled invoice fields applied. Review details and download PDF.'
           : `Smart Paste applied ${result.matchedFieldCount} detected field${result.matchedFieldCount === 1 ? '' : 's'}.`,
     });
@@ -3429,7 +3429,7 @@ export function InvoiceBuilder({
                   className={INPUT_CLS}
                 />
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Paste your PayPal, Wise, Square, or bank checkout link — FreeInvoice charges 0%
+                  Paste your PayPal, Wise, Square, or bank checkout link — EgretBill charges 0%
                   fees and never holds your funds.
                 </p>
               </div>

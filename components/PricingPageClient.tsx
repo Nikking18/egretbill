@@ -515,8 +515,8 @@ export function PricingPageClient() {
                 <strong>Step 2 of 2:</strong> You&apos;re signed in! Ready to activate{' '}
                 <strong>
                   {requestedPlan === 'pro'
-                    ? `FreeInvoice Pro (${formatUsdCents(proDiscountedTotalCents)}/${interval === 'year' ? 'yr' : 'mo'})`
-                    : `FreeInvoice Business (${businessSeats} seats · ${formatUsdCents(bizDiscountedTotalCents)}/${interval === 'year' ? 'yr' : 'mo'})`}
+                    ? `EgretBill Pro (${formatUsdCents(proDiscountedTotalCents)}/${interval === 'year' ? 'yr' : 'mo'})`
+                    : `EgretBill Business (${businessSeats} seats · ${formatUsdCents(bizDiscountedTotalCents)}/${interval === 'year' ? 'yr' : 'mo'})`}
                 </strong>
                 {activePromo && (
                   <span className="font-semibold text-emerald-800">
@@ -584,7 +584,7 @@ export function PricingPageClient() {
               <ul className="space-y-2.5 text-xs text-slate-700">
                 {[
                   { text: '2 PDF downloads per day', limitation: false },
-                  { text: 'Subtle FreeInvoice watermark', limitation: true },
+                  { text: 'Subtle EgretBill watermark', limitation: true },
                   { text: 'Browser-only local storage', limitation: false },
                   { text: '3 classic invoice templates', limitation: false },
                   { text: '1-click CSV Ledger & JSON backup', limitation: false },
@@ -993,10 +993,10 @@ export function PricingPageClient() {
                 <span>
                   Support:{' '}
                   <a
-                    href="mailto:support@freeinvoice.live"
+                    href="mailto:support@egretbill.com"
                     className="font-semibold text-emerald-800 hover:underline"
                   >
-                    support@freeinvoice.live
+                    support@egretbill.com
                   </a>
                 </span>
               </span>
@@ -1036,7 +1036,7 @@ export function PricingPageClient() {
                 </p>
               </div>
               <p className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 tabular-nums">
-                Invoice Simple Unlimited ($264/yr) or FreshBooks Lite ($276/yr, 5-client cap) vs FreeInvoice Pro ($96/yr)
+                Invoice Simple Unlimited ($264/yr) or FreshBooks Lite ($276/yr, 5-client cap) vs EgretBill Pro ($96/yr)
               </p>
             </div>
 
@@ -1060,7 +1060,7 @@ export function PricingPageClient() {
                 </p>
               </div>
               <p className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 tabular-nums">
-                FreshBooks Plus + 4 seats ($1,044/yr) or QuickBooks Essentials/Plus ($780–$1,188/yr) vs FreeInvoice Business ($288/yr)
+                FreshBooks Plus + 4 seats ($1,044/yr) or QuickBooks Essentials/Plus ($780–$1,188/yr) vs EgretBill Business ($288/yr)
               </p>
             </div>
 
@@ -1211,7 +1211,7 @@ export function PricingPageClient() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-                Comparing Free Invoice with other invoicing tools?
+                Comparing EgretBill with other invoicing tools?
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
                 Read our honest 2026 side-by-side comparisons on pricing, watermarks, no-signup mode,
@@ -1231,61 +1231,61 @@ export function PricingPageClient() {
               href="/compare/invoice2go-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs Invoice2go
+              EgretBill vs Invoice2go
             </Link>
             <Link
               href="/compare/bill-com-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs BILL
+              EgretBill vs BILL
             </Link>
             <Link
               href="/compare/wave-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs Wave
+              EgretBill vs Wave
             </Link>
             <Link
               href="/compare/invoice-simple-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs Invoice Simple
+              EgretBill vs Invoice Simple
             </Link>
             <Link
               href="/compare/zoho-invoice-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs Zoho Invoice
+              EgretBill vs Zoho Invoice
             </Link>
             <Link
               href="/compare/freshbooks-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs FreshBooks
+              EgretBill vs FreshBooks
             </Link>
             <Link
               href="/compare/paypal-invoicing-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs PayPal Invoicing
+              EgretBill vs PayPal Invoicing
             </Link>
             <Link
               href="/compare/quickbooks-invoicing-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs QuickBooks Online
+              EgretBill vs QuickBooks Online
             </Link>
             <Link
               href="/compare/square-invoices-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs Square Invoices
+              EgretBill vs Square Invoices
             </Link>
             <Link
               href="/compare/xero-invoicing-alternative"
               className="flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-300 bg-slate-50/70 hover:bg-emerald-50/40 text-slate-800 transition-colors"
             >
-              Free Invoice vs Xero
+              EgretBill vs Xero
             </Link>
           </div>
         </section>

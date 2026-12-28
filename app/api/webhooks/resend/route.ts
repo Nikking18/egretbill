@@ -156,7 +156,7 @@ export async function POST(req: Request) {
     return jsonNoStore({ received: true, duplicate: true, status: 'ignored_dup' });
   }
 
-  // Forward inbound emails received at @freeinvoice.live to the founder's Gmail
+  // Forward inbound emails received at @egretbill.com to the founder's Gmail
   if (payload.type === 'email.received' && emailId) {
     try {
       const result = await forwardInboundSupportEmail({
@@ -264,7 +264,7 @@ export async function POST(req: Request) {
           .set({
             emailSendingPaused: true,
             emailPauseReason:
-              'Email sending was paused automatically after a recipient reported spam. Contact support@freeinvoice.live to review.',
+              'Email sending was paused automatically after a recipient reported spam. Contact support@egretbill.com to review.',
             updatedAt: now,
           })
           .where(eq(schema.organization.id, updated.organizationId));
@@ -276,7 +276,7 @@ export async function POST(req: Request) {
             .set({
               emailSendingPaused: true,
               emailPauseReason:
-                'Email sending was paused automatically after multiple bounced recipient emails in 24 hours. Contact support@freeinvoice.live to review.',
+                'Email sending was paused automatically after multiple bounced recipient emails in 24 hours. Contact support@egretbill.com to review.',
               updatedAt: now,
             })
             .where(eq(schema.organization.id, updated.organizationId));

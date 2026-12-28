@@ -65,13 +65,13 @@ describe('Cloudflare Turnstile Siteverify', () => {
 
   it('accepts valid siteverify response matching expected hostname and action', async () => {
     process.env.TURNSTILE_SECRET_KEY = 'secret_test';
-    process.env.TURNSTILE_HOSTNAMES = 'www.freeinvoice.live,freeinvoice.live';
+    process.env.TURNSTILE_HOSTNAMES = 'www.egretbill.com,egretbill.com';
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           success: true,
-          hostname: 'www.freeinvoice.live',
+          hostname: 'www.egretbill.com',
           action: 'guest_pdf',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -84,7 +84,7 @@ describe('Cloudflare Turnstile Siteverify', () => {
 
   it('rejects localhost hostname replay or mismatched action in production', async () => {
     process.env.TURNSTILE_SECRET_KEY = 'secret_test';
-    process.env.TURNSTILE_HOSTNAMES = 'www.freeinvoice.live,freeinvoice.live';
+    process.env.TURNSTILE_HOSTNAMES = 'www.egretbill.com,egretbill.com';
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -102,7 +102,7 @@ describe('Cloudflare Turnstile Siteverify', () => {
       new Response(
         JSON.stringify({
           success: true,
-          hostname: 'www.freeinvoice.live',
+          hostname: 'www.egretbill.com',
           action: 'wrong_action',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }

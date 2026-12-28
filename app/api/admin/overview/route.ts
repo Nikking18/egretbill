@@ -276,7 +276,7 @@ export async function GET(req: Request) {
         resend: {
           configured: Boolean(process.env.RESEND_API_KEY),
           webhookConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET),
-          domain: process.env.RESEND_EMAIL_DOMAIN || 'mail.freeinvoice.live',
+          domain: process.env.RESEND_EMAIL_DOMAIN || 'mail.egretbill.com',
         },
         storage: {
           configured: Boolean(

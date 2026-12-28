@@ -33,7 +33,7 @@ import {
 } from '../lib/billing/promo';
 
 const TRUST_METRICS = [
-  { label: '0% FreeInvoice Fee', detail: 'Keep 100% of every client payment' },
+  { label: '0% EgretBill Fee', detail: 'Keep 100% of every client payment' },
   { label: '18 ISO Currencies', detail: 'USD, CAD, GBP, AUD, NZD, EUR & more' },
   { label: '5 Print-Ready Templates', detail: 'Classic, Minimal, Compact, Modern, Bold' },
   { label: '6 Team & Accountant Roles', detail: 'Up to 5 free Accountant & Approver seats' },
@@ -51,7 +51,7 @@ const CORE_CAPABILITIES = [
     icon: CreditCard,
     title: 'Add Your Payment Link (0% Fee)',
     description:
-      'Paste your PayPal, Wise, Square, bank transfer, or checkout link right on the invoice. FreeInvoice charges 0% fees on client payments and never holds your funds.',
+      'Paste your PayPal, Wise, Square, bank transfer, or checkout link right on the invoice. EgretBill charges 0% fees on client payments and never holds your funds.',
   },
   {
     icon: FileCheck2,
@@ -94,7 +94,7 @@ const WORKFLOW_STEPS = [
   },
   {
     step: '03',
-    title: 'Get paid with 0% FreeInvoice fee',
+    title: 'Get paid with 0% EgretBill fee',
     description:
       'Clients pay through your Payment Link or bank transfer instructions directly from the invoice or payable client statement, while automatic PDF receipts and currency-safe AR aging keep your books accurate.',
   },
@@ -276,13 +276,13 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                {/* Right Plane: Free Invoice $0 Fee + Settled Proof Slip */}
+                {/* Right Plane: EgretBill $0 Fee + Settled Proof Slip */}
                 <div className="bg-white text-[#0D1912] p-6 sm:p-8 lg:pl-12 grid grid-cols-1 xl:grid-cols-[1fr_290px] gap-6 items-stretch">
                   <div className="flex flex-col justify-between gap-6">
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.07em] text-[#4A5D52]">
-                          Free Invoice · Bank ACH / Wire
+                          EgretBill · Bank ACH / Wire
                         </span>
                         <span className="font-mono text-[10px] font-semibold px-2.5 py-1 rounded bg-[#9FE870] text-[#0B1F16]">
                           $0.00 FEE
@@ -452,7 +452,7 @@ export function LandingPage() {
             </div>
 
             <p className="mt-3 text-center text-[11.5px] text-[#8EB29C] max-w-3xl mx-auto">
-              Worked math: illustrative 3.5% total cut (2.9% fee + 0.6% payout spread) vs direct bank/ACH/Wise links with 0% FreeInvoice platform fee. Optional third-party card processors charge their own standard fees.{' '}
+              Worked math: illustrative 3.5% total cut (2.9% fee + 0.6% payout spread) vs direct bank/ACH/Wise links with 0% EgretBill platform fee. Optional third-party card processors charge their own standard fees.{' '}
               <Link href="/tools/payment-fee-calculator" className="text-[#9FE870] underline underline-offset-4 hover:text-white">
                 Open full fee calculator →
               </Link>

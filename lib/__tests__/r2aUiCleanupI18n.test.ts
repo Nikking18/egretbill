@@ -62,7 +62,7 @@ describe('R2a UI Cleanup — Milestone B English-Only UI, Pricing & Footer', () 
     expect(signUpPage).not.toContain('setAppLanguage');
   });
 
-  it('adds /tools Free Invoice Tools link to SiteFooter', () => {
+  it('adds /tools Free Tools link to SiteFooter', () => {
     const footer = readRepoFile('components/SiteFooter.tsx');
     expect(footer).toContain('href="/tools"');
   });

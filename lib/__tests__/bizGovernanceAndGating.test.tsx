@@ -503,7 +503,7 @@ describe('Business Governance, Pricing Copy, /compare Route & Free-Tier Gating F
   describe('4. /compare index route', () => {
     it('renders all COMPARISON_GUIDES with OG/Twitter metadata, sitemap entry, and zero Stripe mentions', () => {
       expect(compareIndexMetadata.alternates?.canonical).toBe(
-        'https://www.freeinvoice.live/compare'
+        'https://www.egretbill.com/compare'
       );
       expect(compareIndexMetadata.openGraph?.images).toBeTruthy();
       expect(compareIndexMetadata.twitter?.images).toBeTruthy();
@@ -520,7 +520,7 @@ describe('Business Governance, Pricing Copy, /compare Route & Free-Tier Gating F
       expect(html).not.toMatch(/stripe/i);
 
       const entries = sitemap();
-      expect(entries.some((e) => e.url === 'https://www.freeinvoice.live/compare')).toBe(true);
+      expect(entries.some((e) => e.url === 'https://www.egretbill.com/compare')).toBe(true);
     });
   });
 

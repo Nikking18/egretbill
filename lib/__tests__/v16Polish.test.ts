@@ -15,7 +15,7 @@ describe('v16 Polish & Regression Contracts', () => {
     expect(typeof description).toBe('string');
     expect(description!.length).toBeGreaterThanOrEqual(100);
     expect(description!.length).toBeLessThanOrEqual(160);
-    for (const term of ['Guest Mode', 'Pro', 'Business', 'freeinvoice.live']) {
+    for (const term of ['Guest Mode', 'Pro', 'Business', 'egretbill.com']) {
       expect(description).toContain(term);
     }
   });

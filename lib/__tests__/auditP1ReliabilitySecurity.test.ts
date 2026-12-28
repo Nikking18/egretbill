@@ -926,7 +926,7 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
         invoiceNumber: 'INV-TAG-1',
         amountFormatted: '$100.00',
         dueDateFormatted: '2026-12-31',
-        hostedUrl: 'https://www.freeinvoice.live/i/tok_tag_1234567890',
+        hostedUrl: 'https://www.egretbill.com/i/tok_tag_1234567890',
         pdfFilename: 'Invoice_INV-TAG-1.pdf',
         pdfBuffer: Buffer.from('%PDF-1.4'),
       });
@@ -937,14 +937,14 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
         amountFormatted: '$100.00',
         dueDate: '2026-12-31',
         bucket: '+1d',
-        hostedUrl: 'https://www.freeinvoice.live/i/tok_tag_1234567890',
+        hostedUrl: 'https://www.egretbill.com/i/tok_tag_1234567890',
       });
       await remindersEmailMod.sendRecurringInvoiceNoticeEmail({
         to: 'client@example.com',
         businessName: 'Tag Biz',
         invoiceNumber: 'INV-TAG-2',
         amountFormatted: '$100.00',
-        hostedUrl: 'https://www.freeinvoice.live/i/tok_tag_1234567890',
+        hostedUrl: 'https://www.egretbill.com/i/tok_tag_1234567890',
       });
 
       expect(sentPayloads).toHaveLength(3);

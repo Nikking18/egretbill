@@ -104,7 +104,7 @@ describe('Wave 1A: OpenAEO / Copy Truth Sync & Plain-English Payment Link UX', (
   it('replaces confusing BYO jargon with plain-English Payment Link UX and holds all public Stripe claims', async () => {
     const builderSrc = readRepoFile('components/InvoiceBuilder.tsx');
     expect(builderSrc).toContain('Payment Link (Optional)');
-    expect(builderSrc).toContain('FreeInvoice charges 0%');
+    expect(builderSrc).toContain('EgretBill charges 0%');
     expect(builderSrc).not.toMatch(/\bBYO\b|Bring your own|bring-your-own/i);
 
     const settingsSrc = readRepoFile('components/BusinessSettings.tsx');
@@ -216,8 +216,8 @@ describe('Wave 1A: OpenAEO / Copy Truth Sync & Plain-English Payment Link UX', (
     expect(layoutSrc).not.toContain('Owner/Admin/Member/Viewer');
     expect(layoutSrc).toContain('6 roles');
     expect(layoutSrc).toContain('up to 5 free Accountant & Approver seats');
-    expect(layoutSrc).toContain('https://www.freeinvoice.live/builder?tour=1');
-    expect(layoutSrc).not.toContain('https://www.freeinvoice.live/?tour=1');
+    expect(layoutSrc).toContain('https://www.egretbill.com/builder?tour=1');
+    expect(layoutSrc).not.toContain('https://www.egretbill.com/?tour=1');
 
     const acctGuide = getBuyerGuideBySlug('give-accountant-read-only-invoice-access')!;
     const acctText = JSON.stringify(acctGuide);

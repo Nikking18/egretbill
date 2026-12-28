@@ -45,23 +45,23 @@ describe('T-R1b-06: /compare/bill-com-alternative & /compare/invoice2go-alternat
     const entries = sitemap();
     const byUrl = new Map(entries.map((entry) => [entry.url, entry]));
 
-    expect(byUrl.get(`https://www.freeinvoice.live/compare/${billSlug}`)?.lastModified).toEqual(
+    expect(byUrl.get(`https://www.egretbill.com/compare/${billSlug}`)?.lastModified).toEqual(
       new Date('2026-12-23T00:00:00.000Z'),
     );
     expect(
-      byUrl.get(`https://www.freeinvoice.live/compare/${invoice2goSlug}`)?.lastModified,
+      byUrl.get(`https://www.egretbill.com/compare/${invoice2goSlug}`)?.lastModified,
     ).toEqual(new Date('2026-12-23T00:00:00.000Z'));
-    expect(byUrl.get('https://www.freeinvoice.live/alternatives')?.lastModified).toEqual(
+    expect(byUrl.get('https://www.egretbill.com/alternatives')?.lastModified).toEqual(
       new Date('2026-12-23T00:00:00.000Z'),
     );
 
     const billMeta = await generateMetadata({ params: Promise.resolve({ slug: billSlug }) });
     const invMeta = await generateMetadata({ params: Promise.resolve({ slug: invoice2goSlug }) });
     expect(billMeta.alternates?.canonical).toBe(
-      `https://www.freeinvoice.live/compare/${billSlug}`,
+      `https://www.egretbill.com/compare/${billSlug}`,
     );
     expect(invMeta.alternates?.canonical).toBe(
-      `https://www.freeinvoice.live/compare/${invoice2goSlug}`,
+      `https://www.egretbill.com/compare/${invoice2goSlug}`,
     );
     expect((billMeta.openGraph as { modifiedTime?: string } | undefined)?.modifiedTime).toBe(
       '2026-12-23T00:00:00.000Z',
@@ -178,13 +178,13 @@ describe('T-R1b-06: /compare/bill-com-alternative & /compare/invoice2go-alternat
     expect(text).toMatch(/individual documents cannot be viewed or edited until renewed/i);
   });
 
-  it('keeps Free Invoice R1b claims honest and includes strong competitor-wins & limits sections', () => {
+  it('keeps EgretBill R1b claims honest and includes strong competitor-wins & limits sections', () => {
     for (const slug of [billSlug, invoice2goSlug]) {
       const guide = getComparisonGuideBySlug(slug)!;
       const text = serialize(guide);
 
       expect(guide.chooseCompetitorWhen.length).toBeGreaterThanOrEqual(3);
-      expect(guide.honestLimitsOfFreeInvoice.length).toBeGreaterThanOrEqual(4);
+      expect(guide.honestLimitsOfEgretBill.length).toBeGreaterThanOrEqual(4);
       expect(guide.faqs.length).toBeGreaterThanOrEqual(3);
 
       expect(text).toContain('Guest Mode');
@@ -198,7 +198,7 @@ describe('T-R1b-06: /compare/bill-com-alternative & /compare/invoice2go-alternat
       expect(text).toMatch(/Approver/i);
       expect(text).toContain('0%');
 
-      const limitsText = guide.honestLimitsOfFreeInvoice.join(' ');
+      const limitsText = guide.honestLimitsOfEgretBill.join(' ');
       expect(limitsText).toMatch(/AP|accounts payable|vendor bills/i);
       expect(limitsText).toMatch(/OCR/i);
       expect(limitsText).toMatch(/card processing/i);

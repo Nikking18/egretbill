@@ -16,7 +16,7 @@ export default function StatementNotFoundPage() {
           href="/"
           className="inline-flex items-center justify-center px-5 py-2.5 bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors"
         >
-          Visit FreeInvoice
+          Visit EgretBill
         </Link>
       </div>
     </main>

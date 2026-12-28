@@ -1,4 +1,4 @@
-# FreeInvoice A/B Testing Backlog (Traffic-Gated, Zero Runtime Bloat)
+# EgretBill A/B Testing Backlog (Traffic-Gated, Zero Runtime Bloat)
 
 **Date:** `2026-12-23` · **Status:** Ready to run once organic/ad traffic reaches the minimum sample size per variant (no client-side A/B scripts or flicker added today).
 

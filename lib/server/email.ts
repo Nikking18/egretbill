@@ -90,7 +90,17 @@ export interface ForwardInboundResult {
   id?: string;
 }
 
-const INBOUND_ALLOWED_DOMAINS = ['freeinvoice.live', 'mail.freeinvoice.live'];
+function getAllowedInboundDomains(): string[] {
+  const domains = new Set<string>(['egretbill.com', 'mail.egretbill.com']);
+  const envDomain = process.env.RESEND_EMAIL_DOMAIN?.trim().toLowerCase();
+  if (envDomain) {
+    domains.add(envDomain);
+    if (envDomain.startsWith('mail.') && envDomain.length > 5) {
+      domains.add(envDomain.slice(5));
+    }
+  }
+  return Array.from(domains);
+}
 
 function extractBareEmail(address: string): string {
   const match = address.match(/<([^>]+)>/);
@@ -111,7 +121,7 @@ function isAllowedInboundRecipient(address: string): boolean {
   const atIdx = bare.lastIndexOf('@');
   if (atIdx <= 0) return false;
   const domain = bare.slice(atIdx + 1);
-  return INBOUND_ALLOWED_DOMAINS.includes(domain);
+  return getAllowedInboundDomains().includes(domain);
 }
 
 const DANGEROUS_BLOCK_RE =
@@ -442,9 +452,9 @@ export async function forwardInboundSupportEmail(params: {
     throw new Error('RESEND_API_KEY is required to forward inbound support emails.');
   }
 
-  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.freeinvoice.live';
+  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
   const forwardFrom =
-    process.env.SUPPORT_FORWARD_FROM?.trim() || `Free Invoice Support <support@${fromDomain}>`;
+    process.env.SUPPORT_FORWARD_FROM?.trim() || `EgretBill Support <support@${fromDomain}>`;
   const forwardTo = process.env.SUPPORT_FORWARD_TO?.trim() || 'nikhilkhanpara@gmail.com';
   const forwardFromBare = extractBareEmail(forwardFrom);
   const senderBare = extractBareEmail(params.from || '');
@@ -559,23 +569,23 @@ export async function sendMagicLinkEmail({
   }
 
   const resend = getResendClient(apiKey);
-  const from = process.env.EMAIL_FROM_AUTH || 'FreeInvoice <auth@mail.freeinvoice.live>';
+  const from = process.env.EMAIL_FROM_AUTH || 'EgretBill <auth@mail.egretbill.com>';
   const safeHref = escapeHtmlAttr(url);
 
   const { error } = await withResendTimeout(
     resend.emails.send({
       from,
       to: email,
-      subject: 'Sign in to FreeInvoice',
-      text: `Click this link to sign in to your FreeInvoice workspace (expires in 10 minutes):\n\n${url}\n\nIf you didn't request this email, you can safely ignore it.`,
+      subject: 'Sign in to EgretBill',
+      text: `Click this link to sign in to your EgretBill workspace (expires in 10 minutes):\n\n${url}\n\nIf you didn't request this email, you can safely ignore it.`,
       html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
-        <h2 style="margin: 0 0 12px; font-size: 20px;">Sign in to FreeInvoice</h2>
+        <h2 style="margin: 0 0 12px; font-size: 20px;">Sign in to EgretBill</h2>
         <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #374151;">
           Click the button below to access your cloud invoice workspace. This link expires in 10 minutes.
         </p>
         <a href="${safeHref}" style="display: inline-block; background: #111827; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 4px; font-weight: 600; font-size: 14px;">
-          Sign in to FreeInvoice
+          Sign in to EgretBill
         </a>
         <p style="margin: 24px 0 0; font-size: 12px; color: #6b7280;">
           If you did not request this sign-in link, you can safely ignore this email.
@@ -625,7 +635,7 @@ export async function sendTeamInviteEmail({
   }
 
   const resend = getResendClient(apiKey);
-  const from = process.env.EMAIL_FROM_AUTH || 'FreeInvoice <auth@mail.freeinvoice.live>';
+  const from = process.env.EMAIL_FROM_AUTH || 'EgretBill <auth@mail.egretbill.com>';
   const safeHref = escapeHtmlAttr(inviteUrl);
   const safeOrg = escapeHtmlAttr(organizationName);
   const safeInviter = escapeHtmlAttr(inviterName);
@@ -635,8 +645,8 @@ export async function sendTeamInviteEmail({
     resend.emails.send({
       from,
       to: email,
-      subject: `${inviterName} invited you to ${organizationName} on FreeInvoice`,
-      text: `${inviterName} invited you to join "${organizationName}" on FreeInvoice as a ${role}.\n\nAccept your invitation (expires in 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can ignore this email.`,
+      subject: `${inviterName} invited you to ${organizationName} on EgretBill`,
+      text: `${inviterName} invited you to join "${organizationName}" on EgretBill as a ${role}.\n\nAccept your invitation (expires in 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can ignore this email.`,
       html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; color: #111827;">
         <h2 style="margin: 0 0 12px; font-size: 20px;">You&apos;re invited to ${safeOrg}</h2>
@@ -689,7 +699,7 @@ export async function sendReplyToVerificationEmail(params: {
   }
 
   const resend = getResendClient(apiKey);
-  const from = process.env.EMAIL_FROM_AUTH || 'FreeInvoice <auth@mail.freeinvoice.live>';
+  const from = process.env.EMAIL_FROM_AUTH || 'EgretBill <auth@mail.egretbill.com>';
   const safeHref = escapeHtmlAttr(params.verifyUrl);
   const safeBiz = escapeHtmlAttr(params.businessName || 'your business');
 
@@ -697,7 +707,7 @@ export async function sendReplyToVerificationEmail(params: {
     resend.emails.send({
       from,
       to: params.email,
-      subject: 'Verify your business Reply-To email on FreeInvoice',
+      subject: 'Verify your business Reply-To email on EgretBill',
       text: `Confirm that ${params.email} can be used as the Reply-To address when sending invoices for ${params.businessName || 'your workspace'}:\n\n${params.verifyUrl}\n\nThis link expires in 24 hours.`,
       html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
@@ -787,10 +797,10 @@ export async function sendInvoiceEmail(params: {
   }
 
   const resend = getResendClient(apiKey);
-  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.freeinvoice.live';
+  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
   const fromAddress =
     process.env.EMAIL_FROM_INVOICES ||
-    `${safeBizDisplay} via FreeInvoice <invoices@${fromDomain}>`;
+    `${safeBizDisplay} via EgretBill <invoices@${fromDomain}>`;
 
   const safeBizHtml = escapeHtmlAttr(safeBizDisplay);
   const safeInvNo = escapeHtmlAttr(params.invoiceNumber);
@@ -901,7 +911,7 @@ export async function sendInvoiceEmail(params: {
 
         <p style="margin: 24px 0 0; font-size: 12px; color: #6b7280; line-height: 1.5; border-top: 1px solid #e5e7eb; padding-top: 14px;">
           A PDF copy is attached to this email. Reply directly to this email to reach ${safeBizHtml} (${escapeHtmlAttr(params.replyTo)}).
-          <br />Sent via <a href="https://www.freeinvoice.live" style="color: #6b7280;">freeinvoice.live</a>.
+          <br />Sent via <a href="https://www.egretbill.com" style="color: #6b7280;">egretbill.com</a>.
         </p>
       </div>
     `,
@@ -962,10 +972,10 @@ export async function sendPaymentReceiptEmail(params: {
   }
 
   const resend = getResendClient(apiKey);
-  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.freeinvoice.live';
+  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
   const fromAddress =
     process.env.EMAIL_FROM_INVOICES ||
-    `${safeBizDisplay} via FreeInvoice <invoices@${fromDomain}>`;
+    `${safeBizDisplay} via EgretBill <invoices@${fromDomain}>`;
 
   const safeBizHtml = escapeHtml(safeBizDisplay);
   const safeInvNo = escapeHtml(params.invoiceNumber);
@@ -1037,7 +1047,7 @@ export async function sendPaymentReceiptEmail(params: {
             : ''
         }
         <p style="margin: 20px 0 0; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 12px;">
-          Sent via <a href="https://www.freeinvoice.live" style="color: #6b7280;">freeinvoice.live</a>.
+          Sent via <a href="https://www.egretbill.com" style="color: #6b7280;">egretbill.com</a>.
         </p>
       </div>
     `,

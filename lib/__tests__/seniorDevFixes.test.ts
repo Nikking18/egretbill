@@ -60,7 +60,7 @@ describe('Senior Developer P1 & P2 Security, Entitlement, Billing & Integrity Fi
     // Unsent Free Draft must not resolve publicly or download PDF
     expect(await loadPublicInvoiceByToken(draftToken)).toBeNull();
     const pubPdfRes = await PUBLIC_PDF_GET(
-      new Request(`https://www.freeinvoice.live/i/${draftToken}/pdf`),
+      new Request(`https://www.egretbill.com/i/${draftToken}/pdf`),
       { params: Promise.resolve({ token: draftToken }) }
     );
     expect(pubPdfRes.status).toBe(404);
@@ -68,7 +68,7 @@ describe('Senior Developer P1 & P2 Security, Entitlement, Billing & Integrity Fi
     // Deliveries endpoint omits publicUrl/publicToken for unsent Free drafts
     vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue(freeWs);
     const delRes = await DELIVERIES_GET(
-      new Request(`https://www.freeinvoice.live/api/v1/invoices/${draftInv.id}/deliveries`),
+      new Request(`https://www.egretbill.com/api/v1/invoices/${draftInv.id}/deliveries`),
       { params: Promise.resolve({ id: draftInv.id }) }
     );
     expect(delRes.status).toBe(200);

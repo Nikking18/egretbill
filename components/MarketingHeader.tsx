@@ -29,7 +29,7 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
         >
           <BrandMark variant="dark" size={28} />
           <span className="font-display text-lg font-bold tracking-[-0.03em] leading-none">
-            Free Invoice
+            EgretBill
           </span>
         </Link>
 

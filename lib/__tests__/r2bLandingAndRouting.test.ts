@@ -59,7 +59,7 @@ function readRepoFile(relPath: string): string {
 }
 
 const COMPETITOR_PATTERN =
-  /invoice2go|bill\.com|bill operations|trustpilot|freshbooks|quickbooks online|waveapps|zoho invoice|logo\.svg|logo\.png/i;
+  /invoice2go|\bbill\.com|bill operations|trustpilot|freshbooks|quickbooks online|waveapps|zoho invoice|logo\.svg|logo\.png/i;
 
 describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Stripe Guard', () => {
   beforeEach(() => {
@@ -72,7 +72,7 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
     rateLimitMod.resetRateLimitStoreForTests();
   });
 
-  it('renders dedicated FreeInvoice marketing landing page with Invoice2go-style sections, /builder CTAs, 0% fee, 18 currencies, English-only UI, Dodo Payments, zero competitor copy, and zero /stripe/i', () => {
+  it('renders dedicated EgretBill marketing landing page with Invoice2go-style sections, /builder CTAs, 0% fee, 18 currencies, English-only UI, Dodo Payments, zero competitor copy, and zero /stripe/i', () => {
     expect(Object.keys(APP_TRANSLATIONS)).toEqual(['en']);
     expect(CURRENCIES).toHaveLength(18);
 
@@ -87,7 +87,7 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
 
     // Invoice2go-inspired marketing sections (original copy)
     expect(html).toContain('0% Platform Fee');
-    expect(html).toContain('0% FreeInvoice Fee');
+    expect(html).toContain('0% EgretBill Fee');
     expect(html).toContain('18 ISO Currencies');
     expect(html).toContain('Dodo Payments');
     expect(html).toContain('How It Works');
@@ -106,7 +106,7 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
     expect(html).toContain('/tools/purchase-order-generator');
 
     // Zero Invoice2go logos/trademarks/verbatim copy & zero /stripe/i (SiteFooter contains ProductHunt badge img, LandingPage itself has zero <img>)
-    expect(html).not.toMatch(/invoice2go|trustpilot|bill\.com|bill operations|logo\.svg|logo\.png/i);
+    expect(html).not.toMatch(/invoice2go|trustpilot|\bbill\.com|bill operations|logo\.svg|logo\.png/i);
     expect(html).not.toMatch(/stripe/i);
 
     const landingSource = readRepoFile('components/LandingPage.tsx');
@@ -160,21 +160,21 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
   });
 
   it('configures /builder metadata (OG & Twitter images, canonical, indexable), includes /builder in sitemap, and emits zero /stripe/i in initial SSR HTML', async () => {
-    expect(builderMetadata.alternates?.canonical).toBe('https://www.freeinvoice.live/builder');
+    expect(builderMetadata.alternates?.canonical).toBe('https://www.egretbill.com/builder');
     expect(builderMetadata.robots).toBeUndefined();
 
     const ogImages = builderMetadata.openGraph?.images;
     expect(ogImages).toBeTruthy();
-    expect(JSON.stringify(ogImages)).toContain('https://www.freeinvoice.live/opengraph-image');
+    expect(JSON.stringify(ogImages)).toContain('https://www.egretbill.com/opengraph-image');
 
     const twImages = builderMetadata.twitter?.images;
     expect(twImages).toBeTruthy();
-    expect(JSON.stringify(twImages)).toContain('https://www.freeinvoice.live/twitter-image');
+    expect(JSON.stringify(twImages)).toContain('https://www.egretbill.com/twitter-image');
 
     const entries = sitemap();
     const byUrl = new Map(entries.map((e) => [e.url, e]));
-    expect(byUrl.get('https://www.freeinvoice.live')?.priority).toBe(1.0);
-    expect(byUrl.get('https://www.freeinvoice.live/builder')?.priority).toBe(0.95);
+    expect(byUrl.get('https://www.egretbill.com')?.priority).toBe(1.0);
+    expect(byUrl.get('https://www.egretbill.com/builder')?.priority).toBe(0.95);
 
     const { LanguageProvider } = await import('../i18n/LanguageContext');
     const builderElement = BuilderPage();
@@ -204,22 +204,22 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
       ['llms.txt', llmsTxt],
       ['llms-full.txt', llmsFull],
     ] as const) {
-      expect(content, name).toContain('https://www.freeinvoice.live/builder');
-      expect(content, name).toContain('https://www.freeinvoice.live/builder?tour=1');
+      expect(content, name).toContain('https://www.egretbill.com/builder');
+      expect(content, name).toContain('https://www.egretbill.com/builder?tour=1');
       expect(content, name).toContain('Dodo Payments');
       expect(content, name).not.toMatch(/stripe/i);
     }
 
     // verify-email GET redirects to /builder?email_verify=...
     const origAppUrl = process.env.NEXT_PUBLIC_APP_URL;
-    process.env.NEXT_PUBLIC_APP_URL = 'https://www.freeinvoice.live';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://www.egretbill.com';
     try {
       const invalidRes = await VERIFY_EMAIL_GET(
-        new Request('https://www.freeinvoice.live/api/v1/profile/verify-email?token=short')
+        new Request('https://www.egretbill.com/api/v1/profile/verify-email?token=short')
       );
       expect(invalidRes.status).toBe(307);
       expect(invalidRes.headers.get('location')).toBe(
-        'https://www.freeinvoice.live/builder?email_verify=invalid'
+        'https://www.egretbill.com/builder?email_verify=invalid'
       );
 
       // Expired/missing DB token
@@ -235,12 +235,12 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
       vi.spyOn(dbMod, 'ensureDbReady').mockResolvedValueOnce(fakeDb as never);
       const expiredRes = await VERIFY_EMAIL_GET(
         new Request(
-          'https://www.freeinvoice.live/api/v1/profile/verify-email?token=valid_length_token_123456'
+          'https://www.egretbill.com/api/v1/profile/verify-email?token=valid_length_token_123456'
         )
       );
       expect(expiredRes.status).toBe(307);
       expect(expiredRes.headers.get('location')).toBe(
-        'https://www.freeinvoice.live/builder?email_verify=expired'
+        'https://www.egretbill.com/builder?email_verify=expired'
       );
     } finally {
       if (origAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;

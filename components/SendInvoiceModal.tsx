@@ -604,9 +604,9 @@ export function SendInvoiceModal({
               </div>
               <ul className="space-y-2 text-xs text-slate-700">
                 {[
-                  'Email clients straight from FreeInvoice with your PDF attached & verified Reply-To',
+                  'Email clients straight from EgretBill with your PDF attached & verified Reply-To',
                   'Instant 1-click WhatsApp invoice messages + mobile native PDF share ($0 extra fees)',
-                  'Hosted freeinvoice.live/i/... client links with Pay Now button & automatic Viewed tracking',
+                  'Hosted egretbill.com/i/... client links with Pay Now button & automatic Viewed tracking',
                   'Unlimited watermark-free PDFs, custom logo on exports & all 5 templates (+ Modern & Bold)',
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">

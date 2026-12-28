@@ -3,7 +3,7 @@ import { STARTER_PRESETS, clearAllAppData } from './db';
 import { DEFAULT_BUSINESS_PROFILE, clearStoredBusinessProfile } from './storage';
 import { clearDraftInvoice } from './draft';
 
-const DB_NAME = 'FreeInvoiceGeneratorDB';
+const DB_NAME = 'EgretBillDB';
 const PROFILE_KEY = 'fig_business_profile';
 const LS_FALLBACK_KEYS = {
   CLIENTS: 'fig_fallback_clients',

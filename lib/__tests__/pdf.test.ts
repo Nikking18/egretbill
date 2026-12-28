@@ -58,7 +58,7 @@ describe('server PDF rendering', () => {
     const pdf = await renderInvoicePdf(sampleInvoice(), profileWithLogo, policyFor('guest'));
     const text = pdfText(pdf);
     expect(text).toMatch(/\/Subtype\s*\/Link/); // clickable watermark footer link
-    expect(text).toContain('freeinvoice.live');
+    expect(text).toContain('egretbill.com');
     expect(text).not.toMatch(/\/Subtype\s*\/Image/);
   });
 

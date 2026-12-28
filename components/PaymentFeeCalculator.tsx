@@ -205,7 +205,7 @@ export function PaymentFeeCalculator() {
           </div>
 
           <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-            <strong>How Free Invoice keeps it at 0%:</strong> Put your own bank transfer details
+            <strong>How EgretBill keeps it at 0%:</strong> Put your own bank transfer details
             (ACH, Interac e-Transfer, Faster Payments, PayID, or wire) as the primary option, and
             paste your preferred checkout URL into the <strong>Payment Link</strong> field. Free
             Invoice charges <strong>0% platform fees</strong> and never holds your payouts. Any
@@ -245,7 +245,7 @@ export function PaymentFeeCalculator() {
               </div>
               <div className="rounded-xl bg-[rgba(159,232,112,0.12)] border border-[rgba(159,232,112,0.3)] p-3.5">
                 <p className="font-mono text-[9.5px] uppercase tracking-wider font-semibold text-[#9FE870]">
-                  Free Invoice Fee
+                  EgretBill Fee
                 </p>
                 <p className="text-lg font-bold font-mono tabular-nums text-[#9FE870] mt-1">
                   {currency.symbol}0 (0%)
@@ -261,13 +261,13 @@ export function PaymentFeeCalculator() {
                   <strong className="text-white">
                     {result.proYearsCovered.toLocaleString('en-US')} years
                   </strong>{' '}
-                  of Free Invoice Pro ($96/yr, USD reference) with unlimited clean PDFs, e-signed
+                  of EgretBill Pro ($96/yr, USD reference) with unlimited clean PDFs, e-signed
                   estimates, reminders &amp; recurring invoices.
                 </span>
               </p>
               {currency.code !== 'USD' && (
                 <p className="text-[11px] text-[#8EB29C] pl-6">
-                  Note: Free Invoice Pro ($96/yr) is billed in USD; this ratio compares the numeric
+                  Note: EgretBill Pro ($96/yr) is billed in USD; this ratio compares the numeric
                   fee amount directly for a quick ballpark.
                 </p>
               )}

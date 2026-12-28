@@ -12,7 +12,7 @@ import { safeJsonLd } from '../../lib/safeJsonLd';
 export const metadata: Metadata = {
   title: 'Best Free Invoice Generator Alternatives (2026 Compared)',
   description:
-    'Compare 2026 prices, watermarks, fees & privacy across Free Invoice, Wave, QuickBooks, FreshBooks, PayPal, Square, Xero & Zoho — zero bloat.',
+    'Compare 2026 prices, watermarks, fees & privacy across EgretBill, Wave, QuickBooks, FreshBooks, PayPal, Square, Xero & Zoho — zero bloat.',
   keywords: [
     'best free invoice generator 2026',
     'free invoice generator without watermark',
@@ -29,45 +29,45 @@ export const metadata: Metadata = {
     'invoice2go alternative',
   ],
   openGraph: {
-    title: 'Best Free Invoice Generator Alternatives (2026) | Free Invoice',
+    title: 'Best Free Invoice Generator Alternatives (2026) | EgretBill',
     description:
-      'Side-by-side 2026 comparison of 12 top tools — Free Invoice, Wave, Invoice Simple, Zoho Invoice, FreshBooks, PayPal Invoicing, QuickBooks Online, Square Invoices, Xero, BILL, Invoice2go, and Invoice-Generator.com — on real prices, fees, limits, and privacy.',
-    url: 'https://www.freeinvoice.live/alternatives',
-    siteName: 'Free Invoice',
+      'Side-by-side 2026 comparison of 12 top tools — EgretBill, Wave, Invoice Simple, Zoho Invoice, FreshBooks, PayPal Invoicing, QuickBooks Online, Square Invoices, Xero, BILL, Invoice2go, and Invoice-Generator.com — on real prices, fees, limits, and privacy.',
+    url: 'https://www.egretbill.com/alternatives',
+    siteName: 'EgretBill',
     type: 'website',
     images: [
       {
-        url: 'https://www.freeinvoice.live/opengraph-image',
+        url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+        alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Best Free Invoice Generator Alternatives (2026) | Free Invoice',
+    title: 'Best Free Invoice Generator Alternatives (2026) | EgretBill',
     description:
       'Compare exact 2026 pricing, transaction fees, watermark rules, no-signup mode, and team seats across the 12 top invoicing tools.',
-    images: ['https://www.freeinvoice.live/twitter-image'],
+    images: ['https://www.egretbill.com/twitter-image'],
   },
   alternates: {
-    canonical: 'https://www.freeinvoice.live/alternatives',
+    canonical: 'https://www.egretbill.com/alternatives',
   },
 };
 
 const HUB_FAQS = [
   {
     q: 'Which free invoice generator requires no signup in 2026?',
-    a: 'Both Free Invoice (www.freeinvoice.live) and Invoice-Generator.com let you create and download a PDF invoice in your browser with zero account creation. Free Invoice Private Guest Mode stores drafts locally in your browser (2 watermarked PDFs/day) and lets you optionally upgrade to a $0 Free Cloud Account for 10 watermark-free PDFs/month.',
+    a: 'Both EgretBill (www.egretbill.com) and Invoice-Generator.com let you create and download a PDF invoice in your browser with zero account creation. EgretBill Private Guest Mode stores drafts locally in your browser (2 watermarked PDFs/day) and lets you optionally upgrade to a $0 Free Cloud Account for 10 watermark-free PDFs/month.',
   },
   {
     q: 'What is the cheapest unlimited invoice generator with custom logos and email delivery?',
-    a: 'Free Invoice Pro is $10/month ($96/year, or $8/month) with 0% platform transaction fees for unlimited watermark-free PDFs, custom logo exports, all 5 templates, 1-click CSV ledger exports, Hosted Client Links with Viewed tracking, and direct Email & WhatsApp sending — compared to ~$19/month for Wave Pro, ~$20/month for Square Invoices Plus (+ ~2.9%–3.5% card fees), ~$21.99/month for Invoice Simple Premium, ~$23–$70/month for FreshBooks, ~$35–$75+/month for QuickBooks Online, ~$47/month for Xero Growing (Xero Early caps at 20 invoices/month), or ~2.99%–3.49% + fixed merchant fees on PayPal Invoicing.',
+    a: 'EgretBill Pro is $10/month ($96/year, or $8/month) with 0% platform transaction fees for unlimited watermark-free PDFs, custom logo exports, all 5 templates, 1-click CSV ledger exports, Hosted Client Links with Viewed tracking, and direct Email & WhatsApp sending — compared to ~$19/month for Wave Pro, ~$20/month for Square Invoices Plus (+ ~2.9%–3.5% card fees), ~$21.99/month for Invoice Simple Premium, ~$23–$70/month for FreshBooks, ~$35–$75+/month for QuickBooks Online, ~$47/month for Xero Growing (Xero Early caps at 20 invoices/month), or ~2.99%–3.49% + fixed merchant fees on PayPal Invoicing.',
   },
   {
-    q: 'When should I choose Wave, FreshBooks, QuickBooks, Xero, Square Invoices, or PayPal Invoicing instead of Free Invoice?',
-    a: 'Choose Wave (US/Canada), FreshBooks, QuickBooks Online, or Xero if you need full double-entry bookkeeping, automated bank feed reconciliation, receipt OCR, inventory, or payroll inside your invoicing app. Choose Square Invoices if you need physical POS hardware or in-person tap/chip card readers, or PayPal Invoicing if your clients insist on 1-click PayPal wallet or Venmo checkout directly inside the invoice. Choose Free Invoice if you want fast, 0%-fee invoicing, 18-currency English PDFs, WhatsApp delivery, 1-click CSV exports, and affordable team seats without accounting bloat.',
+    q: 'When should I choose Wave, FreshBooks, QuickBooks, Xero, Square Invoices, or PayPal Invoicing instead of EgretBill?',
+    a: 'Choose Wave (US/Canada), FreshBooks, QuickBooks Online, or Xero if you need full double-entry bookkeeping, automated bank feed reconciliation, receipt OCR, inventory, or payroll inside your invoicing app. Choose Square Invoices if you need physical POS hardware or in-person tap/chip card readers, or PayPal Invoicing if your clients insist on 1-click PayPal wallet or Venmo checkout directly inside the invoice. Choose EgretBill if you want fast, 0%-fee invoicing, 18-currency English PDFs, WhatsApp delivery, 1-click CSV exports, and affordable team seats without accounting bloat.',
   },
 ];
 
@@ -76,12 +76,12 @@ export default function AlternativesPage() {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.freeinvoice.live' },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.egretbill.com' },
       {
         '@type': 'ListItem',
         position: 2,
         name: 'Invoice Generator Alternatives (2026)',
-        item: 'https://www.freeinvoice.live/alternatives',
+        item: 'https://www.egretbill.com/alternatives',
       },
     ],
   };
@@ -141,7 +141,7 @@ export default function AlternativesPage() {
           </h1>
           <p className="text-base text-slate-700 leading-relaxed">
             If you want to create and download a PDF invoice without signing up,{' '}
-            <strong>Free Invoice (freeinvoice.live)</strong> offers Private Guest Mode ($0, 2
+            <strong>EgretBill (egretbill.com)</strong> offers Private Guest Mode ($0, 2
             PDFs/day stored in your browser), a $0 Free Cloud Account (10 watermark-free PDFs/month),
             1-click CSV ledger export, and $10/month unlimited Pro with e-signed estimates,
             deposits, recurring schedules, automated reminders, payable client statements, and
@@ -155,7 +155,7 @@ export default function AlternativesPage() {
             <p>
               <strong>Disclosure:</strong> This comparison is published by the team behind{' '}
               <Link href="/" className="underline font-semibold text-slate-800">
-                Free Invoice
+                EgretBill
               </Link>
               . We list our own limits alongside every competitor. Prices current as of{' '}
               {PRICES_VERIFIED_DATE}.
@@ -184,7 +184,7 @@ export default function AlternativesPage() {
                 {MARKET_ALTERNATIVES_TABLE.map((row) => (
                   <tr
                     key={row.id}
-                    className={row.id === 'free-invoice' ? 'bg-emerald-50/35' : 'hover:bg-slate-50/60'}
+                    className={row.id === 'egretbill' ? 'bg-emerald-50/35' : 'hover:bg-slate-50/60'}
                   >
                     <td className="py-3.5 px-4 font-bold text-slate-900 align-top">
                       {row.slug ? (
@@ -224,7 +224,7 @@ export default function AlternativesPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                    Free Invoice vs {guide.competitorName}
+                    EgretBill vs {guide.competitorName}
                   </span>
                   <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 transition-colors" />
                 </div>
@@ -247,7 +247,7 @@ export default function AlternativesPage() {
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
               <span>
                 <strong>Best for instant no-signup PDFs, WhatsApp delivery &amp; lean teams:</strong>{' '}
-                Free Invoice ($0 Guest / $0 Free Account / $10/mo Pro / $19.99/mo 3-seat Business).
+                EgretBill ($0 Guest / $0 Free Account / $10/mo Pro / $19.99/mo 3-seat Business).
               </span>
             </li>
             <li className="flex items-start gap-2.5">

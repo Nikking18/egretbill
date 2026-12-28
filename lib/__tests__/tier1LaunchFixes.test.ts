@@ -290,7 +290,7 @@ describe('Tier 1 Pre-Marketing Launch Fixes Regression Suite', () => {
         defaultNotes: '',
         defaultTerms: '',
       } as BusinessProfile,
-      hostedUrl: 'https://www.freeinvoice.live/i/tok123',
+      hostedUrl: 'https://www.egretbill.com/i/tok123',
     });
     expect(msg).toContain('$0.00');
     expect(msg).not.toContain('$900.00');
@@ -579,7 +579,7 @@ describe('Tier 1 Pre-Marketing Launch Fixes Regression Suite', () => {
     expect(orgRow.emailSendingPaused).toBe(false);
   });
 
-  it('T1-8b (H-6, H-7, H-8): Admin SQL search works cleanly, default pause mentions Free Invoice Support, and set_plan enforces seat floor & Dodo Payments detach', async () => {
+  it('T1-8b (H-6, H-7, H-8): Admin SQL search works cleanly, default pause mentions EgretBill Support, and set_plan enforces seat floor & Dodo Payments detach', async () => {
     dbHandle = await createTestDb();
     process.env.ADMIN_EMAILS = SUPER_ADMIN_EMAIL;
 
@@ -643,7 +643,7 @@ describe('Tier 1 Pre-Marketing Launch Fixes Regression Suite', () => {
     );
     expect(badSeatsRes.status).toBe(400);
 
-    // 3. Pausing email without custom reason defaults to Free Invoice Support & support@freeinvoice.live
+    // 3. Pausing email without custom reason defaults to EgretBill Support & support@egretbill.com
     const pauseRes = await ADMIN_WORKSPACE_PATCH(
       new Request(`http://localhost:3000/api/admin/workspaces/${biz.organization.id}`, {
         method: 'PATCH',
@@ -657,8 +657,8 @@ describe('Tier 1 Pre-Marketing Launch Fixes Regression Suite', () => {
       .select({ emailPauseReason: schema.organization.emailPauseReason })
       .from(schema.organization)
       .where(eq(schema.organization.id, biz.organization.id));
-    expect(pausedOrg.emailPauseReason).toContain('Free Invoice Support');
-    expect(pausedOrg.emailPauseReason).toContain('support@freeinvoice.live');
+    expect(pausedOrg.emailPauseReason).toContain('EgretBill Support');
+    expect(pausedOrg.emailPauseReason).toContain('support@egretbill.com');
 
     // 4. Downgrading to free with clearBillingSubscription: true detaches Dodo Payments subscription & sets status canceled
     const downgradeRes = await ADMIN_WORKSPACE_PATCH(

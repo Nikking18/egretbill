@@ -195,8 +195,8 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
         amountMu: 5000,
         currencyCode: 'USD',
         connectedAccountId: 'acct_123',
-        successUrl: 'https://www.freeinvoice.live/i/tok?pay=success',
-        cancelUrl: 'https://www.freeinvoice.live/i/tok?pay=cancel',
+        successUrl: 'https://www.egretbill.com/i/tok?pay=success',
+        cancelUrl: 'https://www.egretbill.com/i/tok?pay=cancel',
       })
     ).rejects.toMatchObject({ status: 503, code: 'billing_unavailable' });
 
@@ -210,7 +210,7 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     dbHandle = await createTestDb();
     process.env.STRIPE_SECRET_KEY = TEST_STRIPE_KEY;
     process.env.STRIPE_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
-    process.env.NEXT_PUBLIC_APP_URL = 'https://app.freeinvoice.test';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://app.egretbill.test';
 
     const freeOwner = await seedWorkspace(dbHandle.db, { email: 'free-conn@test.local', plan: 'free' });
     const proOwner = await seedWorkspace(dbHandle.db, { email: 'pro-conn@test.local', plan: 'pro' });
@@ -307,10 +307,10 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     expect(linkCall).toBeTruthy();
     const linkParams = new URLSearchParams(linkCall!.body);
     expect(linkParams.get('refresh_url')).toBe(
-      'https://app.freeinvoice.test/builder?tab=settings&connect=refresh'
+      'https://app.egretbill.test/builder?tab=settings&connect=refresh'
     );
     expect(linkParams.get('return_url')).toBe(
-      'https://app.freeinvoice.test/builder?tab=settings&connect=return'
+      'https://app.egretbill.test/builder?tab=settings&connect=return'
     );
 
     // Sync updates org flags

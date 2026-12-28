@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const guide = getBuyerGuideBySlug(slug);
   if (!guide) {
-    return { title: 'Answer Not Found | Free Invoice' };
+    return { title: 'Answer Not Found | EgretBill' };
   }
 
   return {
@@ -35,17 +35,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     openGraph: {
       title: guide.question,
       description: guide.metaDescription,
-      url: `https://www.freeinvoice.live/answers/${guide.slug}`,
-      siteName: 'Free Invoice',
+      url: `https://www.egretbill.com/answers/${guide.slug}`,
+      siteName: 'EgretBill',
       type: 'article',
       publishedTime: `${guide.lastUpdatedIso}T00:00:00.000Z`,
       modifiedTime: `${guide.lastUpdatedIso}T00:00:00.000Z`,
       images: [
         {
-          url: 'https://www.freeinvoice.live/opengraph-image',
+          url: 'https://www.egretbill.com/opengraph-image',
           width: 1200,
           height: 630,
-          alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+          alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
         },
       ],
     },
@@ -53,10 +53,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: 'summary_large_image',
       title: guide.question,
       description: guide.metaDescription,
-      images: ['https://www.freeinvoice.live/twitter-image'],
+      images: ['https://www.egretbill.com/twitter-image'],
     },
     alternates: {
-      canonical: `https://www.freeinvoice.live/answers/${guide.slug}`,
+      canonical: `https://www.egretbill.com/answers/${guide.slug}`,
     },
   };
 }
@@ -68,7 +68,7 @@ export default async function BuyerGuideDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const baseUrl = 'https://www.freeinvoice.live';
+  const baseUrl = 'https://www.egretbill.com';
   const pageUrl = `${baseUrl}/answers/${guide.slug}`;
   const otherGuides = BUYER_GUIDES.filter((item) => item.slug !== guide.slug);
 
@@ -155,7 +155,7 @@ export default async function BuyerGuideDetailPage({ params }: PageProps) {
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-500 font-medium">
           <Link href="/" className="hover:text-slate-900 transition-colors">
-            Free Invoice
+            EgretBill
           </Link>
           <span aria-hidden="true">/</span>
           <Link href="/answers" className="hover:text-slate-900 transition-colors">
@@ -184,14 +184,14 @@ export default async function BuyerGuideDetailPage({ params }: PageProps) {
           <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600">
             <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
             <p>
-              <strong>Disclosure:</strong> Published by Free Invoice (www.freeinvoice.live). Plan
+              <strong>Disclosure:</strong> Published by EgretBill (www.egretbill.com). Plan
               numbers and competitor tiers reflect public pricing verified in December 2026.
               Questions? Contact{' '}
               <a
-                href="mailto:support@freeinvoice.live"
+                href="mailto:support@egretbill.com"
                 className="font-semibold text-slate-800 underline"
               >
-                support@freeinvoice.live
+                support@egretbill.com
               </a>
               .
             </p>
@@ -272,7 +272,7 @@ export default async function BuyerGuideDetailPage({ params }: PageProps) {
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-3">
             <h2 className="text-base font-bold text-slate-950 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-slate-600 shrink-0" aria-hidden="true" />
-              <span>Honest limits of Free Invoice</span>
+              <span>Honest limits of EgretBill</span>
             </h2>
             <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
               {guide.honestLimits.map((limit) => (
@@ -303,7 +303,7 @@ export default async function BuyerGuideDetailPage({ params }: PageProps) {
         {/* Calm CTA Banner */}
         <section className="bg-[#112A1F] text-white rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-lg font-bold">Try Free Invoice directly in your browser</h2>
+            <h2 className="text-lg font-bold">Try EgretBill directly in your browser</h2>
             <p className="text-xs sm:text-sm text-slate-300">
               $0 Private Guest Mode (no signup) · $0 Free Cloud Account (10 watermark-free PDFs/mo) ·
               7-day free trial on Pro &amp; Business (cancel before Day 7 to pay $0).

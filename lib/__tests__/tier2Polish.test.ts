@@ -601,8 +601,8 @@ describe('Tier 2 Polish: Burst Rate Limits, Chunked Migration, Admin Console & C
 
     // Clerk Production
     for (const dir of ['script-src', 'connect-src', 'frame-src', 'form-action', 'img-src']) {
-      expect(directive(dir)).toContain('https://clerk.freeinvoice.live');
-      expect(directive(dir)).toContain('https://accounts.freeinvoice.live');
+      expect(directive(dir)).toContain('https://clerk.egretbill.com');
+      expect(directive(dir)).toContain('https://accounts.egretbill.com');
     }
 
     // Turnstile

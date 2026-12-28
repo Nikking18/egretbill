@@ -110,7 +110,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       expect(isAdminEmail('support@striipz.com')).toBe(false);
       expect(isAdminEmail(SUPER_ADMIN_EMAIL)).toBe(true);
 
-      const req = new Request('https://www.freeinvoice.live/api/admin/overview');
+      const req = new Request('https://www.egretbill.com/api/admin/overview');
 
       // Unauthenticated -> 401
       vi.spyOn(sessionMod, 'getAuthenticatedIdentity').mockResolvedValueOnce(null);
@@ -428,7 +428,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       // Cross-origin Origin blocked
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/v1/clients', {
+          new Request('https://www.egretbill.com/api/v1/clients', {
             method: 'POST',
             headers: { origin: 'https://evil.example.com' },
           })
@@ -436,7 +436,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       ).toThrowError(ApiError);
 
       // Spoofed x-forwarded-host is ignored by both assertSameOrigin and resolveAppOrigin
-      const spoofedReq = new Request('https://www.freeinvoice.live/api/billing/checkout', {
+      const spoofedReq = new Request('https://www.egretbill.com/api/billing/checkout', {
         method: 'POST',
         headers: {
           origin: 'https://evil.attacker.com',
@@ -449,15 +449,15 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       delete process.env.NEXT_PUBLIC_APP_URL;
       delete process.env.BETTER_AUTH_URL;
       delete process.env.VERCEL_URL;
-      expect(resolveAppOrigin(spoofedReq)).toBe('https://www.freeinvoice.live');
+      expect(resolveAppOrigin(spoofedReq)).toBe('https://www.egretbill.com');
 
-      process.env.NEXT_PUBLIC_APP_URL = 'https://www.freeinvoice.live/some-path';
-      expect(resolveAppOrigin(spoofedReq)).toBe('https://www.freeinvoice.live');
+      process.env.NEXT_PUBLIC_APP_URL = 'https://www.egretbill.com/some-path';
+      expect(resolveAppOrigin(spoofedReq)).toBe('https://www.egretbill.com');
 
       // Absent Origin + Sec-Fetch-Site: cross-site -> blocked
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/pdf', {
+          new Request('https://www.egretbill.com/api/pdf', {
             method: 'POST',
             headers: { 'sec-fetch-site': 'cross-site' },
           })
@@ -467,7 +467,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       // Absent Origin + Sec-Fetch-Site: same-origin -> allowed
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/pdf', {
+          new Request('https://www.egretbill.com/api/pdf', {
             method: 'POST',
             headers: { 'sec-fetch-site': 'same-origin' },
           })
@@ -478,7 +478,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       vi.stubEnv('NODE_ENV', 'test');
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/pdf', {
+          new Request('https://www.egretbill.com/api/pdf', {
             method: 'POST',
             headers: { origin: 'http://localhost:3000' },
           })
@@ -486,7 +486,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       ).not.toThrow();
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/pdf', {
+          new Request('https://www.egretbill.com/api/pdf', {
             method: 'POST',
             headers: { origin: 'http://127.0.0.1:5173' },
           })
@@ -494,7 +494,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       ).not.toThrow();
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/pdf', {
+          new Request('https://www.egretbill.com/api/pdf', {
             method: 'POST',
             headers: { origin: 'http://localhost.evil.com' },
           })
@@ -505,7 +505,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       vi.stubEnv('NODE_ENV', 'production');
       expect(() =>
         assertSameOrigin(
-          new Request('https://www.freeinvoice.live/api/pdf', {
+          new Request('https://www.egretbill.com/api/pdf', {
             method: 'POST',
             headers: { origin: 'http://localhost:3000' },
           })
@@ -518,7 +518,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
   describe('5. POST /api/pdf CSRF & Content-Type enforcement', () => {
     it('blocks cross-origin requests with 403 and non-JSON Content-Type with 415', async () => {
       const crossOriginRes = await PDF_POST(
-        new Request('https://www.freeinvoice.live/api/pdf', {
+        new Request('https://www.egretbill.com/api/pdf', {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -530,7 +530,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
       expect(crossOriginRes.status).toBe(403);
 
       const crossSiteRes = await PDF_POST(
-        new Request('https://www.freeinvoice.live/api/pdf', {
+        new Request('https://www.egretbill.com/api/pdf', {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -729,7 +729,7 @@ describe('Security Hardening & Acceptance Regression Suite (SPEC §6)', () => {
           invoiceNumber: 'INV-1',
           amountFormatted: '$100.00',
           dueDateFormatted: '2026-12-31',
-          hostedUrl: 'https://www.freeinvoice.live/i/tok_123',
+          hostedUrl: 'https://www.egretbill.com/i/tok_123',
           paymentLink: 'data:text/html,<script>alert(1)</script>',
           pdfFilename: 'Invoice_INV-1.pdf',
           pdfBuffer: Buffer.from('%PDF-1.4'),

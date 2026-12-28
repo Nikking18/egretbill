@@ -294,7 +294,7 @@ export async function GET(req: Request) {
 
     if (truncated || attachmentsOmitted > 0) {
       const noticeLines = [
-        'FreeInvoice Tax-Period & Offboarding Export Summary',
+        'EgretBill Tax-Period & Offboarding Export Summary',
         `Period: ${period.label} (${period.startDate || 'All Time'} to ${period.endDate || 'Present'})`,
         `Invoices in CSV ledgers: ${filteredRows.length}`,
         `Invoice PDFs bundled: ${pdfRows.length}`,
@@ -346,7 +346,7 @@ export async function GET(req: Request) {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="freeinvoice-export-pack-${safePeriodSlug || 'workspace'}.zip"`,
+        'Content-Disposition': `attachment; filename="egretbill-export-pack-${safePeriodSlug || 'workspace'}.zip"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'X-Export-Invoice-Count': String(filteredRows.length),

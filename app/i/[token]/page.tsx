@@ -67,8 +67,8 @@ export async function generateMetadata(context: {
   const { token } = await context.params;
   const bundle = await getCachedPublicInvoice(token);
   const title = bundle
-    ? `Invoice ${bundle.invoice.invoiceNumber} — ${bundle.profile.name || 'FreeInvoice'}`
-    : 'Invoice Not Found | FreeInvoice';
+    ? `Invoice ${bundle.invoice.invoiceNumber} — ${bundle.profile.name || 'EgretBill'}`
+    : 'Invoice Not Found | EgretBill';
 
   return {
     title,
@@ -138,7 +138,7 @@ export default async function PublicInvoicePage(context: {
       const hdrs = await headers();
       if (!isBotOrPrefetchRequest(hdrs)) {
         const syntheticReq = new Request(
-          'https://www.freeinvoice.live/i/' + encodeURIComponent(token),
+          'https://www.egretbill.com/i/' + encodeURIComponent(token),
           { headers: hdrs }
         );
         const identity = await getAuthenticatedIdentity(syntheticReq);
@@ -528,7 +528,7 @@ export default async function PublicInvoicePage(context: {
               href="/builder?utm_source=public_invoice&utm_medium=plg"
               className="font-semibold text-slate-700 hover:text-emerald-800 underline underline-offset-2"
             >
-              Sent with Free Invoice — create clean 0%-fee invoices free →
+              Sent with EgretBill — create clean 0%-fee invoices free →
             </Link>
           </span>
         </div>

@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Free Invoice — 0% Platform Fee Invoice Generator',
-    short_name: 'Free Invoice',
+    name: 'EgretBill — 0% Platform Fee Invoice & Billing',
+    short_name: 'EgretBill',
     description:
       'Create and download PDF invoices in seconds with 0% platform fees across 18 ISO currencies. Zero-signup Guest Mode or cloud sync.',
     start_url: '/',

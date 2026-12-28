@@ -51,7 +51,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Construction & Contractor Invoice Generator',
     shortDescription:
       'Itemize labor, materials, permits, and progress draws with instant tax math and print-ready PDF output.',
-    metaTitle: 'Free Construction Invoice Generator (PDF) | Free Invoice',
+    metaTitle: 'Free Construction Invoice Generator (PDF) | EgretBill',
     metaDescription:
       'Create a construction or contractor invoice online with no signup. Itemize labor, materials, permits, and tax, then print or save as PDF immediately.',
     h1: 'Free Construction & Contractor Invoice Generator',
@@ -116,7 +116,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
       {
         question: 'How do I save client profiles or send contractor invoices by Email and WhatsApp?',
         answer:
-          'Use the Open Full Invoice Builder button below to move into Free Invoice, where you can store repeat clients, manage saved invoices, and send invoices by Email or WhatsApp on Pro.',
+          'Use the Open Full Invoice Builder button below to move into EgretBill, where you can store repeat clients, manage saved invoices, and send invoices by Email or WhatsApp on Pro.',
       },
     ],
     lastUpdatedIso: '2026-12-23',
@@ -127,7 +127,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Freelance Invoice Generator',
     shortDescription:
       'Bill hourly work, project milestones, or monthly retainers cleanly in minutes with zero signup.',
-    metaTitle: 'Free Freelance Invoice Generator (PDF) | Free Invoice',
+    metaTitle: 'Free Freelance Invoice Generator (PDF) | EgretBill',
     metaDescription:
       'Generate a clean freelance invoice in seconds with no account required. Edit hours, project fees, currency, and tax, then print or save directly as PDF.',
     h1: 'Free Freelance Invoice Generator',
@@ -192,7 +192,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
       {
         question: 'Can I save recurring retainers and track when clients view my invoice?',
         answer:
-          'Yes — click Open Full Invoice Builder to use Free Invoice with saved client lists, reusable line items, duplicate-invoice workflows, and hosted links on paid plans.',
+          'Yes — click Open Full Invoice Builder to use EgretBill with saved client lists, reusable line items, duplicate-invoice workflows, and hosted links on paid plans.',
       },
     ],
     lastUpdatedIso: '2026-12-23',
@@ -203,7 +203,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Consulting Invoice Generator',
     shortDescription:
       'Create executive-ready consulting invoices for advisory retainers, workshops, and project sprints.',
-    metaTitle: 'Free Consulting Invoice Generator (PDF Maker) | Free Invoice',
+    metaTitle: 'Free Consulting Invoice Generator (PDF Maker) | EgretBill',
     metaDescription:
       'Build a polished consulting invoice online with zero signup. Bill retainers, workshops, or day rates with multi-currency formatting and 1-click PDF print.',
     h1: 'Free Consulting Invoice Generator',
@@ -268,7 +268,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
       {
         question: 'How do I archive consulting invoices for my accountant or team?',
         answer:
-          'Open the full Free Invoice builder to store cloud invoices, export CSV ledgers and JSON backups, and invite team members or accountants on the Business plan.',
+          'Open the full EgretBill builder to store cloud invoices, export CSV ledgers and JSON backups, and invite team members or accountants on the Business plan.',
       },
     ],
     lastUpdatedIso: '2026-12-23',
@@ -279,7 +279,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Auto Repair Invoice Generator',
     shortDescription:
       'Break down parts, diagnostic fees, shop labor hours, and sales tax on a crisp customer receipt.',
-    metaTitle: 'Free Auto Repair Invoice Generator (PDF) | Free Invoice',
+    metaTitle: 'Free Auto Repair Invoice Generator (PDF) | EgretBill',
     metaDescription:
       'Create a clean auto repair invoice with parts, labor hours, diagnostics, and tax math. Zero signup required — edit in browser and print or save as PDF.',
     h1: 'Free Auto Repair Invoice Generator',
@@ -344,7 +344,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
       {
         question: 'How do I email or WhatsApp a repair invoice to a customer before pickup?',
         answer:
-          'Click Open Full Invoice Builder below to switch into Free Invoice, where you can store customers, save repeat service items, and share invoices via Email or WhatsApp on Pro.',
+          'Click Open Full Invoice Builder below to switch into EgretBill, where you can store customers, save repeat service items, and share invoices via Email or WhatsApp on Pro.',
       },
     ],
     lastUpdatedIso: '2026-12-23',
@@ -355,7 +355,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Free Payment Receipt Generator',
     shortDescription:
       'Issue clear, printable payment receipts confirming funds received, itemized items, tax, and paid totals.',
-    metaTitle: 'Free Payment Receipt Generator (PDF) | Free Invoice',
+    metaTitle: 'Free Payment Receipt Generator (PDF) | EgretBill',
     metaDescription:
       'Create a printable payment receipt online with zero signup. Confirm amounts received, item details, tax, and payment method, then print or save as PDF.',
     h1: 'Free Payment Receipt Generator',
@@ -414,7 +414,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
       {
         question: 'Can I save numbered receipts in the cloud for future audits?',
         answer:
-          'Yes. Click Open Full Invoice Builder below to access Free Invoice, where you can store documents in a cloud workspace and export CSV ledgers and JSON backups anytime.',
+          'Yes. Click Open Full Invoice Builder below to access EgretBill, where you can store documents in a cloud workspace and export CSV ledgers and JSON backups anytime.',
       },
     ],
     lastUpdatedIso: '2026-12-23',
@@ -425,7 +425,7 @@ export const TOOL_PRESETS: ToolPreset[] = [
     title: 'Free Purchase Order Generator',
     shortDescription:
       'Draft formal purchase orders for suppliers with item quantities, unit prices, delivery dates, and terms.',
-    metaTitle: 'Free Purchase Order Generator (No Signup PDF) | Free Invoice',
+    metaTitle: 'Free Purchase Order Generator (No Signup PDF) | EgretBill',
     metaDescription:
       'Create a professional purchase order (PO) online for free with no signup. Add buyer, vendor, delivery date, quantities, and unit costs, then print as PDF.',
     h1: 'Free Purchase Order Generator',

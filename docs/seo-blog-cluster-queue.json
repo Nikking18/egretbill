@@ -1,5 +1,5 @@
 {
-  "project": "FreeInvoice (https://www.freeinvoice.live)",
+  "project": "EgretBill (https://www.egretbill.com)",
   "generatedAt": "2026-12-25",
   "targetMarkets": ["US", "CA", "UK", "AU", "NZ", "IE"],
   "language": "en",
@@ -41,7 +41,7 @@
       "internalLinks": ["/builder", "/answers/export-invoices-csv-for-accountant", "/answers/give-accountant-read-only-invoice-access"],
       "status": "published",
       "publishedDate": "2026-12-25",
-      "publishedUrl": "https://www.freeinvoice.live/blog/uk-making-tax-digital-invoicing-checklist-sole-traders"
+      "publishedUrl": "https://www.egretbill.com/blog/uk-making-tax-digital-invoicing-checklist-sole-traders"
     },
     {
       "id": "cluster-02",
@@ -62,7 +62,7 @@
       "internalLinks": ["/builder", "/answers/invoice-generator-global-tax-vat-gst", "/tools/invoice-generator-freelancer"],
       "status": "published",
       "publishedDate": "2026-12-26",
-      "publishedUrl": "https://www.freeinvoice.live/blog/australia-abn-gst-tax-invoice-requirements-guide"
+      "publishedUrl": "https://www.egretbill.com/blog/australia-abn-gst-tax-invoice-requirements-guide"
     },
     {
       "id": "cluster-03",

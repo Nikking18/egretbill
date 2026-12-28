@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ImageResponse } from 'next/og';
 
 export const alt =
-  'Free Invoice — 0% platform fee PDF invoice generator with 18 ISO currencies, direct bank transfers, and payment links';
+  'EgretBill — 0% platform fee PDF invoice generator with 18 ISO currencies, direct bank transfers, and payment links';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -125,10 +125,10 @@ export default function OpenGraphImage() {
                     color: '#FFFFFF',
                   }}
                 >
-                  Free Invoice
+                  EgretBill
                 </span>
                 <span style={{ fontSize: '15px', color: '#A7C3B2' }}>
-                  www.freeinvoice.live
+                  www.egretbill.com
                 </span>
               </div>
             </div>

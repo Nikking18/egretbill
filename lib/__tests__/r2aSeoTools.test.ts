@@ -24,7 +24,7 @@ const EXPECTED_SLUGS = [
 ] as const;
 
 const COMPETITOR_PATTERN =
-  /trustpilot|invoice2go|bill\.com|bill operations|invoice simple|freshbooks|quickbooks|waveapps|zoho invoice|xero|<img|logo\.svg|logo\.png/i;
+  /trustpilot|invoice2go|\bbill\.com|bill operations|invoice simple|freshbooks|quickbooks|waveapps|zoho invoice|xero|<img|logo\.svg|logo\.png/i;
 
 describe('R2a Track 4: /tools & /tools/[slug] free interactive SEO generators', () => {
   it('defines all 6 required original presets with complete metadata and sample lines', () => {
@@ -68,8 +68,8 @@ describe('R2a Track 4: /tools & /tools/[slug] free interactive SEO generators', 
       const meta = await generateMetadata({ params: Promise.resolve({ slug }) });
       expect(meta.title).toBe(preset.metaTitle);
       expect(meta.description).toBe(preset.metaDescription);
-      expect(meta.alternates?.canonical).toBe(`https://www.freeinvoice.live/tools/${slug}`);
-      expect(meta.openGraph?.url).toBe(`https://www.freeinvoice.live/tools/${slug}`);
+      expect(meta.alternates?.canonical).toBe(`https://www.egretbill.com/tools/${slug}`);
+      expect(meta.openGraph?.url).toBe(`https://www.egretbill.com/tools/${slug}`);
     }
 
     const missingMeta = await generateMetadata({
@@ -82,13 +82,13 @@ describe('R2a Track 4: /tools & /tools/[slug] free interactive SEO generators', 
     const entries = sitemap();
     const byUrl = new Map(entries.map((entry) => [entry.url, entry]));
 
-    const hub = byUrl.get('https://www.freeinvoice.live/tools');
+    const hub = byUrl.get('https://www.egretbill.com/tools');
     expect(hub).toBeDefined();
     expect(hub?.priority).toBe(0.85);
     expect(hub?.lastModified).toEqual(new Date('2026-12-23T00:00:00.000Z'));
 
     for (const slug of EXPECTED_SLUGS) {
-      const entry = byUrl.get(`https://www.freeinvoice.live/tools/${slug}`);
+      const entry = byUrl.get(`https://www.egretbill.com/tools/${slug}`);
       expect(entry).toBeDefined();
       expect(entry?.priority).toBe(0.85);
       expect(entry?.lastModified).toEqual(new Date('2026-12-23T00:00:00.000Z'));

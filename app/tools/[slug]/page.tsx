@@ -19,10 +19,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const preset = getToolPresetBySlug(slug);
   if (!preset) {
-    return { title: 'Tool Not Found | Free Invoice' };
+    return { title: 'Tool Not Found | EgretBill' };
   }
 
-  const pageUrl = `https://www.freeinvoice.live/tools/${preset.slug}`;
+  const pageUrl = `https://www.egretbill.com/tools/${preset.slug}`;
   return {
     title: preset.metaTitle,
     description: preset.metaDescription,
@@ -30,11 +30,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: preset.metaTitle,
       description: preset.metaDescription,
       url: pageUrl,
-      siteName: 'Free Invoice',
+      siteName: 'EgretBill',
       type: 'website',
       images: [
         {
-          url: 'https://www.freeinvoice.live/opengraph-image',
+          url: 'https://www.egretbill.com/opengraph-image',
           width: 1200,
           height: 630,
           alt: preset.metaTitle,
@@ -45,7 +45,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: 'summary_large_image',
       title: preset.metaTitle,
       description: preset.metaDescription,
-      images: ['https://www.freeinvoice.live/twitter-image'],
+      images: ['https://www.egretbill.com/twitter-image'],
     },
     alternates: {
       canonical: pageUrl,
@@ -60,7 +60,7 @@ export default async function ToolPresetDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const baseUrl = 'https://www.freeinvoice.live';
+  const baseUrl = 'https://www.egretbill.com';
   const pageUrl = `${baseUrl}/tools/${preset.slug}`;
   const otherPresets = TOOL_PRESETS.filter((item) => item.slug !== preset.slug);
 
@@ -101,7 +101,7 @@ export default async function ToolPresetDetailPage({ params }: PageProps) {
     },
     publisher: {
       '@type': 'Organization',
-      name: 'Free Invoice',
+      name: 'EgretBill',
       url: baseUrl,
     },
   };
@@ -154,7 +154,7 @@ export default async function ToolPresetDetailPage({ params }: PageProps) {
             className="flex items-center gap-2 text-xs text-slate-500 font-medium"
           >
             <Link href="/" className="hover:text-slate-900 transition-colors">
-              Free Invoice
+              EgretBill
             </Link>
             <span aria-hidden="true">/</span>
             <Link href="/tools" className="hover:text-slate-900 transition-colors">
@@ -219,7 +219,7 @@ export default async function ToolPresetDetailPage({ params }: PageProps) {
           <div className="space-y-1">
             <h2 className="text-lg font-bold">Ready to save history, send by Email, or share on WhatsApp?</h2>
             <p className="text-xs sm:text-sm text-slate-300">
-              Continue in the full Free Invoice workspace to store clients, export CSV/JSON, and
+              Continue in the full EgretBill workspace to store clients, export CSV/JSON, and
               manage recurring invoices.
             </p>
           </div>

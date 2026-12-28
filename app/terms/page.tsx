@@ -4,14 +4,14 @@ import { ArrowLeft, FileText, Mail } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service | Free Invoice Generator',
+  title: 'Terms of Service | EgretBill',
   description:
-    'Terms of Service for Free Invoice (freeinvoice.live): Guest Mode, Free accounts, Pro & Business plans, team seats, governing law, and support.',
-  alternates: { canonical: 'https://www.freeinvoice.live/terms' },
+    'Terms of Service for EgretBill (egretbill.com): Guest Mode, Free accounts, Pro & Business plans, team seats, governing law, and support.',
+  alternates: { canonical: 'https://www.egretbill.com/terms' },
 };
 
 const LAST_UPDATED = 'December 22, 2026';
-const SUPPORT_EMAIL = 'support@freeinvoice.live';
+const SUPPORT_EMAIL = 'support@egretbill.com';
 const FEEDBACK_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header';
 
@@ -59,7 +59,7 @@ export default function TermsOfServicePage() {
             </h1>
             <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              Welcome to Free Invoice (<strong>freeinvoice.live</strong>, &quot;Service&quot;, &quot;we&quot;,
+              Welcome to EgretBill (<strong>egretbill.com</strong>, &quot;Service&quot;, &quot;we&quot;,
               &quot;us&quot;). By accessing or using our website, PDF invoice generator, cloud workspace, hosted client
               links, or paid subscriptions, you agree to these Terms of Service.
             </p>
@@ -130,10 +130,10 @@ export default function TermsOfServicePage() {
             <p>
               You must be at least <strong>18 years old</strong> (or the age of majority in your jurisdiction) and
               using the Service for lawful personal, freelance, or business invoicing purposes. You retain full
-              ownership of all business details, client records, logos, and invoices you create using freeinvoice.live.
+              ownership of all business details, client records, logos, and invoices you create using egretbill.com.
             </p>
             <p>
-              <strong>Not Tax, Legal, or Accounting Advice:</strong> Free Invoice provides invoicing software and
+              <strong>Not Tax, Legal, or Accounting Advice:</strong> EgretBill provides invoicing software and
               formatting tools only. Nothing in the Service constitutes tax, legal, financial, or CPA advice. You are
               solely responsible for verifying your tax rates, GST/VAT/sales-tax IDs, invoice numbering rules, and
               record-keeping compliance in your jurisdiction.
@@ -176,7 +176,7 @@ export default function TermsOfServicePage() {
 
           <Section title="7. Operator, governing law &amp; contact">
             <p>
-              <strong>Operator:</strong> The Service is operated by <strong>Free Invoice (freeinvoice.live)</strong>,
+              <strong>Operator:</strong> The Service is operated by <strong>EgretBill (egretbill.com)</strong>,
               an independent solo web software service based in <strong>India</strong> (no placeholder entity or virtual
               street address). Formal legal, operator, DPA, or Impressum-equivalent inquiries are answered at{' '}
               <a
@@ -225,7 +225,7 @@ export default function TermsOfServicePage() {
                   Official Legal &amp; Support Contact
                 </p>
                 <p className="text-sm font-semibold text-slate-900">
-                  Free Invoice (freeinvoice.live) ·{' '}
+                  EgretBill (egretbill.com) ·{' '}
                   <a
                     href={`mailto:${SUPPORT_EMAIL}`}
                     className="text-emerald-700 underline underline-offset-2 hover:text-emerald-900"

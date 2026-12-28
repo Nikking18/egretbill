@@ -322,7 +322,7 @@ describe('Stage 3 Billing: pricing, webhooks, idempotency & sync', () => {
 
     // Missing signature headers -> 400
     const missingSigRes = await webhookPost(
-      new Request('https://www.freeinvoice.live/api/billing/webhook', {
+      new Request('https://www.egretbill.com/api/billing/webhook', {
         method: 'POST',
         body: '{}',
       })
@@ -331,7 +331,7 @@ describe('Stage 3 Billing: pricing, webhooks, idempotency & sync', () => {
 
     // Bad signature -> 400
     const badSigRes = await webhookPost(
-      new Request('https://www.freeinvoice.live/api/billing/webhook', {
+      new Request('https://www.egretbill.com/api/billing/webhook', {
         method: 'POST',
         headers: {
           'webhook-id': 'msg_bad_1',
@@ -345,7 +345,7 @@ describe('Stage 3 Billing: pricing, webhooks, idempotency & sync', () => {
 
     // Valid signature -> 200 processed=true
     const goodRes1 = await webhookPost(
-      new Request('https://www.freeinvoice.live/api/billing/webhook', {
+      new Request('https://www.egretbill.com/api/billing/webhook', {
         method: 'POST',
         headers: {
           'webhook-id': 'evt_webhook_pro_1',
@@ -360,7 +360,7 @@ describe('Stage 3 Billing: pricing, webhooks, idempotency & sync', () => {
 
     // Duplicate delivery -> 200 duplicate=true
     const goodRes2 = await webhookPost(
-      new Request('https://www.freeinvoice.live/api/billing/webhook', {
+      new Request('https://www.egretbill.com/api/billing/webhook', {
         method: 'POST',
         headers: {
           'webhook-id': 'evt_webhook_pro_1',

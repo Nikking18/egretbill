@@ -70,7 +70,7 @@ const REASON_COPY: Record<UpgradeReason, { title: string; subtitle: string }> = 
       'Includes 3 paid seats out of the box plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver).',
   },
   general: {
-    title: 'Upgrade your FreeInvoice workspace',
+    title: 'Upgrade your EgretBill workspace',
     subtitle:
       'Unlimited watermark-free PDFs, custom logos on every export, instant Email & WhatsApp delivery, all 5 templates, and unlimited cloud sync.',
   },
@@ -143,8 +143,8 @@ export function UpgradeModal({
       ? {
           title: 'Unlock unlimited watermark-free PDFs',
           subtitle: activePromo
-            ? `You have reached your daily Guest limit (2 PDFs/day with a subtle FreeInvoice watermark). Upgrade to Pro from ${proYearlyDiscountedMo}/mo billed yearly (${proYearlyDiscountedTotal}/yr with ${activePromo.code}) or ${proMonthlyDiscounted}/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.`
-            : 'You have reached your daily Guest limit (2 PDFs/day with a subtle FreeInvoice watermark). Upgrade to Pro from $8/mo billed yearly ($96/yr · Save 20%) or $10/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.',
+            ? `You have reached your daily Guest limit (2 PDFs/day with a subtle EgretBill watermark). Upgrade to Pro from ${proYearlyDiscountedMo}/mo billed yearly (${proYearlyDiscountedTotal}/yr with ${activePromo.code}) or ${proMonthlyDiscounted}/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.`
+            : 'You have reached your daily Guest limit (2 PDFs/day with a subtle EgretBill watermark). Upgrade to Pro from $8/mo billed yearly ($96/yr · Save 20%) or $10/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.',
         }
       : REASON_COPY[reason];
 

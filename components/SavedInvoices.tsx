@@ -581,7 +581,7 @@ export function SavedInvoices({
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `freeinvoice-batch-${validIds.length}-invoices.zip`;
+        a.download = `egretbill-batch-${validIds.length}-invoices.zip`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);

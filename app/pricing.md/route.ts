@@ -3,20 +3,20 @@ import { NextResponse } from 'next/server';
 export const revalidate = 86400;
 
 export function GET() {
-  const markdown = `# Pricing — Free Invoice (www.freeinvoice.live)
+  const markdown = `# Pricing — EgretBill (www.egretbill.com)
 
-> Last verified: December 25, 2026 · Currency: USD · Transaction fees charged by Free Invoice: 0%
+> Last verified: December 25, 2026 · Currency: USD · Transaction fees charged by EgretBill: 0%
 
-Free Invoice is an English-first online PDF invoice generator and lean cloud billing SaaS for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland.
+EgretBill is an English-first online PDF invoice generator and lean cloud billing SaaS for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland.
 
 ## Private Guest Mode
 - Price: $0 forever (no account or signup required)
-- PDF Downloads: 2 PDF downloads per day per network (includes subtle freeinvoice.live footer watermark)
+- PDF Downloads: 2 PDF downloads per day per network (includes subtle egretbill.com footer watermark)
 - Storage: Local browser storage only (drafts never stored in cloud DB)
 - Templates: 3 (Classic, Minimal, Compact)
 - Currencies: 18 ISO currencies (USD, CAD, GBP, AUD, NZD, EUR, INR, JPY, CNY, CHF, SGD, BRL, MXN, ZAR, AED, SEK, DKK, NOK)
 - Exports: 1-click 15-column CSV Ledger & full JSON backup
-- Platform payment fees: 0% (paste your PayPal, Wise, Square, or bank checkout link in the Payment Link field — Free Invoice never holds your funds)
+- Platform payment fees: 0% (paste your PayPal, Wise, Square, or bank checkout link in the Payment Link field — EgretBill never holds your funds)
 
 ## Free Cloud Account
 - Price: $0/month (no credit card required)
@@ -51,9 +51,9 @@ Free Invoice is an English-first online PDF invoice generator and lean cloud bil
 
 ## Billing, Taxes & Cancellation
 - Merchant of Record: Dodo Payments (handles global VAT, GST, and sales tax receipts automatically; accepts cards, Apple Pay, Google Pay, PayPal, and UPI)
-- Downgrade & Data Portability: Free Invoice never deletes user records upon cancellation; all invoices remain viewable and exportable via 1-click CSV and JSON forever
-- Support: support@freeinvoice.live
-- Human-readable Pricing Page: https://www.freeinvoice.live/pricing
+- Downgrade & Data Portability: EgretBill never deletes user records upon cancellation; all invoices remain viewable and exportable via 1-click CSV and JSON forever
+- Support: support@egretbill.com
+- Human-readable Pricing Page: https://www.egretbill.com/pricing
 `;
 
   return new NextResponse(markdown, {

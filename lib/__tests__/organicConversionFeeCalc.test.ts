@@ -18,7 +18,7 @@ import { GET as LLMS_FULL_GET } from '../../app/llms-full.txt/route';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const FORBIDDEN_PATTERN =
-  /trustpilot|invoice2go|bill\.com|bill operations|invoice simple|freshbooks|quickbooks|waveapps|zoho invoice|xero|stripe|\bBYO\b/i;
+  /trustpilot|invoice2go|\bbill\.com|bill operations|invoice simple|freshbooks|quickbooks|waveapps|zoho invoice|xero|stripe|\bBYO\b/i;
 
 describe('PR #18: Fee-Leak Calculator, Viral PLG Footers & CTR Metadata', () => {
   it('computes accurate annual and 5-year fee leaks and safely clamps malformed inputs', () => {
@@ -32,7 +32,7 @@ describe('PR #18: Fee-Leak Calculator, Viral PLG Footers & CTR Metadata', () => 
     expect(res.feePerInvoice).toBe(52.5);
     expect(res.annualFeeLeak).toBe(2100);
     expect(res.fiveYearFeeLeak).toBe(10500);
-    expect(res.freeInvoicePlatformFee).toBe(0);
+    expect(res.egretBillPlatformFee).toBe(0);
     expect(res.proYearsCovered).toBe(21.9);
     expect(res.netAnnualSavingsVsPro).toBe(2004);
 
@@ -78,13 +78,13 @@ describe('PR #18: Fee-Leak Calculator, Viral PLG Footers & CTR Metadata', () => 
       expect(desc.length, `${item.label} desc non-empty`).toBeGreaterThan(80);
     }
     expect(calcMetadata.alternates?.canonical).toBe(
-      'https://www.freeinvoice.live/tools/payment-fee-calculator'
+      'https://www.egretbill.com/tools/payment-fee-calculator'
     );
   });
 
   it('lists /tools/payment-fee-calculator in sitemap, llms.txt, and llms-full.txt', async () => {
     const urls = sitemap().map((e) => e.url);
-    expect(urls).toContain('https://www.freeinvoice.live/tools/payment-fee-calculator');
+    expect(urls).toContain('https://www.egretbill.com/tools/payment-fee-calculator');
 
     const llmsTxt = await LLMS_TXT_GET().text();
     expect(llmsTxt).toContain('/tools/payment-fee-calculator');
@@ -108,10 +108,10 @@ describe('PR #18: Fee-Leak Calculator, Viral PLG Footers & CTR Metadata', () => 
   it('includes subtle PLG viral footer attribution links on hosted invoice and client hub pages', () => {
     const pubInv = readFileSync(path.join(REPO_ROOT, 'app/i/[token]/page.tsx'), 'utf8');
     expect(pubInv).toContain('href="/builder?utm_source=public_invoice&utm_medium=plg"');
-    expect(pubInv).toContain('Sent with Free Invoice — create clean 0%-fee invoices free →');
+    expect(pubInv).toContain('Sent with EgretBill — create clean 0%-fee invoices free →');
 
     const hub = readFileSync(path.join(REPO_ROOT, 'app/s/[token]/page.tsx'), 'utf8');
     expect(hub).toContain('href="/builder?utm_source=client_hub&utm_medium=plg"');
-    expect(hub).toContain('Sent with Free Invoice — create clean 0%-fee invoices free →');
+    expect(hub).toContain('Sent with EgretBill — create clean 0%-fee invoices free →');
   });
 });

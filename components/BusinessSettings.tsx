@@ -1115,7 +1115,7 @@ export function BusinessSettings({
                 className={INPUT_CLS}
               />
               <p className="text-[11px] text-slate-500 mt-1.5">
-                Paste your PayPal, Wise, Square, or bank checkout link — FreeInvoice charges 0%
+                Paste your PayPal, Wise, Square, or bank checkout link — EgretBill charges 0%
                 fees. Pre-filled on new invoices and shown as a clickable Pay Now button on client
                 invoice links and PDFs.
               </p>
@@ -1223,7 +1223,7 @@ export function BusinessSettings({
                     Direct Client Payments (Stripe Connect)
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Accept Card &amp; ACH bank payments directly to your Stripe account — 0% FreeInvoice platform fee.
+                    Accept Card &amp; ACH bank payments directly to your Stripe account — 0% EgretBill platform fee.
                   </p>
                 </div>
               </div>
@@ -1240,7 +1240,7 @@ export function BusinessSettings({
                 {!connectStatus.connected
                   ? 'Not Connected'
                   : connectStatus.chargesEnabled
-                    ? 'Connected — 0% FreeInvoice Fee'
+                    ? 'Connected — 0% EgretBill Fee'
                     : 'Onboarding Incomplete'}
               </span>
             </div>
@@ -1267,7 +1267,7 @@ export function BusinessSettings({
                   </p>
                   <p className="text-slate-600">
                     Upgrade to Pro or Business to accept direct Card &amp; ACH payments on hosted invoices.
-                    The Payment Link field remains free on all plans (0% FreeInvoice fee).
+                    The Payment Link field remains free on all plans (0% EgretBill fee).
                   </p>
                 </div>
                 <Link
@@ -1300,7 +1300,7 @@ export function BusinessSettings({
                   ) : (
                     <p>
                       Connect your Express Stripe account in 2 minutes. Client payments settle directly to your
-                      Stripe balance with zero FreeInvoice platform fees.
+                      Stripe balance with zero EgretBill platform fees.
                     </p>
                   )}
                 </div>

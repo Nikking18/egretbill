@@ -7,39 +7,39 @@ import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
 export const metadata: Metadata = {
-  title: 'Free Invoice, Receipt & PO Generators | Free Invoice',
+  title: 'Free Invoice, Receipt & PO Generators | EgretBill',
   description:
     'Six free, zero-signup PDF generators for contractors, freelancers, consultants, auto shops, receipts, and purchase orders. Print or save in seconds.',
   openGraph: {
-    title: 'Free Invoice, Receipt & PO Generators | Free Invoice',
+    title: 'Free Invoice, Receipt & PO Generators | EgretBill',
     description:
-      'Edit directly in your browser with zero signup and print or save as PDF. Built by Free Invoice for contractors, freelancers, consultants, and small shops.',
-    url: 'https://www.freeinvoice.live/tools',
-    siteName: 'Free Invoice',
+      'Edit directly in your browser with zero signup and print or save as PDF. Built by EgretBill for contractors, freelancers, consultants, and small shops.',
+    url: 'https://www.egretbill.com/tools',
+    siteName: 'EgretBill',
     type: 'website',
     images: [
       {
-        url: 'https://www.freeinvoice.live/opengraph-image',
+        url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Free Invoice, Receipt & PO Generators (0% platform fee)',
+        alt: 'EgretBill — Free Invoice, Receipt & PO Generators (0% platform fee)',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice, Receipt & PO Generators | Free Invoice',
+    title: 'Free Invoice, Receipt & PO Generators | EgretBill',
     description:
       'Six browser-only, zero-signup PDF document generators for invoices, payment receipts, and purchase orders.',
-    images: ['https://www.freeinvoice.live/twitter-image'],
+    images: ['https://www.egretbill.com/twitter-image'],
   },
   alternates: {
-    canonical: 'https://www.freeinvoice.live/tools',
+    canonical: 'https://www.egretbill.com/tools',
   },
 };
 
 export default function ToolsHubPage() {
-  const baseUrl = 'https://www.freeinvoice.live';
+  const baseUrl = 'https://www.egretbill.com';
 
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -140,7 +140,7 @@ export default function ToolsHubPage() {
                 Invoice Payment Fee Savings Calculator
               </h2>
               <p className="text-xs sm:text-sm text-[#D2E3D8]">
-                See how much 2.9%–3.5% payment fees cost you each year vs 0% Free Invoice platform fees.
+                See how much 2.9%–3.5% payment fees cost you each year vs 0% EgretBill platform fees.
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#9FE870] group-hover:bg-[#B2F08B] text-[#0B1F16] text-xs font-bold shrink-0 transition-colors">
@@ -193,7 +193,7 @@ export default function ToolsHubPage() {
           <div className="space-y-1 max-w-2xl">
             <h2 className="text-lg font-bold">Need cloud history, saved clients, or Email &amp; WhatsApp?</h2>
             <p className="text-xs sm:text-sm text-[#D2E3D8] leading-relaxed">
-              Move into the full Free Invoice builder anytime for saved templates, client lists,
+              Move into the full EgretBill builder anytime for saved templates, client lists,
               CSV/JSON exports, and optional hosted links on paid plans.
             </p>
           </div>

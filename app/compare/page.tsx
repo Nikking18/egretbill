@@ -11,43 +11,43 @@ import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
 export const metadata: Metadata = {
-  title: 'Free Invoice vs Top 10 Invoicing Apps (2026 Comparison)',
+  title: 'EgretBill vs Top 10 Invoicing Apps (2026 Comparison)',
   description:
-    'Compare Free Invoice (0% fees, $0 free tier, $8/mo yearly Pro) vs Wave, QuickBooks, FreshBooks, Xero, Zoho, PayPal, Square, Invoice Simple, BILL & Invoice2go.',
+    'Compare EgretBill (0% fees, $0 free tier, $8/mo yearly Pro) vs Wave, QuickBooks, FreshBooks, Xero, Zoho, PayPal, Square, Invoice Simple, BILL & Invoice2go.',
   keywords: [
     'compare invoice generators 2026',
-    'free invoice vs wave',
-    'free invoice vs quickbooks',
-    'free invoice vs freshbooks',
-    'free invoice vs zoho invoice',
-    'free invoice vs xero',
+    'egretbill vs wave',
+    'egretbill vs quickbooks',
+    'egretbill vs freshbooks',
+    'egretbill vs zoho invoice',
+    'egretbill vs xero',
     'invoice software comparison',
   ],
   openGraph: {
-    title: 'Compare Free Invoice vs Top Invoicing Tools (2026) | Free Invoice',
+    title: 'Compare EgretBill vs Top Invoicing Tools (2026) | EgretBill',
     description:
       'Honest side-by-side 2026 comparisons across pricing, watermarks, no-signup Guest Mode, transaction fees, and team seats.',
-    url: 'https://www.freeinvoice.live/compare',
-    siteName: 'Free Invoice',
+    url: 'https://www.egretbill.com/compare',
+    siteName: 'EgretBill',
     type: 'website',
     images: [
       {
-        url: 'https://www.freeinvoice.live/opengraph-image',
+        url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+        alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Compare Free Invoice vs Top Invoicing Tools (2026) | Free Invoice',
+    title: 'Compare EgretBill vs Top Invoicing Tools (2026) | EgretBill',
     description:
       'Side-by-side 2026 invoicing comparisons across Wave, QuickBooks, FreshBooks, Xero, Zoho, PayPal, Square, Invoice Simple, BILL, and Invoice2go.',
-    images: ['https://www.freeinvoice.live/twitter-image'],
+    images: ['https://www.egretbill.com/twitter-image'],
   },
   alternates: {
-    canonical: 'https://www.freeinvoice.live/compare',
+    canonical: 'https://www.egretbill.com/compare',
   },
 };
 
@@ -56,12 +56,12 @@ export default function CompareIndexPage() {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.freeinvoice.live' },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.egretbill.com' },
       {
         '@type': 'ListItem',
         position: 2,
         name: 'Compare Invoicing Tools',
-        item: 'https://www.freeinvoice.live/compare',
+        item: 'https://www.egretbill.com/compare',
       },
     ],
   };
@@ -74,7 +74,7 @@ export default function CompareIndexPage() {
       '@type': 'ListItem',
       position: index + 1,
       name: guide.title,
-      url: `https://www.freeinvoice.live/compare/${guide.slug}`,
+      url: `https://www.egretbill.com/compare/${guide.slug}`,
     })),
   };
 
@@ -101,11 +101,11 @@ export default function CompareIndexPage() {
             <span>Head-to-Head Comparisons · Prices current as of {PRICES_VERIFIED_DATE}</span>
           </p>
           <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-[#0D1912] tracking-[-0.035em] leading-[1.05]">
-            Compare Free Invoice vs Top Invoicing Tools (2026)
+            Compare EgretBill vs Top Invoicing Tools (2026)
           </h1>
           <p className="text-base text-[#4A5D52] leading-relaxed">
             Compare pricing, invoice caps, payment fees, and team seats across{' '}
-            <strong>Free Invoice (freeinvoice.live)</strong> and {COMPARISON_GUIDES.length}{' '}
+            <strong>EgretBill (egretbill.com)</strong> and {COMPARISON_GUIDES.length}{' '}
             invoicing platforms — including when a competitor is the better fit.
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -113,7 +113,7 @@ export default function CompareIndexPage() {
               href="/builder"
               className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-xs font-bold text-[#9FE870] transition-colors"
             >
-              <span>Open Free Invoice Builder</span>
+              <span>Open EgretBill Builder</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
             <Link
@@ -136,7 +136,7 @@ export default function CompareIndexPage() {
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                    Free Invoice vs {guide.competitorName}
+                    EgretBill vs {guide.competitorName}
                   </span>
                   <ArrowRight
                     className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 transition-colors shrink-0"

@@ -1,14 +1,14 @@
-# Chrome Web Store Listing — Free Invoice — Quick Invoice & Tax Calculator
+# Chrome Web Store Listing — EgretBill — Quick Invoice & Tax Calculator
 
 > Last Updated: 2026-12-26
 
 ## Store Listing
 
 **Extension Name**
-Free Invoice — Quick Invoice & Tax Calculator
+EgretBill — Quick Invoice & Tax Calculator
 
 **Short Description**
-Calculate invoice tax, track billable hours, and right-click text to pre-fill 0%-fee PDF invoices on Free Invoice.
+Calculate invoice tax, track billable hours, and right-click text to pre-fill 0%-fee PDF invoices on EgretBill.
 
 **Detailed Description**
 Calculate invoice totals, track billable client hours, and send highlighted client text straight into a ready-to-download PDF invoice in one click.
@@ -16,26 +16,26 @@ Calculate invoice totals, track billable client hours, and send highlighted clie
 Key features
 Calculate subtotals and regional taxes across 18 currencies (USD, CAD, GBP, AUD, NZD, EUR, and more), including US NYC 8.875% sales tax, Canadian Quebec 5% GST + 9.975% QST, Ontario 13% HST, UK 20% VAT, Australian 10% GST, New Zealand 15% GST, and Ireland 23% VAT.
 Track billable hours with a built-in client timer that keeps running even if you close the popup, then click Bill These Hours to open a pre-filled invoice.
-Highlight an email signature, PO number, or project quote on any webpage, right-click, and select Send to Free Invoice to pre-fill your draft automatically.
+Highlight an email signature, PO number, or project quote on any webpage, right-click, and select Send to EgretBill to pre-fill your draft automatically.
 Paste messages directly into the Quick Paste tab to preview detected client details, rates, and tax before opening the builder.
 Remembers your preferred currency, tax preset, and default hourly rate locally on your device.
 
 How to use it
-1. Click the Free Invoice icon in your toolbar to calculate tax totals, start a billable timer, or paste message text.
-2. Or highlight text on any email or webpage, right-click, and pick Send to Free Invoice.
-3. Click Create PDF Invoice or Bill These Hours to open Free Invoice (www.freeinvoice.live/builder) with your details pre-filled. Download 2 PDFs per day with zero signup, or create a free account for 10 clean PDFs per month with 0% Free Invoice platform fees.
+1. Click the EgretBill icon in your toolbar to calculate tax totals, start a billable timer, or paste message text.
+2. Or highlight text on any email or webpage, right-click, and pick Send to EgretBill.
+3. Click Create PDF Invoice or Bill These Hours to open EgretBill (www.egretbill.com/builder) with your details pre-filled. Download 2 PDFs per day with zero signup, or create a free account for 10 clean PDFs per month with 0% EgretBill platform fees.
 
 Privacy and permissions
-Free Invoice Quick Tool keeps your settings, timer, and pasted text on your own device. It never reads pages in the background, never accesses your browsing history, and never sends your data to third-party servers.
+EgretBill Quick Tool keeps your settings, timer, and pasted text on your own device. It never reads pages in the background, never accesses your browsing history, and never sends your data to third-party servers.
 
 Support
-Questions or feedback? Email support@freeinvoice.live or visit https://www.freeinvoice.live.
+Questions or feedback? Email support@egretbill.com or visit https://www.egretbill.com.
 
 **Category**
 Productivity
 
 **Single Purpose**
-Lets small businesses calculate invoice taxes, time billable work, and send selected text to pre-fill PDF invoices on Free Invoice.
+Lets small businesses calculate invoice taxes, time billable work, and send selected text to pre-fill PDF invoices on EgretBill.
 
 **Primary Language**
 English
@@ -58,9 +58,9 @@ English
 
 | Permission | Type | Justification |
 |------------|------|---------------|
-| `contextMenus` | permissions | Adds the "Send to Free Invoice" right-click menu item so users can send only the text they explicitly highlight to pre-fill a new invoice draft. |
+| `contextMenus` | permissions | Adds the "Send to EgretBill" right-click menu item so users can send only the text they explicitly highlight to pre-fill a new invoice draft. |
 | `storage` | permissions | Saves the user's preferred currency, tax preset, default hourly rate, and active billable timer state locally on their device between popup sessions. |
-| `alarms` | permissions | Clears the short "OK" confirmation badge on the toolbar icon roughly 30 seconds after the user clicks "Send to Free Invoice". |
+| `alarms` | permissions | Clears the short "OK" confirmation badge on the toolbar icon roughly 30 seconds after the user clicks "Send to EgretBill". |
 
 *(Zero `host_permissions` and zero `tabs` permission requested — zero background page access.)*
 
@@ -72,7 +72,7 @@ English
 
 | Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
 |-----------|-----------|------------------------|---------|---------------------------|
-| Personally identifiable info | No | No | Only sent to Free Invoice when user clicks to open a pre-filled tab | No |
+| Personally identifiable info | No | No | Only sent to EgretBill when user clicks to open a pre-filled tab | No |
 | Health info | No | No | N/A | No |
 | Financial info | No | No | N/A | No |
 | Authentication info | No | No | N/A | No |
@@ -88,7 +88,7 @@ English
 - [x] Data is NOT used to determine creditworthiness or lending
 
 ### Privacy Policy URL
-https://www.freeinvoice.live/privacy
+https://www.egretbill.com/privacy
 
 ## Version History
-- **1.0.0** (2026-12-26): Initial release — tax calculator (18 currencies + 7 regional tax presets with combined Quebec GST+QST handoff), persistent billable hours timer, Quick Paste preview, right-click "Send to Free Invoice", VOLT LEDGER Split-Zero icons & badge styling, and dedicated Chrome Extension disclosure on `/privacy`.
+- **1.0.0** (2026-12-26): Initial release — tax calculator (18 currencies + 7 regional tax presets with combined Quebec GST+QST handoff), persistent billable hours timer, Quick Paste preview, right-click "Send to EgretBill", VOLT LEDGER Split-Zero icons & badge styling, and dedicated Chrome Extension disclosure on `/privacy`.

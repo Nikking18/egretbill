@@ -106,7 +106,7 @@ function parseUpgradeContext(
       plan,
       interval,
       seats,
-      headline: `Step 1 of 2: Sign in to activate FreeInvoice Pro (${priceDetail})`,
+      headline: `Step 1 of 2: Sign in to activate EgretBill Pro (${priceDetail})`,
       subtext:
         'Step 2 is Dodo Payments-secured checkout with a 7-day free trial for eligible new users. Your selected plan stays ready right after sign-in.',
       panelBadge: 'Pro Upgrade',
@@ -132,7 +132,7 @@ function parseUpgradeContext(
     plan,
     interval,
     seats,
-    headline: `Step 1 of 2: Sign in to activate FreeInvoice Business (${priceDetail})`,
+    headline: `Step 1 of 2: Sign in to activate EgretBill Business (${priceDetail})`,
     subtext:
       'Step 2 is Dodo Payments-secured checkout with a 7-day free trial for eligible new users. Your selected team seats stay ready right after sign-in.',
     panelBadge: 'Business Team Upgrade',
@@ -167,12 +167,12 @@ function getLoginReasonBanner(
         tone: 'emerald',
         headline: 'Invoice downloaded — sign in for watermark-free PDFs',
         subtext:
-          'Sign in to your FreeInvoice account for 10 watermark-free PDFs/month, cloud sync, and 1-click browser draft import.',
+          'Sign in to your EgretBill account for 10 watermark-free PDFs/month, cloud sync, and 1-click browser draft import.',
       };
     case 'watermark_preview':
       return {
         tone: 'emerald',
-        headline: 'Sign in to remove the subtle FreeInvoice watermark',
+        headline: 'Sign in to remove the subtle EgretBill watermark',
         subtext:
           'Every Free account includes 10 clean, watermark-free PDFs/month and cloud sync across devices.',
       };
@@ -216,7 +216,7 @@ function getLoginReasonBanner(
         return {
           tone: 'emerald',
           headline: 'Sign in to continue to your selected plan checkout',
-          subtext: 'You will return straight to FreeInvoice pricing right after signing in.',
+          subtext: 'You will return straight to EgretBill pricing right after signing in.',
         };
       }
       return null;
