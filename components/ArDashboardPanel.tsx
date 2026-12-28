@@ -1459,6 +1459,12 @@ export function ArDashboardPanel() {
                 </option>
               ))}
             </select>
+            <Link
+              href="/tax-prep"
+              className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              <span>Open Tax Prep Center →</span>
+            </Link>
             <a
               href={`/api/v1/exports/pack?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}&csvFormat=standard`}
               className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors whitespace-nowrap"

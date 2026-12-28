@@ -121,6 +121,44 @@ export const TAX_SUMMARY_CSV_HEADERS = [
   'Credits Applied',
 ] as const;
 
+export const CLIENT_ANNUAL_SUMMARY_CSV_HEADERS = [
+  'Period',
+  'Currency',
+  'Client Name',
+  'Company',
+  'Email',
+  'Tax ID',
+  'Invoice Count',
+  'Paid Count',
+  'Billed Net',
+  'Billed Gross',
+  'Tax Collected',
+  'Cash Collected (Paid In Period)',
+  'Meets $600 1099-NEC Threshold',
+] as const;
+
+export const QUARTERLY_TAX_CSV_HEADERS = [
+  'Period',
+  'Currency',
+  'Quarter',
+  'Start Date',
+  'End Date',
+  'Invoice Count',
+  'Billed Net',
+  'Billed Gross',
+  'Tax Collected',
+  'Cash Collected (Paid In Quarter)',
+] as const;
+
+export const TAX_RATE_BREAKDOWN_CSV_HEADERS = [
+  'Period',
+  'Currency',
+  'Tax Rate / Exemption',
+  'Invoice Count',
+  'Taxable Amount',
+  'Tax Collected',
+] as const;
+
 /**
  * Matches spreadsheet formula-injection triggers per OWASP CSV Injection guidance:
  * leading `=`, `+`, `-`, `@`, `\t`, `\r` (plus leading ASCII spaces before formula operators).
@@ -603,6 +641,107 @@ export function serializeTaxSummaryToCsv(
     ];
   });
   return buildCsvDocument(TAX_SUMMARY_CSV_HEADERS, rows);
+}
+
+export interface ClientAnnualSummaryCsvEntry {
+  currencyCode: string;
+  clientName: string;
+  clientCompany: string;
+  clientEmail: string;
+  clientTaxId: string;
+  invoiceCount: number;
+  paidCount: number;
+  billedNet: number;
+  billedGross: number;
+  taxCollected: number;
+  cashCollected: number;
+  meets1099Threshold: boolean;
+}
+
+export function serializeClientAnnualSummaryToCsv(
+  periodLabel: string,
+  entries: readonly ClientAnnualSummaryCsvEntry[]
+): string {
+  const rows = entries.map((c) => {
+    const cc = (c.currencyCode || 'USD').trim().toUpperCase();
+    return [
+      periodLabel,
+      cc,
+      c.clientName || '',
+      c.clientCompany || '',
+      c.clientEmail || '',
+      c.clientTaxId || '',
+      String(c.invoiceCount),
+      String(c.paidCount),
+      formatCsvAmount(c.billedNet, cc),
+      formatCsvAmount(c.billedGross, cc),
+      formatCsvAmount(c.taxCollected, cc),
+      formatCsvAmount(c.cashCollected, cc),
+      c.meets1099Threshold ? 'Yes' : 'No',
+    ];
+  });
+  return buildCsvDocument(CLIENT_ANNUAL_SUMMARY_CSV_HEADERS, rows);
+}
+
+export interface QuarterlyTaxCsvEntry {
+  currencyCode: string;
+  quarter: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  invoiceCount: number;
+  billedNet: number;
+  billedGross: number;
+  taxCollected: number;
+  cashCollected: number;
+}
+
+export function serializeQuarterlyTaxToCsv(
+  periodLabel: string,
+  entries: readonly QuarterlyTaxCsvEntry[]
+): string {
+  const rows = entries.map((q) => {
+    const cc = (q.currencyCode || 'USD').trim().toUpperCase();
+    return [
+      periodLabel,
+      cc,
+      q.label || q.quarter,
+      q.startDate,
+      q.endDate,
+      String(q.invoiceCount),
+      formatCsvAmount(q.billedNet, cc),
+      formatCsvAmount(q.billedGross, cc),
+      formatCsvAmount(q.taxCollected, cc),
+      formatCsvAmount(q.cashCollected, cc),
+    ];
+  });
+  return buildCsvDocument(QUARTERLY_TAX_CSV_HEADERS, rows);
+}
+
+export interface TaxRateBreakdownCsvEntry {
+  currencyCode: string;
+  label: string;
+  invoiceCount: number;
+  taxable: number;
+  tax: number;
+}
+
+export function serializeTaxRateBreakdownToCsv(
+  periodLabel: string,
+  entries: readonly TaxRateBreakdownCsvEntry[]
+): string {
+  const rows = entries.map((r) => {
+    const cc = (r.currencyCode || 'USD').trim().toUpperCase();
+    return [
+      periodLabel,
+      cc,
+      r.label,
+      String(r.invoiceCount),
+      formatCsvAmount(r.taxable, cc),
+      formatCsvAmount(r.tax, cc),
+    ];
+  });
+  return buildCsvDocument(TAX_RATE_BREAKDOWN_CSV_HEADERS, rows);
 }
 
 export function buildInvoicesCsvFilename(

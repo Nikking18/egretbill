@@ -27,6 +27,8 @@ export async function GET(req: Request) {
       period: summary.period,
       byCurrency: summary.byCurrency,
       invoiceCount: summary.matchingInvoiceIds.length,
+      businessProfileSummary: summary.businessProfileSummary,
+      readinessChecks: summary.readinessChecks,
     });
   } catch (err) {
     return handleApiError(err);
