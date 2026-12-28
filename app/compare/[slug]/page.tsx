@@ -280,7 +280,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
               href="/builder"
               className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
             >
-              <span>Create Free Invoice</span>
+              <span>Start Invoicing Free</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

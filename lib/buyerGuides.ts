@@ -279,8 +279,8 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     ],
     relatedLinks: [
       { label: 'Open Private Guest Mode Invoice Builder', href: '/builder' },
-      { label: 'Best Free Invoice Generator Alternatives (2026)', href: '/alternatives' },
-      { label: 'How to Create a Free Invoice Online Without Registration', href: '/blog/how-to-create-free-invoice-online-without-registration' },
+      { label: 'Best Online Invoice Generator Alternatives (2026)', href: '/alternatives' },
+      { label: 'How to Create an Invoice Online Free Without Registration', href: '/blog/how-to-create-free-invoice-online-without-registration' },
       { label: 'Client-Side Privacy & Serverless Invoicing Benefits', href: '/blog/client-side-privacy-serverless-invoicing-benefits' },
     ],
     lastUpdated: 'December 17, 2026',

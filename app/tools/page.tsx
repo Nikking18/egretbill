@@ -9,11 +9,11 @@ import { safeJsonLd } from '../../lib/safeJsonLd';
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: 'Free Invoice, Receipt & PO Generators | EgretBill',
+  title: 'EgretBill Invoice, Receipt & PO Generators',
   description:
     'Six free, zero-signup PDF generators for contractors, freelancers, consultants, auto shops, receipts, and purchase orders. Print or save in seconds.',
   openGraph: {
-    title: 'Free Invoice, Receipt & PO Generators | EgretBill',
+    title: 'EgretBill Invoice, Receipt & PO Generators',
     description:
       'Edit directly in your browser with zero signup and print or save as PDF. Built by EgretBill for contractors, freelancers, consultants, and small shops.',
     url: 'https://www.egretbill.com/tools',
@@ -24,13 +24,13 @@ export const metadata: Metadata = {
         url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'EgretBill — Free Invoice, Receipt & PO Generators (0% platform fee)',
+        alt: 'EgretBill — Invoice, Receipt & PO Generators (0% platform fee)',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice, Receipt & PO Generators | EgretBill',
+    title: 'EgretBill Invoice, Receipt & PO Generators',
     description:
       'Six browser-only, zero-signup PDF document generators for invoices, payment receipts, and purchase orders.',
     images: ['https://www.egretbill.com/twitter-image'],
@@ -55,7 +55,7 @@ export default function ToolsHubPage() {
   const collectionJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
-    name: 'Free Invoice, Receipt & Purchase Order Generators',
+    name: 'EgretBill Invoice, Receipt & Purchase Order Generators',
     url: `${baseUrl}/tools`,
     dateModified: `${TOOL_PRESETS_LAST_MODIFIED_ISO}T00:00:00.000Z`,
     description:
@@ -106,7 +106,7 @@ export default function ToolsHubPage() {
             Free Browser Generators · Zero Signup
           </p>
           <h1 className="font-serif text-3xl sm:text-5xl font-normal text-slate-950 tracking-tight leading-[1.1]">
-            Free Invoice, Receipt &amp; Purchase Order Generators
+            EgretBill Invoice, Receipt &amp; Purchase Order Generators
           </h1>
           <p className="text-base text-slate-700 leading-relaxed">
             Pick a preset pre-loaded with realistic line items, terms, and tax math. Every tool

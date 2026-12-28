@@ -815,7 +815,7 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     id: 'post-11',
-    title: 'Top 10 Free Invoice Generators (2026)',
+    title: 'Top 10 Invoice Generators With Free Tiers (2026)',
     slug: 'top-10-free-invoice-generators-freelancers-2026',
     metaDescription:
       'Compare 10 free & low-cost invoice generators in 2026 across monthly caps, watermarks, platform fees, and team seats — plus where each wins.',
@@ -1083,7 +1083,7 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     id: 'post-13',
-    title: 'Create a Free Invoice Online in 60 Seconds',
+    title: 'Create an Invoice Online Free in 60 Seconds',
     slug: 'how-to-create-free-invoice-online-without-registration',
     category: 'Invoicing 101',
     readTime: '3 min read',

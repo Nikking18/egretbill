@@ -42,7 +42,7 @@ export function HomeSeoOverview() {
               EgretBill · www.egretbill.com
             </p>
             <h1 className="text-2xl font-bold text-slate-950 tracking-tight leading-snug">
-              Free Invoice Generator &amp; PDF Invoice Maker for Small Businesses and Freelancers
+              EgretBill — Online Invoice Generator &amp; PDF Maker for Small Businesses and Freelancers
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Build and download a PDF invoice in under a minute — no account needed and 0% platform
@@ -302,7 +302,7 @@ export function HomeSeoOverview() {
             href="/answers/small-business-invoice-generator-free-guide"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Small Business Free Invoice Guide
+            Small Business Invoicing Guide
           </Link>
           <Link
             href="/blog"
