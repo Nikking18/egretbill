@@ -10,6 +10,8 @@ import { MarketingHeader } from '../../components/MarketingHeader';
 import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'EgretBill vs Top 10 Invoicing Apps (2026 Comparison)',
   description:

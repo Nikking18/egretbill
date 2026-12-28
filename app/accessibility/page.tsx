@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { Accessibility, ArrowLeft, Mail } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Accessibility Statement | EgretBill',
   description:
@@ -10,8 +12,10 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/accessibility' },
 };
 
-const LAST_UPDATED = 'December 21, 2026';
+const VERSION_LABEL = 'v2.0 — December 28, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
+const ATTORNEY_NOTICE =
+  'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -55,11 +59,15 @@ export default function AccessibilityPage() {
             <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-slate-900">
               Accessibility Statement
             </h1>
-            <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
+            <p className="text-xs font-mono text-slate-500">Version: {VERSION_LABEL}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              EgretBill (<strong>egretbill.com</strong>) is committed to ensuring digital accessibility for
-              people with disabilities, aligned with the <strong>Web Content Accessibility Guidelines (WCAG) 2.2
-              Level AA</strong>, ADA Title III best practices, and EN 301 549 / European Accessibility Act principles.
+              EgretBill (<strong>egretbill.com</strong>), operated by sole proprietor <strong>Nikhil Khanpara</strong>{' '}
+              in India, is committed to ensuring digital accessibility for people with disabilities, aligned with the{' '}
+              <strong>Web Content Accessibility Guidelines (WCAG) 2.2 Level AA</strong>, ADA Title III best practices,
+              and EN 301 549 / European Accessibility Act principles.
+            </p>
+            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+              {ATTORNEY_NOTICE}
             </p>
           </header>
 
@@ -127,6 +135,16 @@ export default function AccessibilityPage() {
                 <span>Report Issue</span>
               </a>
             </div>
+            <p className="text-xs text-slate-500">
+              Related policies:{' '}
+              <Link href="/security" className="text-slate-700 underline font-medium">Security Policy</Link>
+              {' · '}
+              <Link href="/cookies" className="text-slate-700 underline font-medium">Cookie Policy</Link>
+              {' · '}
+              <Link href="/imprint" className="text-slate-700 underline font-medium">Imprint</Link>
+              {' · '}
+              <Link href="/dmca" className="text-slate-700 underline font-medium">DMCA &amp; AUP</Link>
+            </p>
           </Section>
         </article>
       </main>

@@ -84,6 +84,9 @@ const PRO_HIGHLIGHTS = [
   'Unlimited cloud invoices, clients & item library',
 ];
 
+const TERMS_VERSION = '2026-12-28-v2';
+const TERMS_STORAGE_KEY = 'eb_terms_accepted_v2';
+
 export function UpgradeModal({
   open,
   reason = 'general',
@@ -93,6 +96,7 @@ export function UpgradeModal({
   const [interval, setInterval] = useState<BillingInterval>('year');
   const [loadingPlan, setLoadingPlan] = useState<'pro' | 'business' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   const activePromoCode = useSyncExternalStore(
     subscribePromoChange,
@@ -158,6 +162,13 @@ export function UpgradeModal({
       return;
     }
 
+    if (!termsAccepted) {
+      setErrorMsg(
+        'Please accept the Terms of Service (v2.0), Privacy Policy, Cookie Policy, and Refund Policy before checkout.'
+      );
+      return;
+    }
+
     setErrorMsg(null);
     setLoadingPlan(plan);
     const promoSource = getActivePromoSource();
@@ -172,6 +183,7 @@ export function UpgradeModal({
           ...(plan === 'business' ? { seats: 3 } : {}),
           ...(activePromo ? { promoCode: activePromo.code } : {}),
           ...(promoSource ? { promoSource } : {}),
+          acceptedTermsVersion: TERMS_VERSION,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -333,6 +345,53 @@ export function UpgradeModal({
             </ul>
 
             <div className="space-y-2">
+              {mode !== 'guest' && (
+                <label className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug rounded-lg border border-slate-200 bg-white p-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setTermsAccepted(checked);
+                      if (checked) {
+                        setErrorMsg(null);
+                        try {
+                          window.localStorage.setItem(
+                            TERMS_STORAGE_KEY,
+                            JSON.stringify({
+                              version: TERMS_VERSION,
+                              acceptedAt: new Date().toISOString(),
+                            })
+                          );
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }
+                    }}
+                    required
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-slate-400 text-[#047857] focus:ring-2 focus:ring-emerald-700 shrink-0 cursor-pointer"
+                  />
+                  <span>
+                    I agree to the{' '}
+                    <Link href="/terms" target="_blank" className="text-emerald-700 underline font-medium">
+                      Terms (v2.0)
+                    </Link>
+                    ,{' '}
+                    <Link href="/privacy" target="_blank" className="text-emerald-700 underline font-medium">
+                      Privacy
+                    </Link>
+                    ,{' '}
+                    <Link href="/cookies" target="_blank" className="text-emerald-700 underline font-medium">
+                      Cookies
+                    </Link>
+                    , and{' '}
+                    <Link href="/refund-policy" target="_blank" className="text-emerald-700 underline font-medium">
+                      Refund Policy
+                    </Link>
+                    .
+                  </span>
+                </label>
+              )}
               <button
                 type="button"
                 disabled={loadingPlan !== null}

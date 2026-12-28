@@ -23,6 +23,28 @@ const CONTENT_SECURITY_POLICY = [
   `form-action 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://customer.dodopayments.com https://app.dodopayments.com`,
 ].join('; ');
 
+const PUBLIC_CACHE_HEADERS = [
+  { key: 'Cache-Control', value: 'public, s-maxage=300, stale-while-revalidate=60' },
+];
+
+const PUBLIC_CACHED_ROUTES = [
+  '/pricing',
+  '/tools/:path*',
+  '/compare/:path*',
+  '/blog/:path*',
+  '/alternatives',
+  '/answers/:path*',
+  '/privacy',
+  '/terms',
+  '/dpa',
+  '/refund-policy',
+  '/accessibility',
+  '/cookies',
+  '/security',
+  '/dmca',
+  '/imprint',
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -178,6 +200,10 @@ const nextConfig: NextConfig = {
         source: '/_next/static/:path*',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
+      ...PUBLIC_CACHED_ROUTES.map((source) => ({
+        source,
+        headers: PUBLIC_CACHE_HEADERS,
+      })),
     ];
   },
   webpack: (config, { dev }) => {

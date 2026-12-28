@@ -2,8 +2,14 @@ import type { DriveStep, Driver } from 'driver.js';
 import type { WorkspaceMode } from './repo/types';
 
 export const TOUR_SEEN_KEY = 'fig_tour_seen_v1';
+export const TOUR_STATE_KEY = 'eb_tour_state_v2';
+export const TOUR_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 const TOUR_SEEN_EVENT = 'fig-tour-seen-change';
 export const TOUR_AUTO_LAUNCH_MIN_WIDTH = 1024;
+
+export type ProductTourState =
+  | { status: 'completed'; completedAt: number }
+  | { status: 'snoozed'; snoozedUntil: number };
 
 export function shouldAutoLaunchTour(viewportWidth: number): boolean {
   return viewportWidth >= TOUR_AUTO_LAUNCH_MIN_WIDTH;
@@ -37,13 +43,83 @@ export function subscribeTourSeen(callback: () => void): () => void {
   };
 }
 
-export function hasSeenProductTour(): boolean {
-  if (typeof window === 'undefined') return true;
+function readTourStorageState(): { state: ProductTourState | null; blocked: boolean } {
+  if (typeof window === 'undefined') return { state: null, blocked: true };
   try {
-    return window.localStorage.getItem(TOUR_SEEN_KEY) === 'true';
+    const raw = window.localStorage.getItem(TOUR_STATE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const record = parsed as Record<string, unknown>;
+        if (
+          record.status === 'completed' &&
+          typeof record.completedAt === 'number' &&
+          Number.isFinite(record.completedAt)
+        ) {
+          return {
+            state: { status: 'completed', completedAt: record.completedAt },
+            blocked: false,
+          };
+        }
+        if (
+          record.status === 'snoozed' &&
+          typeof record.snoozedUntil === 'number' &&
+          Number.isFinite(record.snoozedUntil)
+        ) {
+          return {
+            state: { status: 'snoozed', snoozedUntil: record.snoozedUntil },
+            blocked: false,
+          };
+        }
+      }
+    }
+    if (window.localStorage.getItem(TOUR_SEEN_KEY) === 'true') {
+      return {
+        state: { status: 'completed', completedAt: 0 },
+        blocked: false,
+      };
+    }
+    return { state: null, blocked: false };
   } catch {
-    return true;
+    return { state: null, blocked: true };
   }
+}
+
+export function getProductTourState(): ProductTourState | null {
+  return readTourStorageState().state;
+}
+
+export function shouldAutoLaunchMandatoryTour(now: number = Date.now()): boolean {
+  if (typeof window === 'undefined') return false;
+  const { state, blocked } = readTourStorageState();
+  if (blocked) return false;
+  if (!state) return true;
+  if (state.status === 'completed') return false;
+  return now >= state.snoozedUntil;
+}
+
+function writeTourState(state: ProductTourState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TOUR_STATE_KEY, JSON.stringify(state));
+  } catch {
+    /* storage blocked */
+  }
+  window.dispatchEvent(new Event(TOUR_SEEN_EVENT));
+}
+
+export function markProductTourCompleted(now?: number): void {
+  const completedAt = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
+  writeTourState({ status: 'completed', completedAt });
+}
+
+export function snoozeProductTour(now?: number): void {
+  const ts = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
+  writeTourState({ status: 'snoozed', snoozedUntil: ts + TOUR_SNOOZE_MS });
+}
+
+export function hasSeenProductTour(): boolean {
+  return !shouldAutoLaunchMandatoryTour();
 }
 
 export function getTourSeenServerSnapshot(): boolean {
@@ -51,13 +127,7 @@ export function getTourSeenServerSnapshot(): boolean {
 }
 
 export function markProductTourSeen(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(TOUR_SEEN_KEY, 'true');
-  } catch {
-    /* storage blocked */
-  }
-  window.dispatchEvent(new Event(TOUR_SEEN_EVENT));
+  markProductTourCompleted();
 }
 
 function scheduleAfterPaint(fn: () => void): void {
@@ -93,6 +163,20 @@ export function computeSafeMobilePopoverTop(params: {
   return params.popoverTop;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatStepDescription(body: string, t: (key: string) => string): string {
+  const note = t('tourMandatoryNote');
+  if (!note || note === 'tourMandatoryNote') return body;
+  return `${body}<br><br><span style="display:block;font-size:11px;line-height:1.4;color:#475569;font-weight:500;">${escapeHtml(note)}</span>`;
+}
+
 export function buildProductTourSteps({
   t,
   viewportWidth = 1440,
@@ -118,7 +202,7 @@ export function buildProductTourSteps({
         element: '[data-tour="workspace-tabs"]',
         popover: {
           title: t('tourStep5Title'),
-          description: t('tourStepViewerCsvDesc'),
+          description: formatStepDescription(t('tourStepViewerCsvDesc'), t),
           side: 'bottom',
           align: 'start',
         },
@@ -134,7 +218,7 @@ export function buildProductTourSteps({
         },
         popover: {
           title: t('tourStep4Title'),
-          description: t('tourStep4Desc'),
+          description: formatStepDescription(t('tourStep4Desc'), t),
           side: 'bottom',
           align: isMobile ? 'center' : 'end',
         },
@@ -143,7 +227,7 @@ export function buildProductTourSteps({
         element: pdfSelector,
         popover: {
           title: t('tourStep7Title'),
-          description: t('tourStep7CloudDesc'),
+          description: formatStepDescription(t('tourStep7CloudDesc'), t),
           side: isMobile ? 'top' : 'bottom',
           align: 'end',
         },
@@ -157,7 +241,7 @@ export function buildProductTourSteps({
       scrollIntoView: mobileStartScroll,
       popover: {
         title: t('tourStep1Title'),
-        description: t('tourStep1Desc'),
+        description: formatStepDescription(t('tourStep1Desc'), t),
         side: isMobile ? 'bottom' : 'right',
         align: 'start',
       },
@@ -167,7 +251,7 @@ export function buildProductTourSteps({
       scrollIntoView: mobileStartScroll,
       popover: {
         title: t('tourStep2Title'),
-        description: t('tourStep2Desc'),
+        description: formatStepDescription(t('tourStep2Desc'), t),
         side: isMobile ? 'bottom' : 'right',
         align: 'start',
       },
@@ -184,7 +268,7 @@ export function buildProductTourSteps({
       },
       popover: {
         title: t('tourStep3Title'),
-        description: t('tourStep3Desc'),
+        description: formatStepDescription(t('tourStep3Desc'), t),
         side: isMobile ? 'bottom' : 'right',
         align: 'start',
         onNextClick: (_el, _step, opts) => {
@@ -208,7 +292,7 @@ export function buildProductTourSteps({
       },
       popover: {
         title: t('tourStep4Title'),
-        description: t('tourStep4Desc'),
+        description: formatStepDescription(t('tourStep4Desc'), t),
         side: 'bottom',
         align: isMobile ? 'center' : 'end',
         onPrevClick: (_el, _step, opts) => {
@@ -225,7 +309,7 @@ export function buildProductTourSteps({
       element: '[data-tour="workspace-tabs"]',
       popover: {
         title: t('tourStep5Title'),
-        description: t('tourStep5Desc'),
+        description: formatStepDescription(t('tourStep5Desc'), t),
         side: 'bottom',
         align: 'start',
       },
@@ -234,7 +318,7 @@ export function buildProductTourSteps({
       element: '[data-tour="send-invoice"]',
       popover: {
         title: t('tourStep6Title'),
-        description: t('tourStep6Desc'),
+        description: formatStepDescription(t('tourStep6Desc'), t),
         side: 'bottom',
         align: 'center',
       },
@@ -243,7 +327,10 @@ export function buildProductTourSteps({
       element: pdfSelector,
       popover: {
         title: t('tourStep7Title'),
-        description: mode === 'cloud' ? t('tourStep7CloudDesc') : t('tourStep7GuestDesc'),
+        description: formatStepDescription(
+          mode === 'cloud' ? t('tourStep7CloudDesc') : t('tourStep7GuestDesc'),
+          t
+        ),
         side: isMobile ? 'top' : 'bottom',
         align: 'end',
       },
@@ -274,6 +361,8 @@ export async function startProductTour(options: ProductTourOptions): Promise<Dri
     onMobileViewChange: options.onMobileViewChange,
   });
 
+  let completedAllSteps = false;
+
   const driverObj = driver({
     steps,
     animate: true,
@@ -294,6 +383,14 @@ export async function startProductTour(options: ProductTourOptions): Promise<Dri
     prevBtnText: options.t('tourPrev'),
     doneBtnText: options.t('tourDone'),
     closeBtnLabel: options.t('tourClose'),
+    onNextClick: (_el, _step, opts) => {
+      if (opts.driver.isLastStep()) {
+        completedAllSteps = true;
+        opts.driver.destroy();
+        return;
+      }
+      opts.driver.moveNext();
+    },
     onPopoverPositioned: (popover) => {
       if (!isMobile || !popover?.wrapper) return;
       const wrapper = popover.wrapper;
@@ -322,7 +419,11 @@ export async function startProductTour(options: ProductTourOptions): Promise<Dri
       }
     },
     onDestroyed: () => {
-      markProductTourSeen();
+      if (completedAllSteps) {
+        markProductTourCompleted();
+      } else if (getProductTourState()?.status !== 'completed') {
+        snoozeProductTour();
+      }
       if (isMobile) {
         options.onMobileViewChange?.('edit');
       }

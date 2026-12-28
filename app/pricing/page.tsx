@@ -3,6 +3,8 @@ import { PricingPageClient } from '../../components/PricingPageClient';
 import { PRICING_FAQS } from '../../lib/pricingFaqs';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'EgretBill Pricing — $0 Free, $8/mo Pro (0% Fees)',
   description:

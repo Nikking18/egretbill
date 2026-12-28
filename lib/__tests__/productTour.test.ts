@@ -1,20 +1,58 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   buildProductTourSteps,
   computeSafeMobilePopoverTop,
+  getProductTourState,
   hasSeenProductTour,
+  markProductTourCompleted,
   markProductTourSeen,
+  shouldAutoLaunchMandatoryTour,
   shouldAutoLaunchTour,
+  snoozeProductTour,
   TOUR_SEEN_KEY,
+  TOUR_SNOOZE_MS,
+  TOUR_STATE_KEY,
 } from '../productTour';
 import { formatUnitLabel } from '../utils';
 import { APP_TRANSLATIONS } from '../i18n/translations';
 
 const tEn = (key: string) => APP_TRANSLATIONS.en[key] ?? key;
 
+function installMockWindowStorage() {
+  const store = new Map<string, string>();
+  const dispatched: string[] = [];
+  const localStorage = {
+    getItem: vi.fn((key: string) => store.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => {
+      store.set(key, String(value));
+    }),
+    removeItem: vi.fn((key: string) => {
+      store.delete(key);
+    }),
+    clear: vi.fn(() => {
+      store.clear();
+    }),
+  };
+  const win = {
+    localStorage,
+    dispatchEvent: vi.fn((event: Event) => {
+      dispatched.push(event.type);
+      return true;
+    }),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  };
+  vi.stubGlobal('window', win);
+  return { store, dispatched, localStorage, win };
+}
+
 describe('productTour (Driver.js guided tour)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('builds 7 desktop steps targeting desktop PDF CTA and valid selectors', () => {
@@ -37,6 +75,28 @@ describe('productTour (Driver.js guided tour)', () => {
     for (const step of steps) {
       expect(step.popover?.title).toBeTruthy();
       expect(step.popover?.description).toBeTruthy();
+      expect(step.popover?.description).toContain(APP_TRANSLATIONS.en.tourMandatoryNote);
+    }
+  });
+
+  it('includes the mandatory completion note across mobile and read-only viewer steps', () => {
+    const mobileSteps = buildProductTourSteps({
+      t: tEn,
+      viewportWidth: 390,
+      mode: 'guest',
+      isReadOnlyViewer: false,
+    });
+    const viewerSteps = buildProductTourSteps({
+      t: tEn,
+      viewportWidth: 1280,
+      mode: 'cloud',
+      isReadOnlyViewer: true,
+    });
+
+    expect(mobileSteps).toHaveLength(7);
+    expect(viewerSteps).toHaveLength(3);
+    for (const step of [...mobileSteps, ...viewerSteps]) {
+      expect(step.popover?.description).toContain(APP_TRANSLATIONS.en.tourMandatoryNote);
     }
   });
 
@@ -152,6 +212,7 @@ describe('productTour (Driver.js guided tour)', () => {
       'tourStep7Title',
       'tourStep7GuestDesc',
       'tourStep7CloudDesc',
+      'tourMandatoryNote',
     ];
 
     for (const key of requiredKeys) {
@@ -161,8 +222,64 @@ describe('productTour (Driver.js guided tour)', () => {
 
   it('gracefully handles SSR / missing window in localStorage helpers', () => {
     expect(TOUR_SEEN_KEY).toBe('fig_tour_seen_v1');
-    expect(typeof hasSeenProductTour()).toBe('boolean');
+    expect(TOUR_STATE_KEY).toBe('eb_tour_state_v2');
+    expect(TOUR_SNOOZE_MS).toBe(604_800_000);
+    expect(getProductTourState()).toBeNull();
+    expect(shouldAutoLaunchMandatoryTour()).toBe(false);
+    expect(hasSeenProductTour()).toBe(true);
     expect(() => markProductTourSeen()).not.toThrow();
+    expect(() => snoozeProductTour()).not.toThrow();
+  });
+
+  it('auto-launches mandatory tour for brand-new users', () => {
+    installMockWindowStorage();
+    expect(getProductTourState()).toBeNull();
+    expect(shouldAutoLaunchMandatoryTour(1_000)).toBe(true);
+    expect(hasSeenProductTour()).toBe(false);
+  });
+
+  it('treats legacy fig_tour_seen_v1 === "true" as permanently completed', () => {
+    const { store } = installMockWindowStorage();
+    store.set(TOUR_SEEN_KEY, 'true');
+    expect(getProductTourState()).toEqual({ status: 'completed', completedAt: 0 });
+    expect(shouldAutoLaunchMandatoryTour(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000)).toBe(false);
+    expect(hasSeenProductTour()).toBe(true);
+  });
+
+  it('snoozes for exactly 7 days (604_800_000 ms) and re-triggers after expiry', () => {
+    const { store, dispatched } = installMockWindowStorage();
+    const start = 1_798_440_000_000;
+    const sixDays23Hours = 6 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000;
+
+    snoozeProductTour(start);
+    expect(dispatched).toContain('fig-tour-seen-change');
+    expect(JSON.parse(store.get(TOUR_STATE_KEY) ?? '{}')).toEqual({
+      status: 'snoozed',
+      snoozedUntil: start + TOUR_SNOOZE_MS,
+    });
+    expect(getProductTourState()).toEqual({
+      status: 'snoozed',
+      snoozedUntil: start + TOUR_SNOOZE_MS,
+    });
+    expect(shouldAutoLaunchMandatoryTour(start + sixDays23Hours)).toBe(false);
+    expect(shouldAutoLaunchMandatoryTour(start + TOUR_SNOOZE_MS - 1)).toBe(false);
+    expect(shouldAutoLaunchMandatoryTour(start + TOUR_SNOOZE_MS + 1)).toBe(true);
+  });
+
+  it('hides forever once completed on the final step', () => {
+    const { store, dispatched } = installMockWindowStorage();
+    const completedAt = 1_798_440_000_000;
+
+    markProductTourCompleted(completedAt);
+    expect(dispatched).toContain('fig-tour-seen-change');
+    expect(JSON.parse(store.get(TOUR_STATE_KEY) ?? '{}')).toEqual({
+      status: 'completed',
+      completedAt,
+    });
+    expect(getProductTourState()).toEqual({ status: 'completed', completedAt });
+    expect(shouldAutoLaunchMandatoryTour(completedAt)).toBe(false);
+    expect(shouldAutoLaunchMandatoryTour(completedAt + 10 * 365 * 24 * 60 * 60 * 1000)).toBe(false);
+    expect(hasSeenProductTour()).toBe(true);
   });
 
   it('clamps mobile popover positions clear of sticky header and fixed bottom bar', () => {

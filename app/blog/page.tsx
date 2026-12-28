@@ -3,6 +3,8 @@ import { BLOG_POSTS } from '../../lib/blogs';
 import { BlogPageClient } from '../../components/BlogPageClient';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Invoicing Guides & Tax Rules (2026) | EgretBill',
   description:

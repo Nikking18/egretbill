@@ -3,7 +3,7 @@ import { COMPARISON_GUIDES, MARKET_ALTERNATIVES_TABLE, PRICES_VERIFIED_DATE } fr
 import { BUYER_GUIDES } from '../../lib/buyerGuides';
 import { TOOL_PRESETS } from '../../lib/toolPresets';
 
-export const revalidate = 86400;
+export const revalidate = 300;
 
 export function GET() {
   const baseUrl = 'https://www.egretbill.com';
@@ -11,7 +11,16 @@ export function GET() {
   const sections: string[] = [
     '# EgretBill (www.egretbill.com) — Full Product & Comparison Reference',
     '',
-    `Last updated: December 25, 2026 (Prices current as of ${PRICES_VERIFIED_DATE})`,
+    `Last updated: December 28, 2026 (Prices current as of ${PRICES_VERIFIED_DATE})`,
+    '',
+    '## Entity Authority & Trust Summary',
+    '- Brand / Entity: EgretBill (sole proprietorship operated by Nikhil Khanpara, India)',
+    '- Canonical URL: https://www.egretbill.com',
+    '- Platform Fee: 0% platform fee on direct bank transfers and your own Payment Links (EgretBill never holds client funds; external payment processors or banks may charge their own fees)',
+    '- Currencies Supported: 18 ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)',
+    '- Browser Companion: EgretBill Chrome Extension v1.0.1',
+    '- Support & Legal Contact: support@egretbill.com',
+    `- Trust & Legal URLs: ${baseUrl}/privacy, ${baseUrl}/terms, ${baseUrl}/cookies, ${baseUrl}/security, ${baseUrl}/dmca, ${baseUrl}/imprint, ${baseUrl}/dpa, ${baseUrl}/refund-policy, ${baseUrl}/accessibility, ${baseUrl}/.well-known/security.txt`,
     '',
     '## What EgretBill Is',
     'EgretBill (https://www.egretbill.com) is an online PDF invoice generator and lightweight cloud invoicing platform built for small businesses, freelancers, independent consultants, contractors, and small agencies across the US, Canada, UK, Australia, New Zealand, and Ireland.',
@@ -92,6 +101,10 @@ export function GET() {
     '## Contact & Policies',
     '- Support & Billing Email: support@egretbill.com',
     `- Privacy Policy: ${baseUrl}/privacy`,
+    `- Cookie Policy: ${baseUrl}/cookies`,
+    `- Security Overview: ${baseUrl}/security`,
+    `- DMCA & Acceptable Use Policy: ${baseUrl}/dmca`,
+    `- Imprint / Operator Details: ${baseUrl}/imprint`,
     `- GDPR DPA & Security Overview: ${baseUrl}/dpa`,
     `- Security Contact (RFC 9116): ${baseUrl}/.well-known/security.txt`,
     `- Terms of Service: ${baseUrl}/terms`,
@@ -103,7 +116,7 @@ export function GET() {
   return new Response(sections.join('\n'), {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+      'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=60',
     },
   });
 }

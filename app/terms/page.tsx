@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ArrowLeft, FileText, Mail } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Terms of Service | EgretBill',
   description:
@@ -10,8 +12,10 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/terms' },
 };
 
-const LAST_UPDATED = 'December 22, 2026';
+const VERSION_LABEL = 'v2.0 — December 28, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
+const ATTORNEY_NOTICE =
+  'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
 const FEEDBACK_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header';
 
@@ -57,13 +61,31 @@ export default function TermsOfServicePage() {
             <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-slate-900">
               Terms of Service
             </h1>
-            <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
+            <p className="text-xs font-mono text-slate-500">Version: {VERSION_LABEL}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
               Welcome to EgretBill (<strong>egretbill.com</strong>, &quot;Service&quot;, &quot;we&quot;,
-              &quot;us&quot;). By accessing or using our website, PDF invoice generator, cloud workspace, hosted client
-              links, or paid subscriptions, you agree to these Terms of Service.
+              &quot;us&quot;), operated by sole proprietor <strong>Nikhil Khanpara</strong> in India. By accessing or
+              using our website, PDF invoice generator, cloud workspace, hosted client links, or paid subscriptions,
+              you agree to these Terms of Service.
+            </p>
+            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+              {ATTORNEY_NOTICE}
             </p>
           </header>
+
+          <Section title="0. Clickwrap acceptance at sign-up &amp; paid checkout">
+            <p>
+              Creating a cloud account at <Link href="/sign-up" className="text-emerald-700 underline font-medium">/sign-up</Link>{' '}
+              or starting a paid subscription checkout requires checking an explicit agreement box confirming acceptance
+              of these Terms (<strong>{VERSION_LABEL}</strong>), our{' '}
+              <Link href="/privacy" className="text-emerald-700 underline font-medium">Privacy Policy</Link>,{' '}
+              <Link href="/cookies" className="text-emerald-700 underline font-medium">Cookie Policy</Link>, and{' '}
+              <Link href="/refund-policy" className="text-emerald-700 underline font-medium">Refund Policy</Link>.
+              We record acceptance version metadata in browser storage (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">eb_terms_accepted_v2</code>)
+              at sign-up and append an immutable <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">billing.terms_accepted</code>{' '}
+              event in workspace <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">audit_logs</code> when submitted at checkout.
+            </p>
+          </Section>
 
           <Section title="1. Service tiers &amp; fair use">
             <p>
@@ -176,18 +198,27 @@ export default function TermsOfServicePage() {
 
           <Section title="7. Operator, governing law &amp; contact">
             <p>
-              <strong>Operator:</strong> The Service is operated by <strong>EgretBill (egretbill.com)</strong>,
-              an independent solo web software service based in <strong>India</strong> (no placeholder entity or virtual
-              street address). Formal legal, operator, DPA, or Impressum-equivalent inquiries are answered at{' '}
+              <strong>Operator:</strong> The Service is operated by sole proprietor <strong>Nikhil Khanpara</strong>,
+              trading as <strong>EgretBill (egretbill.com)</strong>, based in <strong>India</strong> (no placeholder
+              entity, fake registration number, or virtual street address). Formal legal, operator, DPA, or Imprint
+              inquiries are answered at{' '}
               <a
                 href={`mailto:${SUPPORT_EMAIL}?subject=Operator%20%2F%20Legal%20Inquiry`}
                 className="text-emerald-700 underline font-semibold"
               >
                 {SUPPORT_EMAIL}
               </a>{' '}
-              within <strong>24–48 hours</strong>. We are an independent SaaS tool and
-              are not affiliated with, endorsed by, or collecting credentials for PayPal, QuickBooks, FreshBooks, Xero,
-              Wave, Square, Zoho, or WhatsApp.
+              within <strong>24–48 hours</strong>. See our{' '}
+              <Link href="/imprint" className="text-emerald-700 underline font-medium">
+                Imprint / Operator Details
+              </Link>{' '}
+              for full disclosures. We are an independent SaaS tool and are not affiliated with, endorsed by, or
+              collecting credentials for PayPal, QuickBooks, FreshBooks, Xero, Wave, Square, Zoho, or WhatsApp.
+            </p>
+            <p>
+              <strong>0% Platform Fee Scope:</strong> EgretBill charges a <strong>0% platform fee</strong> on direct
+              bank transfers and your own Payment Links with zero custody of client funds. Subscription
+              billing is processed exclusively by our Merchant of Record, <strong>Dodo Payments</strong>.
             </p>
             <p>
               <strong>Informal Resolution &amp; Governing Law:</strong> Before pursuing any formal legal claim, please
@@ -200,15 +231,30 @@ export default function TermsOfServicePage() {
               </a>{' '}
               so we can work together in good faith to resolve the matter within 30 days. These Terms and any dispute
               arising out of or relating to the Service are governed by the laws of <strong>India</strong>, excluding
-              conflict-of-law rules, except where mandatory consumer, data-protection, or business protection laws in
-              your jurisdiction apply (including EU/UK GDPR, CCPA/CPRA, and the India Digital Personal Data Protection
-              Act, 2023). Nothing in these Terms waives non-waivable statutory rights you hold under local law. For
-              details on our sub-processors, EU/UK Consent Mode v2 opt-in, international data transfers, and Data
-              Processing Addendum (DPA) / Standard Contractual Clauses (SCCs) requests, see Section 9 of our{' '}
+              conflict-of-law rules, while preserving mandatory non-waivable consumer and data-protection rights in
+              your jurisdiction (including EU/UK GDPR, CCPA/CPRA, Brazil LGPD, and the India Digital Personal Data
+              Protection Act, 2023). Nothing in these Terms waives non-waivable statutory rights you hold under local
+              law. See our{' '}
               <Link href="/privacy#data-processing" className="text-emerald-700 underline font-medium">
                 Privacy Policy
-              </Link>{' '}
-              and our printable{' '}
+              </Link>
+              ,{' '}
+              <Link href="/cookies" className="text-emerald-700 underline font-medium">
+                Cookie Policy
+              </Link>
+              ,{' '}
+              <Link href="/security" className="text-emerald-700 underline font-medium">
+                Security Policy
+              </Link>
+              ,{' '}
+              <Link href="/dmca" className="text-emerald-700 underline font-medium">
+                DMCA &amp; Acceptable Use
+              </Link>
+              ,{' '}
+              <Link href="/imprint" className="text-emerald-700 underline font-medium">
+                Imprint
+              </Link>
+              , and printable{' '}
               <Link href="/dpa" className="text-emerald-700 underline font-medium">
                 DPA &amp; Security Overview
               </Link>
@@ -236,7 +282,7 @@ export default function TermsOfServicePage() {
                 <p className="text-xs text-slate-600">Typical response time: 1–2 business days</p>
               </div>
               <a
-                href={`mailto:${SUPPORT_EMAIL}?subject=Free%20Invoice%20Support`}
+                href={`mailto:${SUPPORT_EMAIL}?subject=EgretBill%20Support`}
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold transition-colors shrink-0"
               >
                 <Mail className="w-3.5 h-3.5" />

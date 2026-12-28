@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ArrowLeft, Mail, ShieldCheck } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Privacy Policy | EgretBill',
   description:
@@ -10,8 +12,10 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/privacy' },
 };
 
-const LAST_UPDATED = 'December 26, 2026';
+const VERSION_LABEL = 'v2.0 — December 28, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
+const ATTORNEY_NOTICE =
+  'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
 const FEEDBACK_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header';
 
@@ -57,12 +61,16 @@ export default function PrivacyPolicyPage() {
             <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-slate-900">
               Privacy Policy
             </h1>
-            <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
+            <p className="text-xs font-mono text-slate-500">Version: {VERSION_LABEL}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              This policy explains how EgretBill (<strong>egretbill.com</strong>, &quot;we&quot;, &quot;us&quot;)
-              handles your information. In Private Guest Mode, your invoices stay in your browser and PDFs are created
-              ephemerally without being stored. If you optionally sign in with a passwordless email verification code, we
-              store your workspace data securely so it syncs across devices.
+              This policy explains how EgretBill (<strong>egretbill.com</strong>), operated by sole proprietor{' '}
+              <strong>Nikhil Khanpara</strong> in India, handles your information. In Private Guest Mode, your
+              invoices stay in your browser and PDFs are created ephemerally without being stored. If you optionally
+              sign in with a passwordless email verification code, we store your workspace data securely so it syncs
+              across devices.
+            </p>
+            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+              {ATTORNEY_NOTICE}
             </p>
           </header>
 
@@ -250,7 +258,27 @@ export default function PrivacyPolicyPage() {
             </p>
           </Section>
 
-          <Section title="8. Your GDPR rights &amp; privacy contact">
+          <Section title="8. Your GDPR, CCPA/CPRA, LGPD &amp; India DPDP rights">
+            <p>
+              <strong>Do Not Sell or Share My Personal Information (CCPA/CPRA):</strong> EgretBill does{' '}
+              <strong>not</strong> sell or share personal information for cross-context behavioral advertising and never
+              monetizes invoice contents, client directories, or line items. California residents can also manage
+              analytics choices anytime via &quot;Your Privacy Choices&quot; / &quot;Cookie preferences&quot; in the
+              footer or review our{' '}
+              <Link href="/cookies" className="text-emerald-700 font-medium underline underline-offset-2">
+                Cookie Policy
+              </Link>
+              . Brazil LGPD and India Information Technology Act / Digital Personal Data Protection (DPDP) Act, 2023
+              data principals may exercise equivalent access, correction, erasure, consent withdrawal, and grievance
+              redressal rights via{' '}
+              <a
+                className="text-emerald-700 font-semibold underline underline-offset-2"
+                href={`mailto:${SUPPORT_EMAIL}?subject=Privacy%20%2F%20DSAR%20Request`}
+              >
+                {SUPPORT_EMAIL}
+              </a>
+              .
+            </p>
             <p>
               In both Guest Mode and Cloud Mode, you can export all of your invoices, clients, items, business profile,
               and logo as JSON or CSV at any time from Backup &amp; Restore, and erase local browser drafts in 1 click
@@ -297,9 +325,9 @@ export default function PrivacyPolicyPage() {
               </table>
             </div>
             <p>
-              To request a GDPR, UK GDPR, CCPA/CPRA, or India DPDP Act 2023 data export, correction, withdrawal of
-              consent, or permanent deletion of your cloud account and all associated database and logo records — or to
-              contact our Grievance &amp; Privacy Desk — email us directly at{' '}
+              To request a GDPR, UK GDPR, CCPA/CPRA, Brazil LGPD, or India IT Act / DPDP Act 2023 data export,
+              correction, withdrawal of consent, or permanent deletion of your cloud account and all associated
+              database and logo records — or to contact our Grievance &amp; Privacy Desk — email us directly at{' '}
               <a
                 className="text-emerald-700 font-semibold underline underline-offset-2"
                 href={`mailto:${SUPPORT_EMAIL}?subject=Privacy%20%2F%20GDPR%20Request`}
@@ -308,7 +336,7 @@ export default function PrivacyPolicyPage() {
               </a>
               . We acknowledge all privacy and support requests within <strong>24–48 hours</strong> and complete
               verified GDPR/CCPA data export and account deletion requests <strong>within 7 business days</strong>{' '}
-              (statutory max 30 days).
+              (statutory max: 30 days under GDPR / 45 days under CCPA/CPRA).
             </p>
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5">
@@ -438,8 +466,17 @@ export default function PrivacyPolicyPage() {
               and we will remove it promptly.
             </p>
             <p>
-              <strong>Changes to this policy:</strong> If we change this policy, we will update the &quot;Last
-              updated&quot; date at the top of this page. Significant changes will be highlighted in the app.
+              <strong>Changes to this policy:</strong> If we change this policy, we will update the version and date at
+              the top of this page. Significant changes will be highlighted in the app. Related policies:{' '}
+              <Link href="/cookies" className="text-emerald-700 underline font-medium">Cookie Policy</Link>
+              {' · '}
+              <Link href="/security" className="text-emerald-700 underline font-medium">Security Policy</Link>
+              {' · '}
+              <Link href="/dmca" className="text-emerald-700 underline font-medium">DMCA &amp; AUP</Link>
+              {' · '}
+              <Link href="/imprint" className="text-emerald-700 underline font-medium">Imprint</Link>
+              {' · '}
+              <Link href="/dpa" className="text-emerald-700 underline font-medium">DPA</Link>.
             </p>
           </Section>
         </article>

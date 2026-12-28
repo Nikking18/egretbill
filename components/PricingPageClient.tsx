@@ -207,6 +207,9 @@ function PricingQuerySync({ onSync }: { onSync: (params: PricingQueryParams) => 
   return null;
 }
 
+const TERMS_VERSION = '2026-12-28-v2';
+const TERMS_STORAGE_KEY = 'eb_terms_accepted_v2';
+
 export function PricingPageClient() {
   const { data: session } = useSession();
 
@@ -220,6 +223,23 @@ export function PricingPageClient() {
   const [showPromoInput, setShowPromoInput] = useState<boolean>(false);
   const [promoDraft, setPromoDraft] = useState<string>('');
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
+  const termsCheckboxRef = React.useRef<HTMLInputElement>(null);
+
+  const handleTermsToggle = (checked: boolean) => {
+    setTermsAccepted(checked);
+    if (checked) {
+      setErrorMsg(null);
+      try {
+        window.localStorage.setItem(
+          TERMS_STORAGE_KEY,
+          JSON.stringify({ version: TERMS_VERSION, acceptedAt: new Date().toISOString() })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
 
   const activePromoCode = useSyncExternalStore(
     subscribePromoChange,
@@ -306,6 +326,14 @@ export function PricingPageClient() {
       setErrorMsg('Only the workspace owner can manage subscriptions or change plans.');
       return;
     }
+    if (!hasActivePaidSub && !termsAccepted) {
+      setErrorMsg(
+        'Please accept the Terms of Service (v2.0), Privacy Policy, Cookie Policy, and Refund Policy before checkout.'
+      );
+      termsCheckboxRef.current?.focus();
+      termsCheckboxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
 
     setLoadingAction(plan);
     try {
@@ -319,6 +347,7 @@ export function PricingPageClient() {
           ...(plan === 'business' ? { seats: businessSeats } : {}),
           ...(activePromo ? { promoCode: activePromo.code } : {}),
           ...(getActivePromoSource() ? { promoSource: getActivePromoSource() } : {}),
+          ...(!hasActivePaidSub ? { acceptedTermsVersion: TERMS_VERSION } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -559,6 +588,40 @@ export function PricingPageClient() {
               className="max-w-lg mx-auto px-4 py-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl"
             >
               {errorMsg}
+            </div>
+          )}
+
+          {session?.user && !hasActivePaidSub && isOwner && (
+            <div className="max-w-xl mx-auto rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs">
+              <label className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed cursor-pointer">
+                <input
+                  ref={termsCheckboxRef}
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => handleTermsToggle(e.target.checked)}
+                  required
+                  className="mt-0.5 h-4 w-4 rounded border-slate-400 text-[#112A1F] focus:ring-2 focus:ring-emerald-700 shrink-0 cursor-pointer"
+                />
+                <span>
+                  I agree to EgretBill&apos;s{' '}
+                  <Link href="/terms" target="_blank" className="text-emerald-700 underline font-medium">
+                    Terms of Service (v2.0)
+                  </Link>
+                  ,{' '}
+                  <Link href="/privacy" target="_blank" className="text-emerald-700 underline font-medium">
+                    Privacy Policy
+                  </Link>
+                  ,{' '}
+                  <Link href="/cookies" target="_blank" className="text-emerald-700 underline font-medium">
+                    Cookie Policy
+                  </Link>
+                  , and{' '}
+                  <Link href="/refund-policy" target="_blank" className="text-emerald-700 underline font-medium">
+                    Refund Policy
+                  </Link>{' '}
+                  for checkout via Dodo Payments.
+                </span>
+              </label>
             </div>
           )}
         </section>
