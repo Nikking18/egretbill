@@ -6,6 +6,10 @@ import { createStoreZip, parseStoreZipEntries } from '../lib/server/zipWriter.ts
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIR = path.join(REPO_ROOT, 'extensions', 'chrome-quick-invoice');
+const MANIFEST = JSON.parse(readFileSync(path.join(SOURCE_DIR, 'manifest.json'), 'utf8'));
+if (!MANIFEST.version || typeof MANIFEST.version !== 'string') {
+  throw new Error('Missing or invalid version in manifest.json');
+}
 const OUTPUT_ZIP = path.join(
   'C:',
   'Users',
@@ -13,7 +17,7 @@ const OUTPUT_ZIP = path.join(
   'Documents',
   'EgretBill-Chrome-Extension',
   'READY-TO-UPLOAD',
-  'egretbill-quick-invoice-v1.0.0.zip',
+  `egretbill-quick-invoice-v${MANIFEST.version}.zip`,
 );
 
 const EXTENSION_FILES = [

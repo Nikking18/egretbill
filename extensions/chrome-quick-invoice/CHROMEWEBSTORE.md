@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — EgretBill — Quick Invoice & Tax Calculator
 
-> Last Updated: 2026-12-26
+> Last Updated: 2026-12-28
 
 ## Store Listing
 
@@ -91,4 +91,5 @@ English
 https://www.egretbill.com/privacy
 
 ## Version History
+- **1.0.1** (2026-12-28): Version bump for Chrome Web Store update upload; build script derives ZIP filename dynamically from `manifest.json`.
 - **1.0.0** (2026-12-26): Initial release — tax calculator (18 currencies + 7 regional tax presets with combined Quebec GST+QST handoff), persistent billable hours timer, Quick Paste preview, right-click "Send to EgretBill", VOLT LEDGER Split-Zero icons & badge styling, and dedicated Chrome Extension disclosure on `/privacy`.
