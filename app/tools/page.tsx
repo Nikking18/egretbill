@@ -6,6 +6,8 @@ import { MarketingHeader } from '../../components/MarketingHeader';
 import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Free Invoice, Receipt & PO Generators | EgretBill',
   description:

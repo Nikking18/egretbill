@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, Mail } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Trial, Cancellation & Refund Policy | EgretBill',
   description:
@@ -10,8 +12,10 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/refund-policy' },
 };
 
-const LAST_UPDATED = 'December 21, 2026';
+const VERSION_LABEL = 'v2.0 — December 28, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
+const ATTORNEY_NOTICE =
+  'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
 const FEEDBACK_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header';
 
@@ -57,11 +61,14 @@ export default function RefundPolicyPage() {
             <h1 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-slate-900">
               Trial, Cancellation &amp; Refund Policy
             </h1>
-            <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
+            <p className="text-xs font-mono text-slate-500">Version: {VERSION_LABEL}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              We want you to test Pro or Business risk-free on EgretBill (
-              <strong>egretbill.com</strong>) before paying a cent. Every eligible first-time subscriber gets a full{' '}
-              <strong>7-day free trial</strong> before their first billing charge.
+              We want you to test Pro or Business risk-free on EgretBill (<strong>egretbill.com</strong>, operated by
+              sole proprietor <strong>Nikhil Khanpara</strong> in India) before paying a cent. Every eligible
+              first-time subscriber gets a full <strong>7-day free trial</strong> before their first billing charge.
+            </p>
+            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+              {ATTORNEY_NOTICE}
             </p>
           </header>
 
@@ -158,6 +165,35 @@ export default function RefundPolicyPage() {
                 <span>Request Refund</span>
               </a>
             </div>
+            <p>
+              <strong>Merchant of Record VAT/GST/sales-tax &amp; currency disclosures:</strong> Subscriptions are sold
+              and invoiced by our Merchant of Record, <strong>Dodo Payments</strong>, which calculates, collects, and
+              remits applicable VAT, GST, or sales tax and issues compliant tax receipts. Prices are listed in USD; if
+              your bank or card settles in another currency, your issuer or payment method may apply currency conversion
+              rates or foreign-transaction fees outside EgretBill&apos;s control.
+            </p>
+            <p>
+              <strong>Chargebacks &amp; payment disputes:</strong> Before opening a card chargeback, please email{' '}
+              <a
+                href={`mailto:${SUPPORT_EMAIL}?subject=Billing%20Dispute%20Inquiry`}
+                className="text-emerald-700 underline font-semibold"
+              >
+                {SUPPORT_EMAIL}
+              </a>{' '}
+              so we can investigate quickly (often resolving duplicate or accidental charges faster than a bank
+              dispute). Unresolved payment disputes or fraudulent chargebacks may suspend paid workspace access pending
+              review with Dodo Payments.
+            </p>
+            <p className="text-xs text-slate-500">
+              Related policies:{' '}
+              <Link href="/terms" className="text-slate-700 underline font-medium">Terms</Link>
+              {' · '}
+              <Link href="/privacy" className="text-slate-700 underline font-medium">Privacy</Link>
+              {' · '}
+              <Link href="/cookies" className="text-slate-700 underline font-medium">Cookies</Link>
+              {' · '}
+              <Link href="/imprint" className="text-slate-700 underline font-medium">Imprint</Link>
+            </p>
             <p className="text-xs text-slate-500">
               Want to share general product ideas or feature feedback instead? Use our optional{' '}
               <a

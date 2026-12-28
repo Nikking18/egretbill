@@ -152,6 +152,26 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
                 </Link>
               </li>
               <li>
+                <Link href="/cookies" className="hover:text-[#9FE870] transition-colors">
+                  Cookie Policy
+                </Link>
+              </li>
+              <li>
+                <Link href="/security" className="hover:text-[#9FE870] transition-colors">
+                  Security
+                </Link>
+              </li>
+              <li>
+                <Link href="/dmca" className="hover:text-[#9FE870] transition-colors">
+                  DMCA &amp; Acceptable Use
+                </Link>
+              </li>
+              <li>
+                <Link href="/imprint" className="hover:text-[#9FE870] transition-colors">
+                  Imprint
+                </Link>
+              </li>
+              <li>
                 <button
                   type="button"
                   onClick={() => {
@@ -161,7 +181,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
                   }}
                   className="hover:text-[#9FE870] transition-colors cursor-pointer text-left"
                 >
-                  Cookie preferences
+                  Your Privacy Choices / Cookie preferences
                 </button>
               </li>
               <li className="pt-1">

@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ArrowLeft, Mail, Printer, ShieldCheck } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'GDPR DPA & Security Overview | EgretBill',
   description:
@@ -10,9 +12,11 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/dpa' },
 };
 
-const LAST_UPDATED = 'December 26, 2026';
+const VERSION_LABEL = 'v2.0 — December 28, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
 const SIGNED_DPA_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Signed%20DPA%20Request`;
+const ATTORNEY_NOTICE =
+  'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
 
 const SUB_PROCESSORS = [
   {
@@ -168,12 +172,16 @@ export default function DpaSecurityPage() {
               Data Processing Addendum &amp; Security Overview
             </h1>
             <p className="text-xs font-mono text-slate-500">
-              Effective / Last updated: {LAST_UPDATED} · Applies to egretbill.com
+              Version: {VERSION_LABEL} · Applies to egretbill.com
             </p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              This printable addendum summarizes how EgretBill (<strong>egretbill.com</strong>, operated as an
-              independent web SaaS from India) processes personal data on behalf of business customers using optional
-              Cloud Accounts, and documents the technical and organizational security controls protecting your workspace.
+              This printable addendum summarizes how EgretBill (<strong>egretbill.com</strong>, operated by sole
+              proprietor <strong>Nikhil Khanpara</strong> in India) processes personal data on behalf of business
+              customers using optional Cloud Accounts, and documents the technical and organizational security controls
+              protecting your workspace.
+            </p>
+            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+              {ATTORNEY_NOTICE}
             </p>
             <div className="print:hidden flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
               <Printer className="w-3.5 h-3.5 text-slate-700 shrink-0" aria-hidden="true" />
@@ -402,10 +410,10 @@ export default function DpaSecurityPage() {
 
           <Section id="signed-dpa" title="7. Operator &amp; statutory / DPA inquiries">
             <p>
-              <strong>Operator:</strong> EgretBill (<strong>egretbill.com</strong>) is an independent solo web
-              software service operated from <strong>India</strong>. We do not list a fake entity or placeholder street
-              address. Formal legal, operator, statutory/Impressum, security, privacy, and countersigned DPA inquiries
-              are answered directly via{' '}
+              <strong>Operator:</strong> EgretBill (<strong>egretbill.com</strong>) is operated by sole proprietor{' '}
+              <strong>Nikhil Khanpara</strong> in <strong>India</strong>. We do not list a fake entity, fake
+              registration number, or placeholder street address. Formal legal, operator, Imprint, security, privacy,
+              and countersigned DPA inquiries are answered directly via{' '}
               <a
                 href={SIGNED_DPA_MAILTO}
                 className="text-emerald-700 font-semibold underline underline-offset-2"
@@ -452,6 +460,18 @@ export default function DpaSecurityPage() {
               {' · '}
               <Link href="/refund-policy" className="text-slate-700 font-medium underline underline-offset-2 hover:text-slate-900">
                 Refund Policy
+              </Link>
+              {' · '}
+              <Link href="/security" className="text-slate-700 font-medium underline underline-offset-2 hover:text-slate-900">
+                Security Policy
+              </Link>
+              {' · '}
+              <Link href="/cookies" className="text-slate-700 font-medium underline underline-offset-2 hover:text-slate-900">
+                Cookie Policy
+              </Link>
+              {' · '}
+              <Link href="/imprint" className="text-slate-700 font-medium underline underline-offset-2 hover:text-slate-900">
+                Imprint
               </Link>
             </p>
           </Section>

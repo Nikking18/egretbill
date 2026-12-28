@@ -7,6 +7,7 @@ import {
 } from '../../../../lib/billing/promo';
 import { getBillingProvider } from '../../../../lib/billing/dodo';
 import { getTrialEligibility } from '../../../../lib/billing/retention';
+import { writeAuditLog } from '../../../../lib/server/audit';
 import { getDb } from '../../../../lib/server/db';
 import {
   ApiError,
@@ -30,6 +31,7 @@ const CheckoutRequestSchema = z.object({
   seats: z.number().int().min(3).max(MAX_BUSINESS_SEATS).optional(),
   promoCode: z.string().trim().max(32).optional(),
   promoSource: z.string().trim().max(64).optional(),
+  acceptedTermsVersion: z.string().trim().max(40).optional(),
 });
 
 export async function POST(req: Request) {
@@ -101,6 +103,26 @@ export async function POST(req: Request) {
       successUrl: `${origin}/settings/billing?checkout=success`,
       cancelUrl: `${origin}/pricing?checkout=canceled`,
     });
+
+    if (input.acceptedTermsVersion) {
+      await writeAuditLog({
+        organizationId: ctx.organization.id,
+        actorUserId: ctx.user.id,
+        actorType: 'user',
+        actorRole: ctx.role,
+        action: 'billing.terms_accepted',
+        entityType: 'billing_checkout',
+        entityId: checkout.sessionId,
+        diff: {
+          termsVersion: input.acceptedTermsVersion,
+          plan: input.plan,
+          interval: input.interval,
+          seats,
+          acceptedAt: new Date().toISOString(),
+        },
+        req,
+      });
+    }
 
     return jsonNoStore({
       action: 'checkout',

@@ -6,6 +6,8 @@ import { MarketingHeader } from '../../../components/MarketingHeader';
 import { SiteFooter } from '../../../components/SiteFooter';
 import { safeJsonLd } from '../../../lib/safeJsonLd';
 
+export const revalidate = 300;
+
 const PAGE_URL = 'https://www.egretbill.com/tools/payment-fee-calculator';
 
 const CALCULATOR_FAQS = [

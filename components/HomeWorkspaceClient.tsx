@@ -30,8 +30,8 @@ import { useTranslation } from '../lib/i18n/LanguageContext';
 import {
   getTourSeenServerSnapshot,
   hasSeenProductTour,
-  markProductTourSeen,
-  shouldAutoLaunchTour,
+  shouldAutoLaunchMandatoryTour,
+  snoozeProductTour,
   startProductTour,
   subscribeTourSeen,
   type TourMobileView,
@@ -202,22 +202,24 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
     }
   }, [ws]);
 
-  // Support deep-link `/?tour=1` for welcome emails, launch demos & onboarding links
+  // Auto-launch the guided tour for `/?tour=1` deep-links and every new user (desktop & mobile)
   useEffect(() => {
-    if (hasAutoLaunchedTourRef.current || !hasCurrentInvoice) return;
+    if (hasAutoLaunchedTourRef.current || !hasCurrentInvoice || ws.workspaceError) return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('tour') !== '1') return;
+    const isDeepLinkTour = params.get('tour') === '1';
+    if (isDeepLinkTour) {
+      params.delete('tour');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+    if (!isDeepLinkTour && !shouldAutoLaunchMandatoryTour()) return;
     hasAutoLaunchedTourRef.current = true;
-    params.delete('tour');
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-    window.history.replaceState(null, '', nextUrl);
-    if (!shouldAutoLaunchTour(window.innerWidth)) return;
     autoLaunchTimerRef.current = window.setTimeout(() => {
       autoLaunchTimerRef.current = null;
       handleStartTourRef.current();
-    }, 350);
-  }, [hasCurrentInvoice]);
+    }, 450);
+  }, [hasCurrentInvoice, ws.workspaceError]);
 
   // Background auto-backup runs on every tab, not just the Backup tab
   useAutoBackupScheduler({
@@ -478,7 +480,7 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
                 onChangeInvoice={ws.handleBuilderChange}
                 onStartTour={handleStartTour}
                 showTourCue={!hasSeenTour}
-                onDismissTourCue={markProductTourSeen}
+                onDismissTourCue={() => snoozeProductTour()}
               />
             )}
 

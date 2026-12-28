@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SignUp } from '@clerk/nextjs';
@@ -26,6 +26,9 @@ import { useTranslation } from '../../../lib/i18n/LanguageContext';
 import { markPendingSignUpFlow } from '../../../lib/analytics';
 import { MarketingHeader } from '../../../components/MarketingHeader';
 import { BrandMark } from '../../../components/BrandMark';
+
+const TERMS_VERSION = '2026-12-28-v2';
+const TERMS_STORAGE_KEY = 'eb_terms_accepted_v2';
 
 interface UpgradeContext {
   plan: PaidPlan;
@@ -214,6 +217,37 @@ function SignUpContent() {
   const { t } = useTranslation();
   const { data: session, isPending: isSessionPending } = useSession();
   const clerkActive = isClerkEnabled();
+  const [termsAccepted, setTermsAccepted] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(TERMS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { version?: string };
+        if (parsed.version === TERMS_VERSION) {
+          queueMicrotask(() => setTermsAccepted(true));
+        }
+      }
+    } catch {
+      // Ignore storage access errors in locked-down browsers
+    }
+  }, []);
+
+  const handleTermsToggle = (checked: boolean) => {
+    setTermsAccepted(checked);
+    try {
+      if (checked) {
+        window.localStorage.setItem(
+          TERMS_STORAGE_KEY,
+          JSON.stringify({ version: TERMS_VERSION, acceptedAt: new Date().toISOString() })
+        );
+      } else {
+        window.localStorage.removeItem(TERMS_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  };
   const storedPromoCode = useSyncExternalStore(
     subscribePromoChange,
     getActivePromoCodeSnapshot,
@@ -447,36 +481,79 @@ function SignUpContent() {
             </div>
           </div>
 
-          {/* Right: Clerk SignUp or Magic-Link Redirect */}
-          <div className="order-1 lg:order-2 lg:col-span-7 flex flex-col items-center justify-center">
-            {clerkActive ? (
-              <div className="w-full flex justify-center">
-                <SignUp
-                  routing="path"
-                  path="/sign-up"
-                  signInUrl={signInHref}
-                  fallbackRedirectUrl={effectiveNext}
-                  appearance={{
-                    variables: {
-                      colorPrimary: '#112A1F',
-                      borderRadius: '0.75rem',
-                    },
-                    elements: {
-                      rootBox: 'w-full flex justify-center',
-                      card: 'shadow-sm border border-slate-200 rounded-2xl w-full bg-white',
-                      headerTitle: 'text-slate-900 font-bold tracking-tight',
-                      headerSubtitle: 'text-slate-600',
-                      formButtonPrimary:
-                        'bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] rounded-lg text-xs font-semibold shadow-xs',
-                      socialButtonsBlockButton:
-                        'border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-800 font-medium',
-                      formFieldInput:
-                        'rounded-lg border-slate-300 focus:border-emerald-700 text-sm',
-                      footerActionLink: 'text-emerald-700 hover:text-emerald-800 font-semibold',
-                    },
-                  }}
+          {/* Right: Clickwrap Gate + Clerk SignUp or Magic-Link Redirect */}
+          <div className="order-1 lg:order-2 lg:col-span-7 flex flex-col items-center justify-center gap-4">
+            <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <label className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => handleTermsToggle(e.target.checked)}
+                  required
+                  className="mt-0.5 h-4 w-4 rounded border-slate-400 text-[#112A1F] focus:ring-2 focus:ring-emerald-700 shrink-0 cursor-pointer"
                 />
-              </div>
+                <span>
+                  I agree to EgretBill&apos;s{' '}
+                  <Link href="/terms" target="_blank" className="text-emerald-700 underline font-medium">
+                    Terms of Service (v2.0)
+                  </Link>
+                  ,{' '}
+                  <Link href="/privacy" target="_blank" className="text-emerald-700 underline font-medium">
+                    Privacy Policy
+                  </Link>
+                  ,{' '}
+                  <Link href="/cookies" target="_blank" className="text-emerald-700 underline font-medium">
+                    Cookie Policy
+                  </Link>
+                  , and{' '}
+                  <Link href="/refund-policy" target="_blank" className="text-emerald-700 underline font-medium">
+                    Refund Policy
+                  </Link>
+                  .
+                </span>
+              </label>
+            </div>
+
+            {clerkActive ? (
+              termsAccepted ? (
+                <div className="w-full flex justify-center">
+                  <SignUp
+                    routing="path"
+                    path="/sign-up"
+                    signInUrl={signInHref}
+                    fallbackRedirectUrl={effectiveNext}
+                    appearance={{
+                      variables: {
+                        colorPrimary: '#112A1F',
+                        borderRadius: '0.75rem',
+                      },
+                      elements: {
+                        rootBox: 'w-full flex justify-center',
+                        card: 'shadow-sm border border-slate-200 rounded-2xl w-full bg-white',
+                        headerTitle: 'text-slate-900 font-bold tracking-tight',
+                        headerSubtitle: 'text-slate-600',
+                        formButtonPrimary:
+                          'bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] rounded-lg text-xs font-semibold shadow-xs',
+                        socialButtonsBlockButton:
+                          'border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-800 font-medium',
+                        formFieldInput:
+                          'rounded-lg border-slate-300 focus:border-emerald-700 text-sm',
+                        footerActionLink: 'text-emerald-700 hover:text-emerald-800 font-semibold',
+                      },
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="max-w-md w-full bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center space-y-2 shadow-2xs">
+                  <Lock className="w-5 h-5 text-slate-400 mx-auto" aria-hidden="true" />
+                  <p className="text-sm font-semibold text-slate-900">
+                    Accept the agreement above to unlock sign-up
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Check the box above to confirm v2.0 terms and continue with passwordless email or SSO registration.
+                  </p>
+                </div>
+              )
             ) : (
               <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
                 <h2 className="text-lg font-bold text-slate-900 tracking-tight">
@@ -485,12 +562,22 @@ function SignUpContent() {
                 <p className="text-xs text-slate-600 leading-relaxed">
                   Sign up seamlessly with our passwordless email link on the sign-in page.
                 </p>
-                <Link
-                  href={signInHref}
-                  className="inline-flex items-center justify-center px-5 py-2.5 bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-lg transition-colors"
-                >
-                  Continue to Sign In
-                </Link>
+                {termsAccepted ? (
+                  <Link
+                    href={signInHref}
+                    className="inline-flex items-center justify-center px-5 py-2.5 bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    Continue to Sign In
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex items-center justify-center px-5 py-2.5 bg-slate-200 text-slate-500 text-xs font-semibold rounded-lg cursor-not-allowed"
+                  >
+                    Accept terms above to continue
+                  </button>
+                )}
               </div>
             )}
           </div>

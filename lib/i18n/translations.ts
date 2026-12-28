@@ -53,6 +53,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     tourStep7Title: '7. Instant Vector PDF Export',
     tourStep7GuestDesc: 'Download a crisp print-ready PDF in one click (2 free guest PDFs/day). Create a free account anytime for 10 watermark-free PDFs/month.',
     tourStep7CloudDesc: 'Download a crisp, watermark-free vector PDF in one click—synced straight to your cloud workspace across devices.',
+    tourMandatoryNote: "Note: You must finish all steps of this guide so it doesn't show again (closing early snoozes it for 1 week).",
     btnLogoBrandColor: 'Logo & Brand Color',
     btnDelete: 'Delete',
     btnCancel: 'Cancel',

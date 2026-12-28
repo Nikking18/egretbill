@@ -41,6 +41,28 @@ function applyGtagConsent(choice: ConsentChoice) {
   }
 }
 
+export function CookiePreferencesButton({
+  label = 'Cookie preferences',
+  className = '',
+}: {
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('fi:open-cookie-consent'));
+        }
+      }}
+      className={className}
+    >
+      {label}
+    </button>
+  );
+}
+
 export function ConsentBanner() {
   const [open, setOpen] = useState(false);
 
@@ -98,10 +120,18 @@ export function ConsentBanner() {
         </div>
         <div className="space-y-2.5 text-xs leading-relaxed">
           <p className="text-slate-700">
-            <strong className="font-semibold text-slate-900">Cookie Preferences:</strong> Core invoicing works
-            with essential storage only. Optional aggregate analytics cookies help us improve EgretBill — we{' '}
-            <strong>never</strong> send invoice contents or client data. Press{' '}
+            <strong className="font-semibold text-slate-900">Your Privacy Choices:</strong> Core invoicing works
+            with essential storage only. We do <strong>not</strong> sell or share your personal information for
+            cross-context behavioral advertising (CCPA/CPRA). Optional aggregate analytics cookies help us improve
+            EgretBill — we <strong>never</strong> send invoice contents or client data. Press{' '}
             <kbd className="font-mono text-[11px] font-semibold text-slate-900">Esc</kbd> to decline.{' '}
+            <Link
+              href="/cookies"
+              className="text-emerald-700 underline underline-offset-2 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 rounded-xs"
+            >
+              Cookie Policy
+            </Link>
+            {' · '}
             <Link
               href="/privacy"
               className="text-emerald-700 underline underline-offset-2 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 rounded-xs"

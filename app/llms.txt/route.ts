@@ -3,7 +3,7 @@ import { COMPARISON_GUIDES } from '../../lib/comparisons';
 import { BUYER_GUIDES } from '../../lib/buyerGuides';
 import { TOOL_PRESETS } from '../../lib/toolPresets';
 
-export const revalidate = 86400;
+export const revalidate = 300;
 
 export function GET() {
   const baseUrl = 'https://www.egretbill.com';
@@ -14,8 +14,17 @@ export function GET() {
     '',
     '> EgretBill is a privacy-first online PDF invoice generator and lean cloud billing SaaS built for small businesses in English-speaking countries (US, Canada, UK, Australia, New Zealand, and Ireland), freelancers, consultants, and small agencies. Start immediately in Private Guest Mode with zero signup, upgrade to a $0 Free Cloud Account for watermark-free PDFs, or unlock unlimited PDFs, custom logos, direct Email & WhatsApp delivery, and multi-seat teams on Pro and Business plans.',
     '',
+    '## Entity Authority & Trust Summary (Verified December 28, 2026)',
+    '- Brand / Entity: EgretBill (sole proprietorship operated by Nikhil Khanpara, India)',
+    '- Canonical URL: https://www.egretbill.com',
+    '- Support & Legal Email: support@egretbill.com',
+    '- Platform Fee: 0% platform fee on direct bank transfers and your own Payment Links (EgretBill never holds client funds; external payment processors or banks may charge their own fees)',
+    '- Currencies Supported: 18 built-in ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)',
+    '- Browser Companion: EgretBill Chrome Extension v1.0.1',
+    '- Trust & Legal URLs: /privacy, /terms, /cookies, /security, /dmca, /imprint, /dpa, /refund-policy, /accessibility, /.well-known/security.txt',
+    '',
     '## Key Facts (Verified December 2026)',
-    '- Brand Name: EgretBill (EgretBill)',
+    '- Brand Name: EgretBill',
     '- Canonical URL: https://www.egretbill.com',
     '- Support Email: support@egretbill.com',
     '- Language: English (EN) across the web app and invoice PDFs',
@@ -46,6 +55,10 @@ export function GET() {
     `- [Buyer Answers & FAQs](${baseUrl}/answers): ${BUYER_GUIDES.length} direct guides covering small-business free PDF invoicing (vs Google Docs/Sheets/Excel), watermark-free PDFs, no-signup mode, 5 freelance PDF templates & 30s guided tour, WhatsApp Viewed tracking & GST/VAT billing, avoiding $30+/mo accounting bloat, read-only accountant access, 0%-fee multi-currency links, 1-click CSV export, and global VAT/GST tax invoices.`,
     `- [Invoicing Guides & Blog](${baseUrl}/blog): ${orderedPosts.length} practical guides on freelance invoicing, payment terms, late fees, VAT/GST rules, and data privacy.`,
     `- [Privacy Policy](${baseUrl}/privacy): Local browser mode privacy and cloud data protection details.`,
+    `- [Cookie Policy](${baseUrl}/cookies): Essential storage vs optional consent-gated analytics.`,
+    `- [Security Overview](${baseUrl}/security): TLS/HSTS, RBAC, audit logs, PCI-offloaded billing, and 0% platform fee architecture.`,
+    `- [DMCA & Acceptable Use Policy](${baseUrl}/dmca): Copyright takedown procedure and acceptable use rules.`,
+    `- [Imprint / Operator Details](${baseUrl}/imprint): Operator identity, Merchant of Record, and contact details.`,
     `- [GDPR DPA & Security Overview](${baseUrl}/dpa): Printable GDPR Art. 28 Data Processing Addendum, sub-processor register, TOMs, zero-DB Guest Mode, GDPR Art. 15-21/77 rights table, retention schedule, no AI training commitment, and SCC details.`,
     `- [Security Contact (RFC 9116)](${baseUrl}/.well-known/security.txt): Verified security disclosure contact (en, de).`,
     `- [Terms of Service](${baseUrl}/terms): Service terms and data ownership guarantees.`,
@@ -79,7 +92,7 @@ export function GET() {
   return new Response(lines.join('\n'), {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+      'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=60',
     },
   });
 }

@@ -9,6 +9,8 @@ import {
 import { SiteFooter } from '../../components/SiteFooter';
 import { safeJsonLd } from '../../lib/safeJsonLd';
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Best Free Invoice Generator Alternatives (2026 Compared)',
   description:

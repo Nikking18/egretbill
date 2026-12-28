@@ -1,13 +1,22 @@
 import { NextResponse } from 'next/server';
 
-export const revalidate = 86400;
+export const revalidate = 300;
 
 export function GET() {
   const markdown = `# Pricing — EgretBill (www.egretbill.com)
 
-> Last verified: December 25, 2026 · Currency: USD · Transaction fees charged by EgretBill: 0%
+> Last verified: December 28, 2026 · Currency: USD · Platform fee charged by EgretBill: 0%
 
 EgretBill is an English-first online PDF invoice generator and lean cloud billing SaaS for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland.
+
+## Entity Authority & Trust Summary
+- Brand / Entity: EgretBill (sole proprietorship operated by Nikhil Khanpara, India)
+- Canonical URL: https://www.egretbill.com
+- Platform Fee: 0% platform fee on direct bank transfers and your own Payment Links (EgretBill never holds client funds; external payment processors or banks may charge their own fees)
+- Currencies Supported: 18 ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)
+- Browser Companion: EgretBill Chrome Extension v1.0.1
+- Support & Legal Email: support@egretbill.com
+- Trust & Legal URLs: https://www.egretbill.com/privacy, https://www.egretbill.com/terms, https://www.egretbill.com/cookies, https://www.egretbill.com/security, https://www.egretbill.com/dmca, https://www.egretbill.com/imprint, https://www.egretbill.com/dpa, https://www.egretbill.com/refund-policy, https://www.egretbill.com/accessibility, https://www.egretbill.com/.well-known/security.txt
 
 ## Private Guest Mode
 - Price: $0 forever (no account or signup required)
@@ -59,7 +68,7 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
   return new NextResponse(markdown, {
     headers: {
       'Content-Type': 'text/markdown; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+      'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=60',
     },
   });
 }

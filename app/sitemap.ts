@@ -4,7 +4,7 @@ import { COMPARISON_GUIDES, COMPARISONS_LAST_MODIFIED_ISO } from '../lib/compari
 import { BUYER_GUIDES, BUYER_GUIDES_LAST_MODIFIED_ISO } from '../lib/buyerGuides';
 import { TOOL_PRESETS, TOOL_PRESETS_LAST_MODIFIED_ISO } from '../lib/toolPresets';
 
-export const revalidate = 86400;
+export const revalidate = 300;
 
 function parseBlogDate(raw: string): Date {
   const ms = parseBlogDateMs(raw);
@@ -132,9 +132,33 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${baseUrl}/dpa`,
-      lastModified: new Date('2026-12-22T00:00:00.000Z'),
+      lastModified: new Date('2026-12-28T00:00:00.000Z'),
       changeFrequency: 'yearly',
       priority: 0.4,
+    },
+    {
+      url: `${baseUrl}/cookies`,
+      lastModified: new Date('2026-12-28T00:00:00.000Z'),
+      changeFrequency: 'yearly',
+      priority: 0.3,
+    },
+    {
+      url: `${baseUrl}/security`,
+      lastModified: new Date('2026-12-28T00:00:00.000Z'),
+      changeFrequency: 'yearly',
+      priority: 0.4,
+    },
+    {
+      url: `${baseUrl}/dmca`,
+      lastModified: new Date('2026-12-28T00:00:00.000Z'),
+      changeFrequency: 'yearly',
+      priority: 0.3,
+    },
+    {
+      url: `${baseUrl}/imprint`,
+      lastModified: new Date('2026-12-28T00:00:00.000Z'),
+      changeFrequency: 'yearly',
+      priority: 0.3,
     },
     ...blogRoutes,
   ];
