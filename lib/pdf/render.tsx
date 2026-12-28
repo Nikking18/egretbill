@@ -3,9 +3,11 @@ import type { BusinessProfile, Invoice } from '../types';
 import { calculateInvoiceTotals, getInvoiceCurrency } from '../calculations';
 import { getEntitlements, resolveTemplate, type Plan } from '../entitlements';
 import type { PublicStatementBundle } from '../server/statements';
+import type { WorkspaceTaxSummaryResult } from '../server/taxSummary';
 import { registerPdfFonts } from './fonts';
 import { InvoiceDocument } from './InvoiceDocument';
 import { StatementDocument } from './StatementDocument';
+import { TaxSummaryDocument, type TaxFilingProfile } from './TaxSummaryDocument';
 
 export const PDF_RENDER_TIMEOUT_MS = 25_000;
 
@@ -111,6 +113,30 @@ export async function renderStatementPdf(
       generatedAtIso={generatedAtIso}
       watermark={policy.watermark}
       showLogo={policy.logoOnExport}
+    />
+  );
+}
+
+/**
+ * Render a printable CPA / Tax Filing Summary PDF for a tax year or custom range.
+ */
+export async function renderTaxSummaryPdf(
+  summary: Pick<
+    WorkspaceTaxSummaryResult,
+    'period' | 'byCurrency' | 'businessProfileSummary' | 'readinessChecks'
+  >,
+  filingProfile: TaxFilingProfile = 'us',
+  generatedAtIso: string = new Date().toISOString()
+): Promise<Buffer> {
+  registerPdfFonts();
+  return renderToBufferWithTimeout(
+    <TaxSummaryDocument
+      profile={summary.businessProfileSummary}
+      period={summary.period}
+      filingProfile={filingProfile}
+      byCurrency={summary.byCurrency}
+      readinessChecks={summary.readinessChecks}
+      generatedAtIso={generatedAtIso}
     />
   );
 }

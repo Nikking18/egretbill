@@ -1,14 +1,17 @@
 import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import {
+  serializeClientAnnualSummaryToCsv,
   serializeClientsToCsv,
   serializeCreditNotesToCsv,
   serializeInvoicesCsvByFormat,
   serializePaymentsToCsv,
+  serializeQuarterlyTaxToCsv,
+  serializeTaxRateBreakdownToCsv,
   serializeTaxSummaryToCsv,
   type CsvExportFormat,
 } from '../../../../../lib/csvExport';
 import { getEntitlements } from '../../../../../lib/entitlements';
-import { policyFor, renderInvoicePdf } from '../../../../../lib/pdf/render';
+import { policyFor, renderInvoicePdf, renderTaxSummaryPdf } from '../../../../../lib/pdf/render';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
@@ -233,7 +236,7 @@ export async function GET(req: Request) {
       }
     }
 
-    // 3. Reports & Accounting CSV Ledgers
+    // 3. Reports & Accounting CSV Ledgers (+ North America CPA Tax Summary PDF)
     const taxSummaryCsv = serializeTaxSummaryToCsv(
       period,
       Object.values(taxSummary.byCurrency)
@@ -241,6 +244,69 @@ export async function GET(req: Request) {
     zipEntries.push({
       name: 'reports/tax-summary.csv',
       data: taxSummaryCsv,
+    });
+
+    const rawProfile = (searchParams.get('profile') || 'us').trim().toLowerCase();
+    const filingProfile = rawProfile === 'ca' ? 'ca' : 'us';
+
+    const clientAnnualRows = Object.values(taxSummary.byCurrency).flatMap((cur) =>
+      cur.clientSummaries.map((c) => ({
+        currencyCode: cur.currencyCode,
+        clientName: c.clientName,
+        clientCompany: c.clientCompany,
+        clientEmail: c.clientEmail,
+        clientTaxId: c.clientTaxId,
+        invoiceCount: c.invoiceCount,
+        paidCount: c.paidCount,
+        billedNet: c.billedNet,
+        billedGross: c.billedGross,
+        taxCollected: c.taxCollected,
+        cashCollected: c.cashCollected,
+        meets1099Threshold: c.meets1099Threshold,
+      }))
+    );
+    zipEntries.push({
+      name: 'reports/client-annual-summary.csv',
+      data: serializeClientAnnualSummaryToCsv(period.label, clientAnnualRows),
+    });
+
+    const quarterlyRows = Object.values(taxSummary.byCurrency).flatMap((cur) =>
+      cur.quarterlyBreakdown.map((q) => ({
+        currencyCode: cur.currencyCode,
+        quarter: q.quarter,
+        label: q.label,
+        startDate: q.startDate,
+        endDate: q.endDate,
+        invoiceCount: q.invoiceCount,
+        billedNet: q.billedNet,
+        billedGross: q.billedGross,
+        taxCollected: q.taxCollected,
+        cashCollected: q.cashCollected,
+      }))
+    );
+    zipEntries.push({
+      name: 'reports/quarterly-breakdown.csv',
+      data: serializeQuarterlyTaxToCsv(period.label, quarterlyRows),
+    });
+
+    const rateRows = Object.values(taxSummary.byCurrency).flatMap((cur) =>
+      cur.rateBreakdown.map((r) => ({
+        currencyCode: cur.currencyCode,
+        label: r.label,
+        invoiceCount: r.invoiceCount,
+        taxable: r.taxable,
+        tax: r.tax,
+      }))
+    );
+    zipEntries.push({
+      name: 'reports/tax-rate-breakdown.csv',
+      data: serializeTaxRateBreakdownToCsv(period.label, rateRows),
+    });
+
+    const taxSummaryPdf = await renderTaxSummaryPdf(taxSummary, filingProfile);
+    zipEntries.push({
+      name: 'reports/tax-filing-summary.pdf',
+      data: taxSummaryPdf,
     });
 
     const invoicesCsv = serializeInvoicesCsvByFormat(

@@ -16,6 +16,8 @@ import { computeNetPayableMu } from './payments';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+export type TaxQuarterKey = 'Q1' | 'Q2' | 'Q3' | 'Q4';
+
 export interface TaxSummaryPeriod {
   mode: 'tax_year' | 'custom' | 'all_time';
   taxYear: number | null;
@@ -33,6 +35,58 @@ export interface TaxRateBreakdownItem {
   taxable: number;
   taxMu: number;
   tax: number;
+}
+
+export interface TaxQuarterBreakdownItem {
+  quarter: TaxQuarterKey;
+  label: string;
+  startDate: string;
+  endDate: string;
+  invoiceCount: number;
+  billedNetMu: number;
+  billedNet: number;
+  billedGrossMu: number;
+  billedGross: number;
+  taxCollectedMu: number;
+  taxCollected: number;
+  cashCollectedMu: number;
+  cashCollected: number;
+}
+
+export interface ClientAnnualTaxSummaryItem {
+  clientKey: string;
+  clientId: string | null;
+  clientName: string;
+  clientCompany: string;
+  clientEmail: string;
+  clientTaxId: string;
+  invoiceCount: number;
+  paidCount: number;
+  billedNetMu: number;
+  billedNet: number;
+  billedGrossMu: number;
+  billedGross: number;
+  taxCollectedMu: number;
+  taxCollected: number;
+  cashCollectedMu: number;
+  cashCollected: number;
+  meets1099Threshold: boolean;
+}
+
+export interface TaxBusinessProfileSummary {
+  name: string;
+  ownerName: string;
+  taxId: string;
+  address: string;
+  email: string;
+}
+
+export interface TaxReadinessCheck {
+  id: string;
+  status: 'pass' | 'warn' | 'info';
+  title: string;
+  detail: string;
+  href?: string;
 }
 
 export interface CurrencyTaxSummary {
@@ -60,15 +114,22 @@ export interface CurrencyTaxSummary {
   netPayableTotal: number;
   collectedCashMu: number;
   collectedCash: number;
+  cashBasisCollectedMu: number;
+  cashBasisCollected: number;
+  cashBasisPaymentCount: number;
   creditsAppliedMu: number;
   creditsApplied: number;
   rateBreakdown: TaxRateBreakdownItem[];
+  quarterlyBreakdown: TaxQuarterBreakdownItem[];
+  clientSummaries: ClientAnnualTaxSummaryItem[];
 }
 
 export interface WorkspaceTaxSummaryResult {
   period: TaxSummaryPeriod;
   byCurrency: Record<string, CurrencyTaxSummary>;
   matchingInvoiceIds: string[];
+  businessProfileSummary: TaxBusinessProfileSummary;
+  readinessChecks: TaxReadinessCheck[];
 }
 
 function isValidIsoCalendarDate(raw: string): boolean {
@@ -144,6 +205,88 @@ export function resolveTaxPeriodFilter(params: {
   };
 }
 
+interface QuarterRange {
+  quarter: TaxQuarterKey;
+  label: string;
+  startDate: string;
+  endDate: string;
+}
+
+function buildQuarterRanges(period: TaxSummaryPeriod): QuarterRange[] {
+  const year = period.taxYear ?? new Date().getUTCFullYear();
+  if (period.regime === 'au') {
+    const ny = year + 1;
+    return [
+      { quarter: 'Q1', label: `Q1 (Jul–Sep ${year})`, startDate: `${year}-07-01`, endDate: `${year}-09-30` },
+      { quarter: 'Q2', label: `Q2 (Oct–Dec ${year})`, startDate: `${year}-10-01`, endDate: `${year}-12-31` },
+      { quarter: 'Q3', label: `Q3 (Jan–Mar ${ny})`, startDate: `${ny}-01-01`, endDate: `${ny}-03-31` },
+      { quarter: 'Q4', label: `Q4 (Apr–Jun ${ny})`, startDate: `${ny}-04-01`, endDate: `${ny}-06-30` },
+    ];
+  }
+  if (period.regime === 'nz') {
+    const ny = year + 1;
+    return [
+      { quarter: 'Q1', label: `Q1 (Apr–Jun ${year})`, startDate: `${year}-04-01`, endDate: `${year}-06-30` },
+      { quarter: 'Q2', label: `Q2 (Jul–Sep ${year})`, startDate: `${year}-07-01`, endDate: `${year}-09-30` },
+      { quarter: 'Q3', label: `Q3 (Oct–Dec ${year})`, startDate: `${year}-10-01`, endDate: `${year}-12-31` },
+      { quarter: 'Q4', label: `Q4 (Jan–Mar ${ny})`, startDate: `${ny}-01-01`, endDate: `${ny}-03-31` },
+    ];
+  }
+  if (period.regime === 'uk') {
+    const ny = year + 1;
+    return [
+      { quarter: 'Q1', label: `Q1 (Apr 6–Jul 5)`, startDate: `${year}-04-06`, endDate: `${year}-07-05` },
+      { quarter: 'Q2', label: `Q2 (Jul 6–Oct 5)`, startDate: `${year}-07-06`, endDate: `${year}-10-05` },
+      { quarter: 'Q3', label: `Q3 (Oct 6–Jan 5)`, startDate: `${year}-10-06`, endDate: `${ny}-01-05` },
+      { quarter: 'Q4', label: `Q4 (Jan 6–Apr 5)`, startDate: `${ny}-01-06`, endDate: `${ny}-04-05` },
+    ];
+  }
+  return [
+    { quarter: 'Q1', label: 'Q1 (Jan–Mar)', startDate: `${year}-01-01`, endDate: `${year}-03-31` },
+    { quarter: 'Q2', label: 'Q2 (Apr–Jun)', startDate: `${year}-04-01`, endDate: `${year}-06-30` },
+    { quarter: 'Q3', label: 'Q3 (Jul–Sep)', startDate: `${year}-07-01`, endDate: `${year}-09-30` },
+    { quarter: 'Q4', label: 'Q4 (Oct–Dec)', startDate: `${year}-10-01`, endDate: `${year}-12-31` },
+  ];
+}
+
+function resolveQuarterKey(isoDate: string, ranges: readonly QuarterRange[], useCalendarMonthFallback: boolean): TaxQuarterKey {
+  if (!useCalendarMonthFallback) {
+    for (const r of ranges) {
+      if (isoDate >= r.startDate && isoDate <= r.endDate) return r.quarter;
+    }
+  }
+  const month = Number(isoDate.slice(5, 7));
+  if (month >= 1 && month <= 3) return 'Q1';
+  if (month >= 4 && month <= 6) return 'Q2';
+  if (month >= 7 && month <= 9) return 'Q3';
+  return 'Q4';
+}
+
+function resolveClientIdentity(
+  clientId: string | null,
+  clientSnapshot: schema.ClientSnapshot | null | undefined
+): {
+  clientKey: string;
+  clientId: string | null;
+  clientName: string;
+  clientCompany: string;
+  clientEmail: string;
+  clientTaxId: string;
+} {
+  const clientName = (clientSnapshot?.name || clientSnapshot?.company || 'Unnamed Client').trim();
+  const clientCompany = (clientSnapshot?.company || '').trim();
+  const clientEmail = (clientSnapshot?.email || '').trim();
+  const clientTaxId = (clientSnapshot?.taxId || '').trim();
+
+  if (clientId) {
+    return { clientKey: `id:${clientId}`, clientId, clientName, clientCompany, clientEmail, clientTaxId };
+  }
+  if (clientEmail) {
+    return { clientKey: `email:${clientEmail.toLowerCase()}`, clientId: null, clientName, clientCompany, clientEmail, clientTaxId };
+  }
+  return { clientKey: `name:${clientName.toLowerCase()}`, clientId: null, clientName, clientCompany, clientEmail, clientTaxId };
+}
+
 const TAX_SUMMARY_PAGE_SIZE = 1000;
 const TAX_SUMMARY_MAX_PAGES = 50;
 const TAX_SUMMARY_ID_CHUNK = 500;
@@ -168,6 +311,8 @@ export async function buildWorkspaceTaxSummary(
   } = {}
 ): Promise<WorkspaceTaxSummaryResult> {
   const period = resolveTaxPeriodFilter(params);
+  const quarterRanges = buildQuarterRanges(period);
+  const useCalendarMonthFallback = period.mode !== 'tax_year';
 
   const conditions = [eq(schema.invoices.organizationId, organizationId)];
   if (period.startDate) {
@@ -180,6 +325,7 @@ export async function buildWorkspaceTaxSummary(
   // Prune large text/JSON/signature fields and paginate safely in bounded batches.
   const invRows: Array<{
     id: string;
+    clientId: string | null;
     status: typeof schema.invoices.$inferSelect.status;
     issueDate: string;
     currencyCode: string;
@@ -198,6 +344,7 @@ export async function buildWorkspaceTaxSummary(
     taxMode: typeof schema.invoices.$inferSelect.taxMode;
     withholdingRateBps: number;
     voidedAt: Date | null;
+    clientSnapshot: typeof schema.invoices.$inferSelect.clientSnapshot;
     issuerSnapshot: typeof schema.invoices.$inferSelect.issuerSnapshot;
   }> = [];
 
@@ -205,6 +352,7 @@ export async function buildWorkspaceTaxSummary(
     const batch = await db
       .select({
         id: schema.invoices.id,
+        clientId: schema.invoices.clientId,
         status: schema.invoices.status,
         issueDate: schema.invoices.issueDate,
         currencyCode: schema.invoices.currencyCode,
@@ -223,6 +371,7 @@ export async function buildWorkspaceTaxSummary(
         taxMode: schema.invoices.taxMode,
         withholdingRateBps: schema.invoices.withholdingRateBps,
         voidedAt: schema.invoices.voidedAt,
+        clientSnapshot: schema.invoices.clientSnapshot,
         issuerSnapshot: schema.invoices.issuerSnapshot,
       })
       .from(schema.invoices)
@@ -239,15 +388,65 @@ export async function buildWorkspaceTaxSummary(
     if (batch.length < TAX_SUMMARY_PAGE_SIZE) break;
   }
 
+  // Load default business profile for CPA header & readiness checks
+  const profileRows = await db
+    .select({
+      name: schema.businessProfiles.name,
+      ownerName: schema.businessProfiles.ownerName,
+      taxId: schema.businessProfiles.taxId,
+      address: schema.businessProfiles.address,
+      email: schema.businessProfiles.email,
+    })
+    .from(schema.businessProfiles)
+    .where(
+      and(
+        eq(schema.businessProfiles.organizationId, organizationId),
+        eq(schema.businessProfiles.isDefault, true)
+      )
+    )
+    .limit(1);
+
+  const profileRow = profileRows[0];
+  const businessProfileSummary: TaxBusinessProfileSummary = {
+    name: profileRow?.name ?? '',
+    ownerName: profileRow?.ownerName ?? '',
+    taxId: profileRow?.taxId ?? '',
+    address: profileRow?.address ?? '',
+    email: profileRow?.email ?? '',
+  };
+
+  let draftsInPeriodCount = 0;
   const eligibleInvoices = invRows.filter((inv) => {
     if (inv.voidedAt || inv.status === 'Cancelled') return false;
-    if (!params.includeDrafts && inv.status === 'Draft') return false;
     const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
     if (docType === 'quote' || docType === 'estimate') return false;
+    if (inv.status === 'Draft') {
+      draftsInPeriodCount += 1;
+      return Boolean(params.includeDrafts);
+    }
     return true;
   });
 
   const eligibleIds = eligibleInvoices.map((i) => i.id);
+  const invMetaById = new Map<
+    string,
+    {
+      clientId: string | null;
+      status: string;
+      voidedAt: Date | null;
+      clientSnapshot: schema.ClientSnapshot | null;
+      issuerSnapshot: schema.IssuerSnapshot | null;
+    }
+  >();
+  for (const inv of invRows) {
+    invMetaById.set(inv.id, {
+      clientId: inv.clientId,
+      status: inv.status,
+      voidedAt: inv.voidedAt,
+      clientSnapshot: inv.clientSnapshot,
+      issuerSnapshot: inv.issuerSnapshot,
+    });
+  }
 
   // Load line items only for invoices that have a secondaryTaxRate so secondary tax is exact
   const secondaryIds = eligibleInvoices
@@ -296,6 +495,7 @@ export async function buildWorkspaceTaxSummary(
     secondaryLines.push(...chunkRows);
   }
 
+  // Accrual-cohort payments (linked to eligible invoices issued in period — preserves existing collectedCash semantics)
   const paymentRows: Array<{
     currencyCode: string;
     amountMu: number;
@@ -342,11 +542,115 @@ export async function buildWorkspaceTaxSummary(
     creditRows.push(...credChunk);
   }
 
+  // True Cash-Basis payments: inbound succeeded payments whose `paidAt` falls inside [period.startDate, period.endDate]
+  const cashConditions = [
+    eq(schema.payments.organizationId, organizationId),
+    eq(schema.payments.direction, 'inbound'),
+    eq(schema.payments.status, 'succeeded'),
+    notLike(schema.payments.idempotencyKey, 'deposit_carryover:%'),
+  ];
+  if (period.startDate) {
+    cashConditions.push(gte(schema.payments.paidAt, new Date(`${period.startDate}T00:00:00.000Z`)));
+  }
+  if (period.endDate) {
+    cashConditions.push(lte(schema.payments.paidAt, new Date(`${period.endDate}T23:59:59.999Z`)));
+  }
+
+  const cashBasisPaymentRows: Array<{
+    invoiceId: string | null;
+    currencyCode: string;
+    amountMu: number;
+    refundedMu: number;
+    paidAt: Date;
+  }> = [];
+
+  for (let page = 0; page < TAX_SUMMARY_MAX_PAGES; page += 1) {
+    const batch = await db
+      .select({
+        invoiceId: schema.payments.invoiceId,
+        currencyCode: schema.payments.currencyCode,
+        amountMu: schema.payments.amountMu,
+        refundedMu: schema.payments.refundedMu,
+        paidAt: schema.payments.paidAt,
+      })
+      .from(schema.payments)
+      .where(and(...cashConditions))
+      .orderBy(asc(schema.payments.paidAt), asc(schema.payments.id))
+      .limit(TAX_SUMMARY_PAGE_SIZE)
+      .offset(page * TAX_SUMMARY_PAGE_SIZE);
+
+    cashBasisPaymentRows.push(...batch);
+    if (batch.length < TAX_SUMMARY_PAGE_SIZE) break;
+  }
+
+  // Fetch invoice metadata for prior-year invoices paid during this period (so cash-basis client/exclusion is exact!)
+  const missingInvIds = Array.from(
+    new Set(
+      cashBasisPaymentRows
+        .map((p) => p.invoiceId)
+        .filter((id): id is string => Boolean(id) && !invMetaById.has(id as string))
+    )
+  );
+  for (const idChunk of chunkArray(missingInvIds, TAX_SUMMARY_ID_CHUNK)) {
+    const extraInvs = await db
+      .select({
+        id: schema.invoices.id,
+        clientId: schema.invoices.clientId,
+        status: schema.invoices.status,
+        voidedAt: schema.invoices.voidedAt,
+        clientSnapshot: schema.invoices.clientSnapshot,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
+      })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          inArray(schema.invoices.id, idChunk)
+        )
+      );
+    for (const inv of extraInvs) {
+      invMetaById.set(inv.id, {
+        clientId: inv.clientId,
+        status: inv.status,
+        voidedAt: inv.voidedAt,
+        clientSnapshot: inv.clientSnapshot,
+        issuerSnapshot: inv.issuerSnapshot,
+      });
+    }
+  }
+
   const linesByInv = new Map<string, typeof secondaryLines>();
   for (const li of secondaryLines) {
     const arr = linesByInv.get(li.invoiceId) ?? [];
     arr.push(li);
     linesByInv.set(li.invoiceId, arr);
+  }
+
+  interface MutableQuarter {
+    quarter: TaxQuarterKey;
+    label: string;
+    startDate: string;
+    endDate: string;
+    invoiceCount: number;
+    billedNetMu: number;
+    billedGrossMu: number;
+    taxCollectedMu: number;
+    cashCollectedMu: number;
+  }
+
+  interface MutableClient {
+    clientKey: string;
+    clientId: string | null;
+    clientName: string;
+    clientCompany: string;
+    clientEmail: string;
+    clientTaxId: string;
+    invoiceCount: number;
+    paidCount: number;
+    billedNetMu: number;
+    billedGrossMu: number;
+    taxCollectedMu: number;
+    cashCollectedMu: number;
   }
 
   interface MutableCurrencyBucket {
@@ -364,8 +668,12 @@ export async function buildWorkspaceTaxSummary(
     withholdingTaxTotalMu: number;
     netPayableTotalMu: number;
     collectedCashMu: number;
+    cashBasisCollectedMu: number;
+    cashBasisPaymentCount: number;
     creditsAppliedMu: number;
     rates: Map<string, { key: string; label: string; invoiceCount: number; taxableMu: number; taxMu: number }>;
+    quarters: Map<TaxQuarterKey, MutableQuarter>;
+    clients: Map<string, MutableClient>;
   }
 
   const byCurrencyMap = new Map<string, MutableCurrencyBucket>();
@@ -373,6 +681,20 @@ export async function buildWorkspaceTaxSummary(
     const code = rawCode.trim().toUpperCase() || 'USD';
     let entry = byCurrencyMap.get(code);
     if (!entry) {
+      const quarters = new Map<TaxQuarterKey, MutableQuarter>();
+      for (const qr of quarterRanges) {
+        quarters.set(qr.quarter, {
+          quarter: qr.quarter,
+          label: qr.label,
+          startDate: qr.startDate,
+          endDate: qr.endDate,
+          invoiceCount: 0,
+          billedNetMu: 0,
+          billedGrossMu: 0,
+          taxCollectedMu: 0,
+          cashCollectedMu: 0,
+        });
+      }
       entry = {
         currencyCode: code,
         invoiceCount: 0,
@@ -388,12 +710,42 @@ export async function buildWorkspaceTaxSummary(
         withholdingTaxTotalMu: 0,
         netPayableTotalMu: 0,
         collectedCashMu: 0,
+        cashBasisCollectedMu: 0,
+        cashBasisPaymentCount: 0,
         creditsAppliedMu: 0,
         rates: new Map(),
+        quarters,
+        clients: new Map(),
       };
       byCurrencyMap.set(code, entry);
     }
     return entry;
+  };
+
+  const ensureClient = (
+    bucket: MutableCurrencyBucket,
+    clientId: string | null,
+    snapshot: schema.ClientSnapshot | null | undefined
+  ): MutableClient => {
+    const id = resolveClientIdentity(clientId, snapshot);
+    let existing = bucket.clients.get(id.clientKey);
+    if (!existing) {
+      existing = {
+        ...id,
+        invoiceCount: 0,
+        paidCount: 0,
+        billedNetMu: 0,
+        billedGrossMu: 0,
+        taxCollectedMu: 0,
+        cashCollectedMu: 0,
+      };
+      bucket.clients.set(id.clientKey, existing);
+    } else {
+      if (!existing.clientCompany && id.clientCompany) existing.clientCompany = id.clientCompany;
+      if (!existing.clientEmail && id.clientEmail) existing.clientEmail = id.clientEmail;
+      if (!existing.clientTaxId && id.clientTaxId) existing.clientTaxId = id.clientTaxId;
+    }
+    return existing;
   };
 
   for (const inv of eligibleInvoices) {
@@ -442,8 +794,11 @@ export async function buildWorkspaceTaxSummary(
       secondaryTaxMu = toMinorUnits(computed.secondaryTaxTotal ?? 0, cc);
     }
 
+    const totalTaxMu = inv.taxTotalMu + secondaryTaxMu;
+    const isPaid = inv.status === 'Paid' || inv.balanceDueMu <= 0;
+
     bucket.invoiceCount += 1;
-    if (inv.status === 'Paid' || inv.balanceDueMu <= 0) {
+    if (isPaid) {
       bucket.paidCount += 1;
     } else {
       bucket.unpaidCount += 1;
@@ -495,6 +850,24 @@ export async function buildWorkspaceTaxSummary(
     rateRow.invoiceCount += 1;
     rateRow.taxableMu += isReverseCharge || isSmallBizExempt ? netSubtotalMu : inv.taxableSubtotalMu;
     rateRow.taxMu += inv.taxTotalMu;
+
+    // Quarter accrual bucketing by issueDate
+    const qKey = resolveQuarterKey(inv.issueDate, quarterRanges, useCalendarMonthFallback);
+    const qBucket = bucket.quarters.get(qKey);
+    if (qBucket) {
+      qBucket.invoiceCount += 1;
+      qBucket.billedNetMu += netSubtotalMu;
+      qBucket.billedGrossMu += inv.grandTotalMu;
+      qBucket.taxCollectedMu += totalTaxMu;
+    }
+
+    // Client accrual rollup
+    const cBucket = ensureClient(bucket, inv.clientId, inv.clientSnapshot);
+    cBucket.invoiceCount += 1;
+    if (isPaid) cBucket.paidCount += 1;
+    cBucket.billedNetMu += netSubtotalMu;
+    cBucket.billedGrossMu += inv.grandTotalMu;
+    cBucket.taxCollectedMu += totalTaxMu;
   }
 
   for (const p of paymentRows) {
@@ -503,13 +876,50 @@ export async function buildWorkspaceTaxSummary(
     ensureCurrency(p.currencyCode).collectedCashMu += netMu;
   }
 
+  // Apply Cash-Basis payments (bucketed strictly by paidAt date!)
+  for (const p of cashBasisPaymentRows) {
+    const netMu = Math.max(0, p.amountMu - p.refundedMu);
+    if (netMu <= 0) continue;
+    if (p.invoiceId) {
+      const meta = invMetaById.get(p.invoiceId);
+      if (meta) {
+        if (meta.voidedAt || meta.status === 'Cancelled') continue;
+        const docType = meta.issuerSnapshot?.documentType ?? 'invoice';
+        if (docType === 'quote' || docType === 'estimate') continue;
+      }
+    }
+    const bucket = ensureCurrency(p.currencyCode);
+    bucket.cashBasisCollectedMu += netMu;
+    bucket.cashBasisPaymentCount += 1;
+
+    const paidIso = p.paidAt.toISOString().slice(0, 10);
+    const qKey = resolveQuarterKey(paidIso, quarterRanges, useCalendarMonthFallback);
+    const qBucket = bucket.quarters.get(qKey);
+    if (qBucket) {
+      qBucket.cashCollectedMu += netMu;
+    }
+
+    const meta = p.invoiceId ? invMetaById.get(p.invoiceId) : undefined;
+    const cBucket = ensureClient(
+      bucket,
+      meta?.clientId ?? null,
+      meta?.clientSnapshot ?? { name: 'Unlinked Payment', address: '' }
+    );
+    cBucket.cashCollectedMu += netMu;
+  }
+
   for (const cn of creditRows) {
     if (cn.amountMu <= 0) continue;
     ensureCurrency(cn.currencyCode).creditsAppliedMu += cn.amountMu;
   }
 
   const byCurrency: Record<string, CurrencyTaxSummary> = {};
+  let totalUnpaidOpen = 0;
+
   for (const [code, b] of byCurrencyMap) {
+    totalUnpaidOpen += b.unpaidCount;
+    const threshold1099Mu = toMinorUnits(600, code);
+
     const rateBreakdown: TaxRateBreakdownItem[] = [...b.rates.values()]
       .sort((a, z) => a.label.localeCompare(z.label))
       .map((r) => ({
@@ -520,6 +930,47 @@ export async function buildWorkspaceTaxSummary(
         taxable: fromMinorUnits(r.taxableMu, code),
         taxMu: r.taxMu,
         tax: fromMinorUnits(r.taxMu, code),
+      }));
+
+    const quarterlyBreakdown: TaxQuarterBreakdownItem[] = quarterRanges.map((qr) => {
+      const q = b.quarters.get(qr.quarter)!;
+      return {
+        quarter: q.quarter,
+        label: q.label,
+        startDate: q.startDate,
+        endDate: q.endDate,
+        invoiceCount: q.invoiceCount,
+        billedNetMu: q.billedNetMu,
+        billedNet: fromMinorUnits(q.billedNetMu, code),
+        billedGrossMu: q.billedGrossMu,
+        billedGross: fromMinorUnits(q.billedGrossMu, code),
+        taxCollectedMu: q.taxCollectedMu,
+        taxCollected: fromMinorUnits(q.taxCollectedMu, code),
+        cashCollectedMu: q.cashCollectedMu,
+        cashCollected: fromMinorUnits(q.cashCollectedMu, code),
+      };
+    });
+
+    const clientSummaries: ClientAnnualTaxSummaryItem[] = [...b.clients.values()]
+      .sort((a, z) => z.cashCollectedMu - a.cashCollectedMu || z.billedGrossMu - a.billedGrossMu || a.clientName.localeCompare(z.clientName))
+      .map((c) => ({
+        clientKey: c.clientKey,
+        clientId: c.clientId,
+        clientName: c.clientName,
+        clientCompany: c.clientCompany,
+        clientEmail: c.clientEmail,
+        clientTaxId: c.clientTaxId,
+        invoiceCount: c.invoiceCount,
+        paidCount: c.paidCount,
+        billedNetMu: c.billedNetMu,
+        billedNet: fromMinorUnits(c.billedNetMu, code),
+        billedGrossMu: c.billedGrossMu,
+        billedGross: fromMinorUnits(c.billedGrossMu, code),
+        taxCollectedMu: c.taxCollectedMu,
+        taxCollected: fromMinorUnits(c.taxCollectedMu, code),
+        cashCollectedMu: c.cashCollectedMu,
+        cashCollected: fromMinorUnits(c.cashCollectedMu, code),
+        meets1099Threshold: c.cashCollectedMu >= threshold1099Mu,
       }));
 
     byCurrency[code] = {
@@ -547,15 +998,91 @@ export async function buildWorkspaceTaxSummary(
       netPayableTotal: fromMinorUnits(b.netPayableTotalMu, code),
       collectedCashMu: b.collectedCashMu,
       collectedCash: fromMinorUnits(b.collectedCashMu, code),
+      cashBasisCollectedMu: b.cashBasisCollectedMu,
+      cashBasisCollected: fromMinorUnits(b.cashBasisCollectedMu, code),
+      cashBasisPaymentCount: b.cashBasisPaymentCount,
       creditsAppliedMu: b.creditsAppliedMu,
       creditsApplied: fromMinorUnits(b.creditsAppliedMu, code),
       rateBreakdown,
+      quarterlyBreakdown,
+      clientSummaries,
     };
+  }
+
+  const currencyCodes = Object.keys(byCurrency);
+  const readinessChecks: TaxReadinessCheck[] = [
+    businessProfileSummary.name.trim()
+      ? {
+          id: 'business_name',
+          status: 'pass',
+          title: 'Business legal name set',
+          detail: `Appears on CPA summary PDF as "${businessProfileSummary.name.trim()}".`,
+        }
+      : {
+          id: 'business_name',
+          status: 'warn',
+          title: 'Add your business legal name',
+          detail: 'Required on Schedule C / T2125 summaries and accountant exports.',
+          href: '/builder?tab=settings',
+        },
+    businessProfileSummary.taxId.trim()
+      ? {
+          id: 'business_tax_id',
+          status: 'pass',
+          title: 'Tax ID (EIN / BN / GST-HST) recorded',
+          detail: `Stored in Business Settings (${businessProfileSummary.taxId.trim()}).`,
+        }
+      : {
+          id: 'business_tax_id',
+          status: 'warn',
+          title: 'Add EIN, SSN/ITIN note, or CRA BN',
+          detail: 'Your CPA needs your federal tax or GST/HST number to verify filings.',
+          href: '/builder?tab=settings',
+        },
+    draftsInPeriodCount > 0
+      ? {
+          id: 'drafts_in_period',
+          status: 'warn',
+          title: `${draftsInPeriodCount} draft ${draftsInPeriodCount === 1 ? 'invoice' : 'invoices'} excluded`,
+          detail: 'Drafts are left out of tax totals. Send or delete obsolete drafts before closing the year.',
+          href: '/builder?tab=saved',
+        }
+      : {
+          id: 'drafts_in_period',
+          status: 'pass',
+          title: 'No stray draft invoices in this period',
+          detail: 'All non-estimate records in this tax year are finalized.',
+        },
+    totalUnpaidOpen > 0
+      ? {
+          id: 'unpaid_invoices',
+          status: 'info',
+          title: `${totalUnpaidOpen} open unpaid ${totalUnpaidOpen === 1 ? 'invoice' : 'invoices'} in this period`,
+          detail: 'Cash-basis filers report these in the year payment clears; accrual filers report them when issued.',
+          href: '/dashboard',
+        }
+      : {
+          id: 'unpaid_invoices',
+          status: 'pass',
+          title: 'All issued invoices are settled',
+          detail: 'Cash-basis and accrual-basis invoice counts align for this period.',
+        },
+  ];
+
+  if (currencyCodes.length > 1) {
+    readinessChecks.push({
+      id: 'multi_currency_fx',
+      status: 'info',
+      title: `Multi-currency workspace (${currencyCodes.join(', ')})`,
+      detail: 'Totals are strictly separated by currency. Convert non-filing currencies using official IRS or Bank of Canada annual exchange rates.',
+    });
   }
 
   return {
     period,
     byCurrency,
     matchingInvoiceIds: eligibleIds,
+    businessProfileSummary,
+    readinessChecks,
   };
 }

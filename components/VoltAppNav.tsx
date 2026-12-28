@@ -7,6 +7,7 @@ import { BrandMark } from './BrandMark';
 
 export type VoltAppNavSection =
   | 'dashboard'
+  | 'tax-prep'
   | 'builder'
   | 'saved'
   | 'clients'
@@ -21,6 +22,7 @@ export interface VoltAppNavProps {
 
 const APP_LINKS: { key: VoltAppNavSection; href: string; label: string }[] = [
   { key: 'dashboard', href: '/dashboard', label: 'Pipeline' },
+  { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep' },
   { key: 'builder', href: '/builder', label: 'Builder' },
   { key: 'saved', href: '/builder?tab=saved', label: 'Saved' },
   { key: 'clients', href: '/builder?tab=clients', label: 'Clients' },

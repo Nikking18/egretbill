@@ -1,0 +1,321 @@
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  CLIENT_ANNUAL_SUMMARY_CSV_HEADERS,
+  QUARTERLY_TAX_CSV_HEADERS,
+  TAX_RATE_BREAKDOWN_CSV_HEADERS,
+  UTF8_BOM,
+  serializeClientAnnualSummaryToCsv,
+  serializeQuarterlyTaxToCsv,
+  serializeTaxRateBreakdownToCsv,
+} from '../csvExport';
+import { renderTaxSummaryPdf } from '../pdf/render';
+import * as schema from '../server/db/schema';
+import { buildWorkspaceTaxSummary } from '../server/taxSummary';
+import { TAX_RATE_PRESETS } from '../taxRatePresets';
+import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
+
+describe('North America Annual Tax Prep Center (US Schedule C/1099 & Canada T2125/GST-HST)', () => {
+  let dbHandle: TestDbHandle | null = null;
+
+  beforeEach(async () => {
+    dbHandle = await createTestDb();
+  });
+
+  afterEach(async () => {
+    if (dbHandle) {
+      await dbHandle.close();
+      dbHandle = null;
+    }
+  });
+
+  it('includes US and Canadian sales tax presets with exact ppm precision', () => {
+    const byId = new Map(TAX_RATE_PRESETS.map((p) => [p.id, p]));
+    expect(byId.get('us-ca-sales')).toMatchObject({ regionCode: 'US-CA', ratePercent: 7.25, rateBps: 725, ratePpm: 72_500 });
+    expect(byId.get('us-tx-sales')).toMatchObject({ regionCode: 'US-TX', ratePercent: 6.25, rateBps: 625, ratePpm: 62_500 });
+    expect(byId.get('us-ny-state')).toMatchObject({ regionCode: 'US-NY', ratePercent: 4, rateBps: 400, ratePpm: 40_000 });
+    expect(byId.get('us-nyc-combined')).toMatchObject({ regionCode: 'US-NYC', ratePercent: 8.875, rateBps: 888, ratePpm: 88_750 });
+    expect(byId.get('us-fl-sales')).toMatchObject({ regionCode: 'US-FL', ratePercent: 6, rateBps: 600, ratePpm: 60_000 });
+    expect(byId.get('us-wa-sales')).toMatchObject({ regionCode: 'US-WA', ratePercent: 6.5, rateBps: 650, ratePpm: 65_000 });
+    expect(byId.get('us-il-sales')).toMatchObject({ regionCode: 'US-IL', ratePercent: 6.25, rateBps: 625, ratePpm: 62_500 });
+    expect(byId.get('ca-bc-pst')).toMatchObject({ regionCode: 'CA-BC', ratePercent: 7, rateBps: 700, ratePpm: 70_000, taxType: 'secondary' });
+    expect(byId.get('ca-ns-hst')).toMatchObject({ regionCode: 'CA-NS', ratePercent: 15, rateBps: 1500, ratePpm: 150_000 });
+  });
+
+  it('attributes cross-year payments to paidAt year (cash basis), buckets Q1-Q4, flags $600+ 1099-NEC clients, isolates orgs, and produces readiness checks', async () => {
+    const orgA = await seedWorkspace(dbHandle!.db, { email: 'na-tax-a@test.local', plan: 'pro' });
+    const orgB = await seedWorkspace(dbHandle!.db, { email: 'na-tax-b@test.local', plan: 'pro' });
+
+    await dbHandle!.db
+      .update(schema.businessProfiles)
+      .set({
+        name: 'Alder Creek Studio LLC',
+        ownerName: 'Jordan Lee',
+        email: 'billing@aldercreek.test',
+        taxId: '12-3456789',
+        address: '200 Congress Ave, Austin, TX',
+      })
+      .where(eq(schema.businessProfiles.organizationId, orgA.organization.id));
+
+    // Invoice issued in Dec 2025, PAID in Jan 2026 -> must count in 2026 CASH BASIS (Q1), NOT 2026 accrual billed!
+    const [inv2025Paid2026] = await dbHandle!.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: orgA.organization.id,
+        invoiceNumber: 'INV-2025-99',
+        publicToken: 'tok_2025_99_crossyear',
+        status: 'Paid',
+        issueDate: '2025-12-28',
+        dueDate: '2026-01-12',
+        currencyCode: 'USD',
+        clientSnapshot: { name: 'Maple Digital', email: 'ap@maple.test', taxId: '98-7654321', address: '1 Bay St' },
+        subtotalMu: 100_000, // $1,000
+        discountTotalMu: 0,
+        taxableSubtotalMu: 100_000,
+        taxTotalMu: 0,
+        grandTotalMu: 100_000,
+        amountPaidMu: 100_000,
+        balanceDueMu: 0,
+      })
+      .returning();
+
+    await dbHandle!.db.insert(schema.payments).values({
+      organizationId: orgA.organization.id,
+      invoiceId: inv2025Paid2026.id,
+      direction: 'inbound',
+      provider: 'manual',
+      idempotencyKey: 'pay_cross_year_1',
+      amountMu: 100_000,
+      refundedMu: 0,
+      currencyCode: 'USD',
+      status: 'succeeded',
+      paidAt: new Date('2026-01-08T15:00:00.000Z'),
+    });
+
+    // Small USD client ($450, under $600 1099-NEC threshold) billed & paid in Q2 2026
+    const [invSmall] = await dbHandle!.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: orgA.organization.id,
+        invoiceNumber: 'INV-2026-10',
+        publicToken: 'tok_2026_10_small',
+        status: 'Paid',
+        issueDate: '2026-05-02',
+        currencyCode: 'USD',
+        clientSnapshot: { name: 'Corner Bakery', email: 'owner@bakery.test', address: '10 Oak St' },
+        subtotalMu: 45_000,
+        discountTotalMu: 0,
+        taxableSubtotalMu: 45_000,
+        taxTotalMu: 0,
+        grandTotalMu: 45_000,
+        amountPaidMu: 45_000,
+        balanceDueMu: 0,
+      })
+      .returning();
+
+    await dbHandle!.db.insert(schema.payments).values({
+      organizationId: orgA.organization.id,
+      invoiceId: invSmall.id,
+      direction: 'inbound',
+      provider: 'manual',
+      idempotencyKey: 'pay_small_2026',
+      amountMu: 45_000,
+      refundedMu: 0,
+      currencyCode: 'USD',
+      status: 'succeeded',
+      paidAt: new Date('2026-05-05T12:00:00.000Z'),
+    });
+
+    // Draft invoice in 2026 -> excluded from totals, flagged in readinessChecks
+    await dbHandle!.db.insert(schema.invoices).values({
+      organizationId: orgA.organization.id,
+      invoiceNumber: 'INV-2026-DRAFT',
+      publicToken: 'tok_2026_draft_na',
+      status: 'Draft',
+      issueDate: '2026-08-01',
+      currencyCode: 'USD',
+      clientSnapshot: { name: 'Draft Client', address: '2 Pine St' },
+      subtotalMu: 50_000,
+      grandTotalMu: 50_000,
+      balanceDueMu: 50_000,
+    });
+
+    // CAD invoice in Q3 2026 (multi-currency check!)
+    await dbHandle!.db.insert(schema.invoices).values({
+      organizationId: orgA.organization.id,
+      invoiceNumber: 'INV-2026-CA1',
+      publicToken: 'tok_2026_ca1_na',
+      status: 'Sent',
+      issueDate: '2026-07-14',
+      currencyCode: 'CAD',
+      clientSnapshot: { name: 'Northwind Canada', email: 'ap@northwind.test', address: '500 King St W, Toronto, ON' },
+      taxRateBps: 500,
+      subtotalMu: 200_000,
+      taxableSubtotalMu: 200_000,
+      taxTotalMu: 10_000,
+      grandTotalMu: 210_000,
+      balanceDueMu: 210_000,
+    });
+
+    // Org B noise (must never leak!)
+    const [invOrgB] = await dbHandle!.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: orgB.organization.id,
+        invoiceNumber: 'INV-ORGB-999',
+        publicToken: 'tok_orgb_999_na',
+        status: 'Paid',
+        issueDate: '2026-02-01',
+        currencyCode: 'USD',
+        clientSnapshot: { name: 'Secret OrgB Client', address: '99 Private Ln' },
+        subtotalMu: 900_000,
+        grandTotalMu: 900_000,
+        amountPaidMu: 900_000,
+        balanceDueMu: 0,
+      })
+      .returning();
+
+    await dbHandle!.db.insert(schema.payments).values({
+      organizationId: orgB.organization.id,
+      invoiceId: invOrgB.id,
+      direction: 'inbound',
+      provider: 'manual',
+      idempotencyKey: 'pay_orgb_999',
+      amountMu: 900_000,
+      currencyCode: 'USD',
+      status: 'succeeded',
+      paidAt: new Date('2026-02-02T12:00:00.000Z'),
+    });
+
+    // Voided invoice payment must NOT count in cash basis!
+    const [invVoided] = await dbHandle!.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: orgA.organization.id,
+        invoiceNumber: 'INV-2026-VOID',
+        publicToken: 'tok_2026_void_na',
+        status: 'Cancelled',
+        voidedAt: new Date('2026-03-01T12:00:00.000Z'),
+        issueDate: '2026-02-10',
+        currencyCode: 'USD',
+        clientSnapshot: { name: 'Voided Client', address: '5 Zero St' },
+        subtotalMu: 75_000,
+        grandTotalMu: 75_000,
+      })
+      .returning();
+
+    await dbHandle!.db.insert(schema.payments).values({
+      organizationId: orgA.organization.id,
+      invoiceId: invVoided.id,
+      direction: 'inbound',
+      provider: 'manual',
+      idempotencyKey: 'pay_voided_skip',
+      amountMu: 75_000,
+      currencyCode: 'USD',
+      status: 'succeeded',
+      paidAt: new Date('2026-02-12T12:00:00.000Z'),
+    });
+
+    const summary = await buildWorkspaceTaxSummary(dbHandle!.db, orgA.organization.id, {
+      taxYear: 2026,
+      regime: 'calendar',
+    });
+
+    expect(summary.businessProfileSummary.name).toBe('Alder Creek Studio LLC');
+    expect(summary.businessProfileSummary.taxId).toBe('12-3456789');
+
+    const usd = summary.byCurrency.USD;
+    expect(usd).toBeDefined();
+    // Accrual 2026 only sees INV-2026-10 ($450)
+    expect(usd.grossSales).toBe(450);
+    // Cash basis 2026 sees Dec 2025 invoice paid Jan 2026 ($1,000) + INV-2026-10 ($450) = $1,450 (voided skipped, OrgB skipped!)
+    expect(usd.cashBasisCollected).toBe(1450);
+    expect(usd.cashBasisPaymentCount).toBe(2);
+
+    const q1 = usd.quarterlyBreakdown.find((q) => q.quarter === 'Q1')!;
+    const q2 = usd.quarterlyBreakdown.find((q) => q.quarter === 'Q2')!;
+    expect(q1.cashCollected).toBe(1000);
+    expect(q1.billedGross).toBe(0);
+    expect(q2.cashCollected).toBe(450);
+    expect(q2.billedGross).toBe(450);
+
+    const maple = usd.clientSummaries.find((c) => c.clientName === 'Maple Digital')!;
+    const bakery = usd.clientSummaries.find((c) => c.clientName === 'Corner Bakery')!;
+    expect(maple.cashCollected).toBe(1000);
+    expect(maple.meets1099Threshold).toBe(true);
+    expect(bakery.cashCollected).toBe(450);
+    expect(bakery.meets1099Threshold).toBe(false);
+    expect(usd.clientSummaries.some((c) => c.clientName.includes('OrgB'))).toBe(false);
+
+    // Readiness checks
+    const checkMap = new Map(summary.readinessChecks.map((c) => [c.id, c]));
+    expect(checkMap.get('business_name')?.status).toBe('pass');
+    expect(checkMap.get('business_tax_id')?.status).toBe('pass');
+    expect(checkMap.get('drafts_in_period')?.status).toBe('warn');
+    expect(checkMap.get('unpaid_invoices')?.status).toBe('info');
+    expect(checkMap.get('multi_currency_fx')?.status).toBe('info');
+
+    // Render printable PDF for both US & Canada profiles
+    const pdfUs = await renderTaxSummaryPdf(summary, 'us', '2026-12-28T10:00:00.000Z');
+    const pdfCa = await renderTaxSummaryPdf(summary, 'ca', '2026-12-28T10:00:00.000Z');
+    expect(pdfUs.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    expect(pdfUs.byteLength).toBeGreaterThan(1500);
+    expect(pdfCa.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    expect(pdfCa.byteLength).toBeGreaterThan(1500);
+  });
+
+  it('serializes client annual, quarterly, and tax-rate CSVs with UTF-8 BOM and OWASP formula neutralization', () => {
+    const clientCsv = serializeClientAnnualSummaryToCsv('2026', [
+      {
+        currencyCode: 'USD',
+        clientName: '=EVIL()',
+        clientCompany: '+Bad Co',
+        clientEmail: 'a@b.test',
+        clientTaxId: '12-3456789',
+        invoiceCount: 3,
+        paidCount: 2,
+        billedNet: 1200,
+        billedGross: 1290,
+        taxCollected: 90,
+        cashCollected: 850,
+        meets1099Threshold: true,
+      },
+    ]);
+    expect(clientCsv.startsWith(UTF8_BOM)).toBe(true);
+    expect(clientCsv.slice(1).split('\r\n')[0]).toBe(CLIENT_ANNUAL_SUMMARY_CSV_HEADERS.join(','));
+    expect(clientCsv).toContain("'=EVIL()");
+    expect(clientCsv).toContain("'+Bad Co");
+    expect(clientCsv).toContain('Yes');
+
+    const qCsv = serializeQuarterlyTaxToCsv('2026', [
+      {
+        currencyCode: 'CAD',
+        quarter: 'Q1',
+        label: 'Q1 (Jan–Mar)',
+        startDate: '2026-01-01',
+        endDate: '2026-03-31',
+        invoiceCount: 2,
+        billedNet: 1000,
+        billedGross: 1130,
+        taxCollected: 130,
+        cashCollected: 1130,
+      },
+    ]);
+    expect(qCsv.startsWith(UTF8_BOM)).toBe(true);
+    expect(qCsv.slice(1).split('\r\n')[0]).toBe(QUARTERLY_TAX_CSV_HEADERS.join(','));
+    expect(qCsv).toContain('1130.00');
+
+    const rCsv = serializeTaxRateBreakdownToCsv('2026', [
+      {
+        currencyCode: 'USD',
+        label: '8.875%',
+        invoiceCount: 4,
+        taxable: 4000,
+        tax: 355,
+      },
+    ]);
+    expect(rCsv.startsWith(UTF8_BOM)).toBe(true);
+    expect(rCsv.slice(1).split('\r\n')[0]).toBe(TAX_RATE_BREAKDOWN_CSV_HEADERS.join(','));
+    expect(rCsv).toContain('355.00');
+  });
+});
