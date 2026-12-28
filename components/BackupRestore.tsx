@@ -383,7 +383,7 @@ export function BackupRestore({
       const blob = await res.blob();
       const cd = res.headers.get('content-disposition') || '';
       const fnMatch = /filename="([^"]+)"/.exec(cd);
-      const filename = fnMatch?.[1] || `freeinvoice-export-pack-${zipYear}.zip`;
+      const filename = fnMatch?.[1] || `egretbill-export-pack-${zipYear}.zip`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

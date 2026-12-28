@@ -42,12 +42,12 @@ describe('Organic-Only GA4 Analytics & OpenAEO AI Referral Attribution', () => {
     vi.stubGlobal('window', {
       localStorage: localStorageMock,
       sessionStorage: sessionStorageMock,
-      location: { href: 'https://www.freeinvoice.live/pricing?promo=EARLY25' },
+      location: { href: 'https://www.egretbill.com/pricing?promo=EARLY25' },
       gtag: (...args: unknown[]) => {
         gtagCalls.push(args);
       },
     });
-    vi.stubGlobal('document', { title: 'Pricing | Free Invoice', referrer: '' });
+    vi.stubGlobal('document', { title: 'Pricing | EgretBill', referrer: '' });
   });
 
   it('sanitizes GA4 ID strictly and ignores legacy NEXT_PUBLIC_GOOGLE_ADS_ID env vars', () => {

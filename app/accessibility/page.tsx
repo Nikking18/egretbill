@@ -4,14 +4,14 @@ import { Accessibility, ArrowLeft, Mail } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
 export const metadata: Metadata = {
-  title: 'Accessibility Statement | Free Invoice Generator',
+  title: 'Accessibility Statement | EgretBill',
   description:
-    'Free Invoice WCAG 2.2 Level AA accessibility commitment, keyboard and screen-reader features, known limitations, and support@freeinvoice.live feedback contact.',
-  alternates: { canonical: 'https://www.freeinvoice.live/accessibility' },
+    'EgretBill WCAG 2.2 Level AA accessibility commitment, keyboard and screen-reader features, known limitations, and support@egretbill.com feedback contact.',
+  alternates: { canonical: 'https://www.egretbill.com/accessibility' },
 };
 
 const LAST_UPDATED = 'December 21, 2026';
-const SUPPORT_EMAIL = 'support@freeinvoice.live';
+const SUPPORT_EMAIL = 'support@egretbill.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -57,7 +57,7 @@ export default function AccessibilityPage() {
             </h1>
             <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              Free Invoice (<strong>freeinvoice.live</strong>) is committed to ensuring digital accessibility for
+              EgretBill (<strong>egretbill.com</strong>) is committed to ensuring digital accessibility for
               people with disabilities, aligned with the <strong>Web Content Accessibility Guidelines (WCAG) 2.2
               Level AA</strong>, ADA Title III best practices, and EN 301 549 / European Accessibility Act principles.
             </p>
@@ -98,7 +98,7 @@ export default function AccessibilityPage() {
 
           <Section title="3. Feedback &amp; assistance">
             <p>
-              If you encounter an accessibility barrier on freeinvoice.live or need an invoice workflow accommodation,
+              If you encounter an accessibility barrier on egretbill.com or need an invoice workflow accommodation,
               please contact us directly. We acknowledge accessibility requests within <strong>1–2 business days</strong>{' '}
               and prioritize fixes for blocking issues.
             </p>

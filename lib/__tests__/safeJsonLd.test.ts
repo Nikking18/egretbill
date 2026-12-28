@@ -20,8 +20,8 @@ describe('safeJsonLd', () => {
   it('preserves normal JSON-LD values intact', () => {
     const payload = {
       '@type': 'Organization',
-      name: 'Free Invoice',
-      url: 'https://www.freeinvoice.live',
+      name: 'EgretBill',
+      url: 'https://www.egretbill.com',
     };
 
     expect(JSON.parse(safeJsonLd(payload))).toEqual(payload);

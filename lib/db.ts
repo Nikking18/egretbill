@@ -1,7 +1,7 @@
 import { Client, ReusableItem, Invoice } from './types';
 import { localToday } from './calculations';
 
-const DB_NAME = 'FreeInvoiceGeneratorDB';
+const DB_NAME = 'EgretBillDB';
 const DB_VERSION = 1;
 
 const STORES = {

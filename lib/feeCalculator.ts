@@ -28,7 +28,7 @@ export interface FeeSavingsResult {
   feePerInvoice: number;
   annualFeeLeak: number;
   fiveYearFeeLeak: number;
-  freeInvoicePlatformFee: 0;
+  egretBillPlatformFee: 0;
   proAnnualCostUsd: 96;
   proYearsCovered: number;
   netAnnualSavingsVsPro: number;
@@ -120,7 +120,7 @@ export function calculateFeeSavings(input: FeeSavingsInput): FeeSavingsResult {
     feePerInvoice,
     annualFeeLeak,
     fiveYearFeeLeak,
-    freeInvoicePlatformFee: 0,
+    egretBillPlatformFee: 0,
     proAnnualCostUsd,
     proYearsCovered,
     netAnnualSavingsVsPro,

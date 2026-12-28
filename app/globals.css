@@ -336,7 +336,7 @@ input[type="range"].volt-range::-moz-range-thumb {
   scroll-margin-bottom: 100px;
 }
 
-/* Free Invoice Volt Ledger theme for Driver.js interactive product guide */
+/* EgretBill Volt Ledger theme for Driver.js interactive product guide */
 .driver-popover.fig-driver-popover {
   background-color: #ffffff;
   opacity: 1 !important;

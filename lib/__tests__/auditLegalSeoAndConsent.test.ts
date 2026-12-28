@@ -66,7 +66,7 @@ describe('Milestone M4: Privacy, Legal, GDPR Footer Consent, SEO & Copy Truth', 
 
   it('removes root alternates.canonical from app/layout.tsx while keeping homepage canonical on app/page.tsx', () => {
     expect(layoutMetadata.alternates?.canonical).toBeUndefined();
-    expect(homeMetadata.alternates?.canonical).toBe('https://www.freeinvoice.live');
+    expect(homeMetadata.alternates?.canonical).toBe('https://www.egretbill.com');
   });
 
   it('keeps /privacy and /dpa legally accurate with zero Google Ads, zero stale modal links, full storage/role inventory, and zero Stripe', () => {

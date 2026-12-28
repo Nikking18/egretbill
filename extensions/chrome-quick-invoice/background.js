@@ -8,11 +8,11 @@ chrome.runtime.onInstalled.addListener(async () => {
     await chrome.contextMenus.removeAll();
     chrome.contextMenus.create({
       id: MENU_ID,
-      title: 'Send to Free Invoice',
+      title: 'Send to EgretBill',
       contexts: ['selection'],
     });
   } catch (err) {
-    console.error('Free Invoice context menu setup failed:', err);
+    console.error('EgretBill context menu setup failed:', err);
   }
 });
 
@@ -29,7 +29,7 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
     await chrome.action.setBadgeText({ text: 'OK' });
     await chrome.alarms.create(CLEAR_BADGE_ALARM, { delayInMinutes: 0.5 });
   } catch (err) {
-    console.error('Free Invoice send-selection failed:', err);
+    console.error('EgretBill send-selection failed:', err);
   }
 });
 
@@ -38,6 +38,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   try {
     await chrome.action.setBadgeText({ text: '' });
   } catch (err) {
-    console.error('Free Invoice badge clear failed:', err);
+    console.error('EgretBill badge clear failed:', err);
   }
 });

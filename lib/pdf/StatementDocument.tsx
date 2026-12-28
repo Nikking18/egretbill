@@ -184,9 +184,9 @@ export function StatementDocument({
   return (
     <Document
       title={`Statement — ${client.name || 'Client'}`}
-      author={profile.name || 'freeinvoice.live'}
-      creator="freeinvoice.live"
-      producer="freeinvoice.live"
+      author={profile.name || 'egretbill.com'}
+      creator="egretbill.com"
+      producer="egretbill.com"
     >
       <Page size="A4" style={s.page}>
         <View style={s.frame}>

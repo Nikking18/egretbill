@@ -265,7 +265,7 @@ export async function POST(
       const sent = await sendInvoiceEmail({
         to: input.to,
         replyTo: businessEmail,
-        businessName: profile.name || ctx.organization.name || 'FreeInvoice User',
+        businessName: profile.name || ctx.organization.name || 'EgretBill User',
         invoiceNumber: invoice.invoiceNumber,
         amountFormatted,
         dueDateFormatted,

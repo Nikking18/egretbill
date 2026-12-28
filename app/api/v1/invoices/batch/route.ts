@@ -455,7 +455,7 @@ export async function POST(req: Request) {
         status: 200,
         headers: {
           'Content-Type': 'application/zip',
-          'Content-Disposition': `attachment; filename="freeinvoice-batch-${invRows.length}-invoices.zip"`,
+          'Content-Disposition': `attachment; filename="egretbill-batch-${invRows.length}-invoices.zip"`,
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         },
@@ -673,7 +673,7 @@ export async function POST(req: Request) {
         sent = await sendInvoiceEmail({
           to: recipient,
           replyTo: businessEmail,
-          businessName: effectiveProfile.name || ctx.organization.name || 'FreeInvoice User',
+          businessName: effectiveProfile.name || ctx.organization.name || 'EgretBill User',
           invoiceNumber: inv.invoiceNumber,
           amountFormatted,
           dueDateFormatted,

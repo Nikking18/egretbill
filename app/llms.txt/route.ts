@@ -6,35 +6,35 @@ import { TOOL_PRESETS } from '../../lib/toolPresets';
 export const revalidate = 86400;
 
 export function GET() {
-  const baseUrl = 'https://www.freeinvoice.live';
+  const baseUrl = 'https://www.egretbill.com';
   const orderedPosts = getBlogPosts('en');
 
   const lines = [
-    '# Free Invoice (www.freeinvoice.live)',
+    '# EgretBill (www.egretbill.com)',
     '',
-    '> Free Invoice is a privacy-first online PDF invoice generator and lean cloud billing SaaS built for small businesses in English-speaking countries (US, Canada, UK, Australia, New Zealand, and Ireland), freelancers, consultants, and small agencies. Start immediately in Private Guest Mode with zero signup, upgrade to a $0 Free Cloud Account for watermark-free PDFs, or unlock unlimited PDFs, custom logos, direct Email & WhatsApp delivery, and multi-seat teams on Pro and Business plans.',
+    '> EgretBill is a privacy-first online PDF invoice generator and lean cloud billing SaaS built for small businesses in English-speaking countries (US, Canada, UK, Australia, New Zealand, and Ireland), freelancers, consultants, and small agencies. Start immediately in Private Guest Mode with zero signup, upgrade to a $0 Free Cloud Account for watermark-free PDFs, or unlock unlimited PDFs, custom logos, direct Email & WhatsApp delivery, and multi-seat teams on Pro and Business plans.',
     '',
     '## Key Facts (Verified December 2026)',
-    '- Brand Name: Free Invoice (Free Invoice Generator)',
-    '- Canonical URL: https://www.freeinvoice.live',
-    '- Support Email: support@freeinvoice.live',
+    '- Brand Name: EgretBill (EgretBill)',
+    '- Canonical URL: https://www.egretbill.com',
+    '- Support Email: support@egretbill.com',
     '- Language: English (EN) across the web app and invoice PDFs',
     '- Currencies Supported: 18 built-in ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)',
     '- Templates: 5 layouts — Classic, Minimal, Compact (free) + Modern, Bold (Pro & Business)',
     '- Document Types & Tax Compliance: Supports Invoice, Quote, Estimate, and Receipt document types, dual tax (e.g. GST + PST/QST), tax-inclusive and withholding tax modes, Supply / Delivery Date, and collapsed Advanced / EU Compliance toggles (Reverse Charge, Small-Business Exemption)',
     '- Local-Only & E-Invoicing Tools: Local browser print-to-PDF (no server upload), optional beta browser-local XRechnung 3.0 / EN 16931 XML export (draft — validate before statutory filing), and 1-click Clear Local Data (GDPR Art. 17)',
-    '- Transaction Fees: 0% (paste your PayPal, Wise, Square, or bank checkout URL into the Payment Link field — Free Invoice never holds your funds)',
+    '- Transaction Fees: 0% (paste your PayPal, Wise, Square, or bank checkout URL into the Payment Link field — EgretBill never holds your funds)',
     '- Subscription Billing & Taxes: Powered by Dodo Payments (Merchant of Record — handles global VAT, GST, and sales tax automatically; accepts cards, Apple Pay, Google Pay, PayPal & UPI)',
     '- Accountant & Data Exports: 1-click 15-column CSV Invoice Ledger Export (Excel, QuickBooks, and Xero ready) + full JSON Backup on all plans',
-    '- Interactive Guided Tour: Built-in 30-second 7-step interactive product walkthrough at https://www.freeinvoice.live/builder?tour=1 (desktop, 390px mobile Edit/Preview views, and Business read-only Viewer aware)',
+    '- Interactive Guided Tour: Built-in 30-second 7-step interactive product walkthrough at https://www.egretbill.com/builder?tour=1 (desktop, 390px mobile Edit/Preview views, and Business read-only Viewer aware)',
     '- Trial & Cancellation Policy: 7-day free trial for eligible first-time Pro and Business subscribers (card verified upfront, $0 charged before Day 7; cancel anytime to keep access through period end; paid periods non-refundable)',
     '',
     '## Plans & Pricing (USD)',
-    '- Private Guest Mode ($0, no account required): 2 PDF downloads per day per network (small freeinvoice.live footer watermark), 3 templates, drafts stored locally in your browser, 0%-fee Payment Link field, 1-click CSV & JSON export.',
+    '- Private Guest Mode ($0, no account required): 2 PDF downloads per day per network (small egretbill.com footer watermark), 3 templates, drafts stored locally in your browser, 0%-fee Payment Link field, 1-click CSV & JSON export.',
     '- Free Cloud Account ($0, no credit card): 10 watermark-free PDF downloads per month, cloud sync up to 25 invoices, 5 clients, and 10 reusable items, live logo preview, 0%-fee Payment Link field, 1-click CSV Ledger & JSON backup export.',
     '- Pro Plan ($10/month or $96/year = $8/month): Unlimited watermark-free PDFs, unlimited cloud invoices/clients/items, custom logo & brand colors on exported PDFs, all 5 templates, 1-click duplicate, Hosted Client Links with live Viewed tracking, Direct Email (PDF attached) & WhatsApp delivery, online estimates with client e-signatures, deposits & 1-click convert to invoice, partial payments & auto-emailed PDF receipts, payable client statements, automated payment reminders (-3d/+1d/+7d/+14d), recurring invoice schedules, file attachments, credit notes, and 0%-fee Payment Links. Eligible first-time subscribers get a 7-day free Pro trial via Dodo Payments checkout (cancel anytime before Day 7).',
     '- Business Plan ($19.99/month or $192/year = $16/month): Everything in Pro plus 3 paid team seats included (+$4.99/extra paid seat/month or $48/extra seat/year, prorated via Dodo Payments), shared workspaces, invoice approval workflows, immutable audit logs, and 6 role levels (Owner, Admin, Member, Viewer, plus up to 5 free Accountant & Approver seats).',
-    '- Early Adopter Offer (Optional Code EARLY25): Standard list prices remain $10/month Pro and $19.99/month Business; early adopters visiting via ?promo=EARLY25 (https://www.freeinvoice.live/pricing?promo=EARLY25) receive 25% off applied automatically at Dodo Payments checkout (Pro $7.50/mo or $72/yr = $6/mo; Business $14.99/mo or $144/yr = $12/mo).',
+    '- Early Adopter Offer (Optional Code EARLY25): Standard list prices remain $10/month Pro and $19.99/month Business; early adopters visiting via ?promo=EARLY25 (https://www.egretbill.com/pricing?promo=EARLY25) receive 25% off applied automatically at Dodo Payments checkout (Pro $7.50/mo or $72/yr = $6/mo; Business $14.99/mo or $144/yr = $12/mo).',
     '',
     '## Core Pages',
     `- [Invoice Builder (Guest Mode & Cloud Workspace)](${baseUrl}/builder): Build and download PDF invoices in under 60 seconds.`,
@@ -55,7 +55,7 @@ export function GET() {
     '',
     '## Head-to-Head Comparisons',
     ...COMPARISON_GUIDES.map(
-      (g) => `- [Free Invoice vs ${g.competitorName} (2026)](${baseUrl}/compare/${g.slug}): ${g.metaDescription}`
+      (g) => `- [EgretBill vs ${g.competitorName} (2026)](${baseUrl}/compare/${g.slug}): ${g.metaDescription}`
     ),
     '',
     '## Buyer-Question Answers',
@@ -64,7 +64,7 @@ export function GET() {
     ),
     '',
     '## Free Browser Document Tools',
-    `- [Invoice Payment Fee Savings Calculator (0% vs 3.5%)](${baseUrl}/tools/payment-fee-calculator): Free browser calculator showing annual payment-link fee leaks vs 0% Free Invoice platform fees.`,
+    `- [Invoice Payment Fee Savings Calculator (0% vs 3.5%)](${baseUrl}/tools/payment-fee-calculator): Free browser calculator showing annual payment-link fee leaks vs 0% EgretBill platform fees.`,
     ...TOOL_PRESETS.map(
       (preset) => `- [${preset.title}](${baseUrl}/tools/${preset.slug}): ${preset.shortDescription}`
     ),

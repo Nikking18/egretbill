@@ -302,6 +302,6 @@ describe('serializeInvoicesToCsv', () => {
 
   it('builds a clean local ISO filename for downloads', () => {
     const filename = buildInvoicesCsvFilename(new Date(2026, 11, 18, 12, 0, 0));
-    expect(filename).toBe('freeinvoice-ledger-2026-12-18.csv');
+    expect(filename).toBe('egretbill-ledger-2026-12-18.csv');
   });
 });

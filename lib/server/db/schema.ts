@@ -158,7 +158,7 @@ export const organization = pgTable(
     emailPauseReason: text('email_pause_reason'),
     ftuChecklistDismissedAt: timestamp('ftu_checklist_dismissed_at', { withTimezone: true }),
     reviewLinkUrl: text('review_link_url'),
-    // R2b Stripe Connect direct client payments (0% FreeInvoice platform fee)
+    // R2b Stripe Connect direct client payments (0% EgretBill platform fee)
     stripeConnectAccountId: text('stripe_connect_account_id').unique(),
     stripeConnectChargesEnabled: boolean('stripe_connect_charges_enabled').notNull().default(false),
     stripeConnectPayoutsEnabled: boolean('stripe_connect_payouts_enabled').notNull().default(false),

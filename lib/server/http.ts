@@ -82,8 +82,8 @@ function safeOrigin(raw: string | undefined): string | null {
 
 function getTrustedOrigins(req: Request): Set<string> {
   const allowed = new Set<string>([
-    'https://www.freeinvoice.live',
-    'https://freeinvoice.live',
+    'https://www.egretbill.com',
+    'https://egretbill.com',
   ]);
 
   const candidates = [

@@ -1,8 +1,8 @@
 /**
- * Live Production QA & Security Watchdog for https://www.freeinvoice.live
+ * Live Production QA & Security Watchdog for https://www.egretbill.com
  * Runs daily in GitHub Actions (zero laptop needed, zero Guest PDF quota consumed).
  */
-const BASE_URL = (process.env.QA_BASE_URL || 'https://www.freeinvoice.live').replace(/\/$/, '');
+const BASE_URL = (process.env.QA_BASE_URL || 'https://www.egretbill.com').replace(/\/$/, '');
 
 const failures = [];
 const checks = [];
@@ -17,7 +17,7 @@ function record(name, ok, detail) {
 async function fetchText(url, opts = {}) {
   const res = await fetch(url, {
     redirect: 'follow',
-    headers: { 'user-agent': 'FreeInvoice-QA-Watchdog/1.0', ...(opts.headers || {}) },
+    headers: { 'user-agent': 'EgretBill-QA-Watchdog/1.0', ...(opts.headers || {}) },
     ...opts,
   });
   const text = await res.text();
@@ -25,7 +25,7 @@ async function fetchText(url, opts = {}) {
 }
 
 async function run() {
-  console.log(`=== Free Invoice Daily Cloud QA Watchdog (${BASE_URL}) ===`);
+  console.log(`=== EgretBill Daily Cloud QA Watchdog (${BASE_URL}) ===`);
 
   // 1. Sitemap + ALL indexed URLs (HTTP 200, 0 Stripe, OG image present)
   const sm = await fetchText(`${BASE_URL}/sitemap.xml`);

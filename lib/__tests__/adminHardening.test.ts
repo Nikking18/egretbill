@@ -492,7 +492,7 @@ describe('Admin Hardening: Webhooks, Postgres Audit Logs, SQL Aggregates, Pagina
 
     process.env.TURNSTILE_SECRET_KEY = secretTurnstile;
     process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = '0x4AAAAAA_sitekey';
-    process.env.TURNSTILE_HOSTNAMES = 'www.freeinvoice.live';
+    process.env.TURNSTILE_HOSTNAMES = 'www.egretbill.com';
     process.env.STRIPE_SECRET_KEY = secretStripe;
     process.env.STRIPE_WEBHOOK_SECRET = secretStripeWh;
     process.env.CRON_SECRET = secretCron;

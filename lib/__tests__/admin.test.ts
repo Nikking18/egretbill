@@ -49,7 +49,7 @@ describe('Founder Admin Panel: sole Super Admin lockdown & MRR calculations', ()
 
   it('requireAdminContext enforces 401 unauthenticated, 403 unverified or non-admin, and allows verified Super Admin', async () => {
     process.env.ADMIN_EMAILS = 'nikhilkhanpara@gmail.com';
-    const req = new Request('https://www.freeinvoice.live/api/admin/overview');
+    const req = new Request('https://www.egretbill.com/api/admin/overview');
 
     vi.spyOn(sessionMod, 'getAuthenticatedIdentity').mockResolvedValueOnce(null);
     await expect(requireAdminContext(req)).rejects.toMatchObject({

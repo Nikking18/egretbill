@@ -1,4 +1,4 @@
-export const FREE_INVOICE_BUILDER_URL = 'https://www.freeinvoice.live/builder';
+export const EGRETBILL_BUILDER_URL = 'https://www.egretbill.com/builder';
 
 export const EXT_CURRENCIES = [
   { code: 'USD', symbol: '$' },
@@ -192,5 +192,5 @@ export function buildPrefillUrl(fields = {}) {
   }
   if (fields.notes) params.set('sp_notes', cleanText(fields.notes, 240));
 
-  return `${FREE_INVOICE_BUILDER_URL}?${params.toString()}`;
+  return `${EGRETBILL_BUILDER_URL}?${params.toString()}`;
 }

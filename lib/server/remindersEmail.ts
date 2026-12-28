@@ -19,7 +19,7 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function sanitizeHeaderText(raw: string, fallback = 'FreeInvoice'): string {
+function sanitizeHeaderText(raw: string, fallback = 'EgretBill'): string {
   const cleaned = raw.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').trim();
   return (cleaned || fallback).slice(0, 120);
 }
@@ -29,8 +29,8 @@ function resolveFromAddress(businessName: string): string {
   if (explicit) return explicit;
   const legacy = process.env.EMAIL_FROM_INVOICES?.trim();
   if (legacy) return legacy;
-  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.freeinvoice.live';
-  return `${sanitizeHeaderText(businessName)} via FreeInvoice <invoices@${fromDomain}>`;
+  const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
+  return `${sanitizeHeaderText(businessName)} via EgretBill <invoices@${fromDomain}>`;
 }
 
 function interpolateReminderTemplate(
@@ -214,7 +214,7 @@ export async function sendReminderEmail(params: {
     safePaymentLink ? `Pay online: ${safePaymentLink}` : '',
     '',
     `If you have already sent payment, thank you and please disregard this reminder.`,
-    `Sent via FreeInvoice (https://www.freeinvoice.live).`,
+    `Sent via EgretBill (https://www.egretbill.com).`,
   ]
     .filter((line) => line !== undefined)
     .join('\n');
@@ -247,7 +247,7 @@ export async function sendReminderEmail(params: {
       </div>
       <p style="margin:24px 0 0;font-size:12px;color:#6b7280;line-height:1.5;border-top:1px solid #e5e7eb;padding-top:12px;">
         If you have already paid this invoice, please disregard this reminder.
-        Sent via <a href="https://www.freeinvoice.live" style="color:#6b7280;">freeinvoice.live</a>.
+        Sent via <a href="https://www.egretbill.com" style="color:#6b7280;">egretbill.com</a>.
       </p>
     </div>
   `;
@@ -331,7 +331,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
     `View & download invoice: ${safeHostedUrl}`,
     safePaymentLink ? `Pay online: ${safePaymentLink}` : '',
     '',
-    `Sent via FreeInvoice (https://www.freeinvoice.live).`,
+    `Sent via EgretBill (https://www.egretbill.com).`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -362,7 +362,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
         <a href="${escapeHtml(safeHostedUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:4px;font-weight:700;font-size:14px;">View &amp; Download Invoice</a>
       </div>
       <p style="margin:24px 0 0;font-size:12px;color:#6b7280;line-height:1.5;border-top:1px solid #e5e7eb;padding-top:12px;">
-        Sent via <a href="https://www.freeinvoice.live" style="color:#6b7280;">freeinvoice.live</a>.
+        Sent via <a href="https://www.egretbill.com" style="color:#6b7280;">egretbill.com</a>.
       </p>
     </div>
   `;

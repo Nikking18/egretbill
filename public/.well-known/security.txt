@@ -1,5 +1,5 @@
-Contact: mailto:support@freeinvoice.live
+Contact: mailto:support@egretbill.com
 Expires: 2027-12-22T00:00:00.000Z
 Preferred-Languages: en, de
-Canonical: https://www.freeinvoice.live/.well-known/security.txt
-Policy: https://www.freeinvoice.live/dpa
+Canonical: https://www.egretbill.com/.well-known/security.txt
+Policy: https://www.egretbill.com/dpa

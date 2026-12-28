@@ -4,14 +4,14 @@ import { ArrowLeft, Mail, ShieldCheck } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy | Free Invoice Generator',
+  title: 'Privacy Policy | EgretBill',
   description:
-    'How freeinvoice.live handles your invoice data in Private Guest Mode and optional Cloud Accounts, PDF generation, service providers, and GDPR/CCPA rights.',
-  alternates: { canonical: 'https://www.freeinvoice.live/privacy' },
+    'How egretbill.com handles your invoice data in Private Guest Mode and optional Cloud Accounts, PDF generation, service providers, and GDPR/CCPA rights.',
+  alternates: { canonical: 'https://www.egretbill.com/privacy' },
 };
 
 const LAST_UPDATED = 'December 26, 2026';
-const SUPPORT_EMAIL = 'support@freeinvoice.live';
+const SUPPORT_EMAIL = 'support@egretbill.com';
 const FEEDBACK_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header';
 
@@ -59,7 +59,7 @@ export default function PrivacyPolicyPage() {
             </h1>
             <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              This policy explains how Free Invoice (<strong>freeinvoice.live</strong>, &quot;we&quot;, &quot;us&quot;)
+              This policy explains how EgretBill (<strong>egretbill.com</strong>, &quot;we&quot;, &quot;us&quot;)
               handles your information. In Private Guest Mode, your invoices stay in your browser and PDFs are created
               ephemerally without being stored. If you optionally sign in with a passwordless email verification code, we
               store your workspace data securely so it syncs across devices.
@@ -129,11 +129,11 @@ export default function PrivacyPolicyPage() {
           </Section>
 
           <Section title="5. Service providers">
-            <p>We rely on vetted infrastructure providers to operate freeinvoice.live:</p>
+            <p>We rely on vetted infrastructure providers to operate egretbill.com:</p>
             <ul className="list-disc pl-5 space-y-1.5">
               <li>
                 <strong>Clerk:</strong> passwordless email authentication and secure session management (served via{' '}
-                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">clerk.freeinvoice.live</code>).
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">clerk.egretbill.com</code>).
               </li>
               <li>
                 <strong>Dodo Payments (Merchant of Record):</strong> payment processing, global sales tax/VAT/GST
@@ -179,7 +179,7 @@ export default function PrivacyPolicyPage() {
               </li>
             </ul>
             <p>
-              Optional external links on the site (Product Hunt, the Free Invoice LinkedIn Company Page, and our
+              Optional external links on the site (Product Hunt, the EgretBill LinkedIn Company Page, and our
               optional Product Feedback Form on Google Forms) are operated by those third parties under their own
               privacy policies.
             </p>
@@ -316,7 +316,7 @@ export default function PrivacyPolicyPage() {
                   Official Privacy &amp; Support Contact
                 </p>
                 <p className="text-sm font-semibold text-slate-900">
-                  Free Invoice (freeinvoice.live) ·{' '}
+                  EgretBill (egretbill.com) ·{' '}
                   <a
                     href={`mailto:${SUPPORT_EMAIL}`}
                     className="text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
@@ -353,7 +353,7 @@ export default function PrivacyPolicyPage() {
 
           <Section id="data-processing" title="9. Data processing &amp; international transfers (GDPR / UK GDPR)">
             <p>
-              When you use optional Cloud Accounts or paid subscriptions, Free Invoice acts as a data processor for
+              When you use optional Cloud Accounts or paid subscriptions, EgretBill acts as a data processor for
               your client and invoice records and relies on vetted sub-processors including{' '}
               <strong>Clerk</strong> (authentication), <strong>Dodo Payments</strong> (Merchant of Record billing and
               global tax compliance), <strong>Neon</strong> (cloud Postgres), <strong>Vercel</strong> (hosting and
@@ -385,7 +385,7 @@ export default function PrivacyPolicyPage() {
           <Section id="chrome-extension" title="10. Chrome browser extension (Quick Invoice)">
             <p>
               Our optional Chrome browser extension,{' '}
-              <strong>Free Invoice — Quick Invoice &amp; Tax Calculator</strong>, runs entirely on your device. It
+              <strong>EgretBill — Quick Invoice &amp; Tax Calculator</strong>, runs entirely on your device. It
               performs <strong>zero automatic data collection</strong>, includes no analytics or tracking scripts, never
               reads your browsing history, never reads webpages in the background, and requests zero host permissions.
             </p>
@@ -397,21 +397,21 @@ export default function PrivacyPolicyPage() {
                 so your progress stays intact when you reopen the popup.
               </li>
               <li>
-                <strong>contextMenus:</strong> adds the right-click <em>Send to Free Invoice</em> menu item so only
+                <strong>contextMenus:</strong> adds the right-click <em>Send to EgretBill</em> menu item so only
                 text you explicitly highlight is parsed in-memory on your device.
               </li>
               <li>
                 <strong>alarms:</strong> clears the brief &quot;OK&quot; confirmation badge on the toolbar icon
-                roughly 30 seconds after you trigger <em>Send to Free Invoice</em>.
+                roughly 30 seconds after you trigger <em>Send to EgretBill</em>.
               </li>
             </ul>
             <p>
               Calculated totals, timer entries, or highlighted text are passed via URL parameters to{' '}
               <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">
-                https://www.freeinvoice.live/builder
+                https://www.egretbill.com/builder
               </code>{' '}
               <strong>only</strong> when you explicitly click a button inside the popup or select{' '}
-              <em>Send to Free Invoice</em> from the right-click menu.
+              <em>Send to EgretBill</em> from the right-click menu.
             </p>
           </Section>
 
@@ -429,7 +429,7 @@ export default function PrivacyPolicyPage() {
               for security reporting.
             </p>
             <p>
-              <strong>Children&apos;s Privacy:</strong> Free Invoice is intended for adults (18+) and business users.
+              <strong>Children&apos;s Privacy:</strong> EgretBill is intended for adults (18+) and business users.
               We do not knowingly collect personal information from anyone under 18. If you believe a minor has created
               an account, email{' '}
               <a href={`mailto:${SUPPORT_EMAIL}`} className="text-emerald-700 underline font-medium">

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const INDEXNOW_HOST = 'www.freeinvoice.live';
+export const INDEXNOW_HOST = 'www.egretbill.com';
 export const INDEXNOW_ORIGIN = `https://${INDEXNOW_HOST}`;
 export const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow';
 export const SITEMAP_URL = `${INDEXNOW_ORIGIN}/sitemap.xml`;
@@ -97,7 +97,7 @@ async function main() {
   const { key, filename } = findIndexNowKey();
 
   const sitemapRes = await fetch(SITEMAP_URL, {
-    headers: { 'user-agent': 'FreeInvoice-IndexNow/1.0' },
+    headers: { 'user-agent': 'EgretBill-IndexNow/1.0' },
   });
   if (!sitemapRes.ok) {
     throw new Error(`Failed to fetch ${SITEMAP_URL}: HTTP ${sitemapRes.status}`);
@@ -136,7 +136,7 @@ async function main() {
   // Verify the live key file returns HTTP 200 directly (no redirect) with exact key body
   const keyRes = await fetch(payload.keyLocation, {
     redirect: 'manual',
-    headers: { 'user-agent': 'FreeInvoice-IndexNow/1.0' },
+    headers: { 'user-agent': 'EgretBill-IndexNow/1.0' },
   });
   const keyBody = await keyRes.text();
   if (keyRes.status !== 200 || keyBody !== key) {
@@ -149,7 +149,7 @@ async function main() {
     method: 'POST',
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'user-agent': 'FreeInvoice-IndexNow/1.0',
+      'user-agent': 'EgretBill-IndexNow/1.0',
     },
     body: JSON.stringify(payload),
   });

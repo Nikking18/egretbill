@@ -9,7 +9,7 @@ export interface PricingFaqItem {
 
 export const PRICING_FAQS: readonly PricingFaqItem[] = [
   {
-    q: 'Can I keep using FreeInvoice without creating an account?',
+    q: 'Can I keep using EgretBill without creating an account?',
     a: 'Yes. Private Guest Mode requires zero sign-up. You can create and download up to 2 watermarked PDFs per day with drafts saved locally in your browser.',
   },
   {
@@ -18,7 +18,7 @@ export const PRICING_FAQS: readonly PricingFaqItem[] = [
   },
   {
     q: 'What payment methods and tax receipts are supported?',
-    a: 'Subscriptions are billed by Dodo Payments as our Merchant of Record. Pay with global cards, Apple Pay, Google Pay, PayPal, or UPI with automatic VAT, GST, and sales-tax receipts. For the invoices you send to clients, paste your own checkout URL into the Payment Link field — FreeInvoice charges 0% fees and never holds your funds.',
+    a: 'Subscriptions are billed by Dodo Payments as our Merchant of Record. Pay with global cards, Apple Pay, Google Pay, PayPal, or UPI with automatic VAT, GST, and sales-tax receipts. For the invoices you send to clients, paste your own checkout URL into the Payment Link field — EgretBill charges 0% fees and never holds your funds.',
   },
   {
     q: 'How does Business team seat pricing work?',

@@ -75,8 +75,8 @@ describe('IndexNow setup', () => {
         <url><loc>
           ${INDEXNOW_ORIGIN}/guides?a=1&amp;b=2
         </loc></url>
-        <url><loc>https://freeinvoice.live/</loc></url>
-        <url><loc>https://www.freeinvoice.live.evil.com/phish</loc></url>
+        <url><loc>https://egretbill.com/</loc></url>
+        <url><loc>https://www.egretbill.com.evil.com/phish</loc></url>
         <url><loc>https://example.com/other</loc></url>
       </urlset>`;
 

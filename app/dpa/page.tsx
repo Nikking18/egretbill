@@ -4,14 +4,14 @@ import { ArrowLeft, Mail, Printer, ShieldCheck } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
 export const metadata: Metadata = {
-  title: 'GDPR DPA & Security Overview | Free Invoice Generator',
+  title: 'GDPR DPA & Security Overview | EgretBill',
   description:
-    'GDPR Art. 28 Data Processing Addendum, sub-processor list, security controls, zero-DB Guest Mode, and EU/UK SCC safeguards for freeinvoice.live.',
-  alternates: { canonical: 'https://www.freeinvoice.live/dpa' },
+    'GDPR Art. 28 Data Processing Addendum, sub-processor list, security controls, zero-DB Guest Mode, and EU/UK SCC safeguards for egretbill.com.',
+  alternates: { canonical: 'https://www.egretbill.com/dpa' },
 };
 
 const LAST_UPDATED = 'December 26, 2026';
-const SUPPORT_EMAIL = 'support@freeinvoice.live';
+const SUPPORT_EMAIL = 'support@egretbill.com';
 const SIGNED_DPA_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Signed%20DPA%20Request`;
 
 const SUB_PROCESSORS = [
@@ -19,7 +19,7 @@ const SUB_PROCESSORS = [
     name: 'Clerk',
     purpose: 'Passwordless email authentication, session cookies, and SSO management.',
     data: 'Email address, display name, auth metadata, session tokens.',
-    location: 'United States / Global edge (clerk.freeinvoice.live)',
+    location: 'United States / Global edge (clerk.egretbill.com)',
   },
   {
     name: 'Dodo Payments',
@@ -74,19 +74,19 @@ const SUB_PROCESSORS = [
 const GDPR_RIGHTS = [
   {
     right: 'Art. 15 — Access',
-    action: 'View workspace records directly in-app or request a full account summary via support@freeinvoice.live (completed within 7 business days; statutory max 30 days).',
+    action: 'View workspace records directly in-app or request a full account summary via support@egretbill.com (completed within 7 business days; statutory max 30 days).',
   },
   {
     right: 'Art. 16 — Rectification',
-    action: 'Edit business profile, clients, line items, and draft/saved invoices anytime directly in the builder, or email support@freeinvoice.live for account metadata updates.',
+    action: 'Edit business profile, clients, line items, and draft/saved invoices anytime directly in the builder, or email support@egretbill.com for account metadata updates.',
   },
   {
     right: 'Art. 17 — Erasure',
-    action: 'Guest Mode: click Clear Local Data in /builder’s Privacy notice (see /privacy) or clear browser storage. Cloud Mode: delete individual records in-app or email support@freeinvoice.live for full account & logo deletion (within 7 business days; statutory max 30 days).',
+    action: 'Guest Mode: click Clear Local Data in /builder’s Privacy notice (see /privacy) or clear browser storage. Cloud Mode: delete individual records in-app or email support@egretbill.com for full account & logo deletion (within 7 business days; statutory max 30 days).',
   },
   {
     right: 'Art. 18 — Restriction',
-    action: 'Switch to Local-Only mode (no cloud sync) or email support@freeinvoice.live to request temporary processing restriction while a request is reviewed.',
+    action: 'Switch to Local-Only mode (no cloud sync) or email support@egretbill.com to request temporary processing restriction while a request is reviewed.',
   },
   {
     right: 'Art. 20 — Portability',
@@ -94,7 +94,7 @@ const GDPR_RIGHTS = [
   },
   {
     right: 'Art. 21 — Objection',
-    action: 'Click Decline optional (or press Escape) in the Cookie Preferences banner, reopen preferences via footer anytime, or email support@freeinvoice.live to object to legitimate-interest processing.',
+    action: 'Click Decline optional (or press Escape) in the Cookie Preferences banner, reopen preferences via footer anytime, or email support@egretbill.com to object to legitimate-interest processing.',
   },
   {
     right: 'Art. 77 — Complaint',
@@ -168,10 +168,10 @@ export default function DpaSecurityPage() {
               Data Processing Addendum &amp; Security Overview
             </h1>
             <p className="text-xs font-mono text-slate-500">
-              Effective / Last updated: {LAST_UPDATED} · Applies to freeinvoice.live
+              Effective / Last updated: {LAST_UPDATED} · Applies to egretbill.com
             </p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              This printable addendum summarizes how Free Invoice (<strong>freeinvoice.live</strong>, operated as an
+              This printable addendum summarizes how EgretBill (<strong>egretbill.com</strong>, operated as an
               independent web SaaS from India) processes personal data on behalf of business customers using optional
               Cloud Accounts, and documents the technical and organizational security controls protecting your workspace.
             </p>
@@ -226,8 +226,8 @@ export default function DpaSecurityPage() {
             <ul className="list-disc pl-5 space-y-1.5">
               <li>
                 <strong>Roles:</strong> For optional Cloud Workspaces, you (the customer) act as the{' '}
-                <strong>Data Controller</strong> and Free Invoice acts as the <strong>Data Processor</strong> for the
-                client and invoice records you upload. In Guest Mode, Free Invoice does not store your drafts on its
+                <strong>Data Controller</strong> and EgretBill acts as the <strong>Data Processor</strong> for the
+                client and invoice records you upload. In Guest Mode, EgretBill does not store your drafts on its
                 servers.
               </li>
               <li>
@@ -250,7 +250,7 @@ export default function DpaSecurityPage() {
           <Section id="sub-processors" title="4. Authorized sub-processor register">
             <p>
               We engage the following vetted infrastructure sub-processors under written data-protection commitments to
-              operate <strong>freeinvoice.live</strong>:
+              operate <strong>egretbill.com</strong>:
             </p>
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left border-collapse text-xs">
@@ -340,7 +340,7 @@ export default function DpaSecurityPage() {
 
           <Section id="rights-retention" title="6. GDPR rights matrix, retention &amp; international transfers">
             <p>
-              <strong>EU / UK international transfers &amp; SCCs:</strong> Free Invoice is an independent solo web SaaS
+              <strong>EU / UK international transfers &amp; SCCs:</strong> EgretBill is an independent solo web SaaS
               operated from <strong>India</strong>, and our sub-processors operate cloud infrastructure across regions
               including the United States and European Union. Cross-border transfers outside the EEA, UK, or Switzerland
               rely on applicable transfer mechanisms provided by our sub-processors, including EU Standard Contractual
@@ -384,7 +384,7 @@ export default function DpaSecurityPage() {
             </div>
             <p>
               <strong>Personal data breach notification:</strong> In the event of a confirmed personal data breach
-              affecting your Cloud Workspace records, Free Invoice will notify affected Workspace Owners without undue
+              affecting your Cloud Workspace records, EgretBill will notify affected Workspace Owners without undue
               delay (and no later than 72 hours after confirmation where feasible) with available details of scope,
               mitigation, and next steps.
             </p>
@@ -402,7 +402,7 @@ export default function DpaSecurityPage() {
 
           <Section id="signed-dpa" title="7. Operator &amp; statutory / DPA inquiries">
             <p>
-              <strong>Operator:</strong> Free Invoice (<strong>freeinvoice.live</strong>) is an independent solo web
+              <strong>Operator:</strong> EgretBill (<strong>egretbill.com</strong>) is an independent solo web
               software service operated from <strong>India</strong>. We do not list a fake entity or placeholder street
               address. Formal legal, operator, statutory/Impressum, security, privacy, and countersigned DPA inquiries
               are answered directly via{' '}
@@ -420,7 +420,7 @@ export default function DpaSecurityPage() {
                   Countersigned DPA &amp; Security Inquiries
                 </p>
                 <p className="text-sm font-semibold text-slate-900">
-                  Free Invoice (freeinvoice.live) ·{' '}
+                  EgretBill (egretbill.com) ·{' '}
                   <a
                     href={SIGNED_DPA_MAILTO}
                     className="text-emerald-800 underline underline-offset-2 hover:text-emerald-950"

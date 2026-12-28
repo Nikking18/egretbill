@@ -122,7 +122,7 @@ export class ByoLinkProvider implements PaymentProvider {
     throw new ApiError(
       400,
       'invalid_action',
-      'BYO payment links settle outside FreeInvoice. Issue the refund in your payment provider and record a credit note or refund here.'
+      'BYO payment links settle outside EgretBill. Issue the refund in your payment provider and record a credit note or refund here.'
     );
   }
 
@@ -206,7 +206,7 @@ function inferPaymentMethodType(obj: Record<string, unknown>): 'card' | 'ach' | 
 }
 
 /**
- * Stripe Connect Direct Charge adapter (0% FreeInvoice platform fee, zero card storage, zero custody).
+ * Stripe Connect Direct Charge adapter (0% EgretBill platform fee, zero card storage, zero custody).
  * Fails closed with 503 billing_unavailable whenever unconfigured or missing connectedAccountId.
  */
 export class StripeConnectProvider implements PaymentProvider {

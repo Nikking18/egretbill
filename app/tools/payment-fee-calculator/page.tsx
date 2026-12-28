@@ -6,20 +6,20 @@ import { MarketingHeader } from '../../../components/MarketingHeader';
 import { SiteFooter } from '../../../components/SiteFooter';
 import { safeJsonLd } from '../../../lib/safeJsonLd';
 
-const PAGE_URL = 'https://www.freeinvoice.live/tools/payment-fee-calculator';
+const PAGE_URL = 'https://www.egretbill.com/tools/payment-fee-calculator';
 
 const CALCULATOR_FAQS = [
   {
-    q: 'Does Free Invoice take a percentage cut on my invoices?',
-    a: 'No. Free Invoice charges a 0% platform fee on every tier — Guest ($0), Free Cloud ($0), Pro ($10/mo), and Business ($19.99/mo). You paste your own Payment Link or bank transfer instructions directly on the invoice.',
+    q: 'Does EgretBill take a percentage cut on my invoices?',
+    a: 'No. EgretBill charges a 0% platform fee on every tier — Guest ($0), Free Cloud ($0), Pro ($10/mo), and Business ($19.99/mo). You paste your own Payment Link or bank transfer instructions directly on the invoice.',
   },
   {
     q: 'If I add a card link, do I still pay my external processor fee?',
-    a: 'Yes. Free Invoice adds zero markup, so you keep 100% of what your bank or payment processor settles. Switching regular B2B clients to ACH, Interac e-Transfer, Faster Payments, PayID, or direct bank transfer is how small businesses capture the full savings shown above.',
+    a: 'Yes. EgretBill adds zero markup, so you keep 100% of what your bank or payment processor settles. Switching regular B2B clients to ACH, Interac e-Transfer, Faster Payments, PayID, or direct bank transfer is how small businesses capture the full savings shown above.',
   },
   {
     q: 'How much does a 3.5% invoice fee actually cost per year?',
-    a: 'At $60,000 in annual billed revenue, a 3.5% fee takes $2,100 per year ($10,500 over 5 years) directly out of your net profit — enough to pay for over 21 years of Free Invoice Pro ($96/yr billed yearly).',
+    a: 'At $60,000 in annual billed revenue, a 3.5% fee takes $2,100 per year ($10,500 over 5 years) directly out of your net profit — enough to pay for over 21 years of EgretBill Pro ($96/yr billed yearly).',
   },
   {
     q: 'Does this calculator send my revenue numbers to a server?',
@@ -28,22 +28,22 @@ const CALCULATOR_FAQS = [
 ] as const;
 
 export const metadata: Metadata = {
-  title: 'Invoice Payment Fee Calculator — 0% vs 3.5% | Free Invoice',
+  title: 'Invoice Payment Fee Calculator — 0% vs 3.5% | EgretBill',
   description:
-    'Free browser calculator showing how much 2.9%–3.5% invoice payment fees cost your business every year vs 0% platform fees on Free Invoice.',
+    'Free browser calculator showing how much 2.9%–3.5% invoice payment fees cost your business every year vs 0% platform fees on EgretBill.',
   openGraph: {
-    title: 'Invoice Payment Fee Savings Calculator (0% vs 3.5%) | Free Invoice',
+    title: 'Invoice Payment Fee Savings Calculator (0% vs 3.5%) | EgretBill',
     description:
-      'Calculate your annual and 5-year fee leak from 2.9%–3.5% payment links and compare against 0% Free Invoice platform fees.',
+      'Calculate your annual and 5-year fee leak from 2.9%–3.5% payment links and compare against 0% EgretBill platform fees.',
     url: PAGE_URL,
-    siteName: 'Free Invoice',
+    siteName: 'EgretBill',
     type: 'website',
     images: [
       {
-        url: 'https://www.freeinvoice.live/opengraph-image',
+        url: 'https://www.egretbill.com/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'Free Invoice — Payment Fee Savings Calculator',
+        alt: 'EgretBill — Payment Fee Savings Calculator',
       },
     ],
   },
@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     title: 'Invoice Payment Fee Calculator — 0% vs 3.5% Fees',
     description:
       'See how much 2.9%–3.5% invoice fees cost you every year — runs locally in your browser with zero signup.',
-    images: ['https://www.freeinvoice.live/twitter-image'],
+    images: ['https://www.egretbill.com/twitter-image'],
   },
   alternates: {
     canonical: PAGE_URL,
@@ -64,8 +64,8 @@ export default function PaymentFeeCalculatorPage() {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.freeinvoice.live' },
-      { '@type': 'ListItem', position: 2, name: 'Free Tools', item: 'https://www.freeinvoice.live/tools' },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.egretbill.com' },
+      { '@type': 'ListItem', position: 2, name: 'Free Tools', item: 'https://www.egretbill.com/tools' },
       { '@type': 'ListItem', position: 3, name: 'Payment Fee Calculator', item: PAGE_URL },
     ],
   };
@@ -73,13 +73,13 @@ export default function PaymentFeeCalculatorPage() {
   const appJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
-    name: 'Free Invoice Payment Fee Savings Calculator',
+    name: 'EgretBill Payment Fee Savings Calculator',
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web',
     url: PAGE_URL,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     description:
-      'Calculate annual and 5-year invoicing payment fee leaks at 2.9%–3.5% vs 0% Free Invoice platform fees.',
+      'Calculate annual and 5-year invoicing payment fee leaks at 2.9%–3.5% vs 0% EgretBill platform fees.',
   };
 
   const faqJsonLd = {
@@ -152,7 +152,7 @@ export default function PaymentFeeCalculatorPage() {
                 <span>2. Keep card links optional</span>
               </p>
               <p>
-                Paste your own checkout link into Free Invoice&apos;s Payment Link field as a
+                Paste your own checkout link into EgretBill&apos;s Payment Link field as a
                 convenience fallback rather than paying 3.5% on $5,000+ repeat retainers.
               </p>
             </div>

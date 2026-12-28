@@ -199,7 +199,7 @@ export async function PATCH(
             emailSendingPaused: input.paused,
             emailPauseReason: input.paused
               ? input.reason?.trim() ||
-                'Email sending has been temporarily paused by Free Invoice Support. Please contact support@freeinvoice.live.'
+                'Email sending has been temporarily paused by EgretBill Support. Please contact support@egretbill.com.'
               : null,
             updatedAt: now,
           })

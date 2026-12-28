@@ -11,9 +11,9 @@ const OUTPUT_ZIP = path.join(
   'Users',
   'nikhi',
   'Documents',
-  'FreeInvoice-Chrome-Extension',
+  'EgretBill-Chrome-Extension',
   'READY-TO-UPLOAD',
-  'freeinvoice-quick-invoice-v1.0.0.zip',
+  'egretbill-quick-invoice-v1.0.0.zip',
 );
 
 const EXTENSION_FILES = [

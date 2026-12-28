@@ -178,7 +178,7 @@ function resolveAppBaseUrl(): string {
   const raw =
     process.env.NEXT_PUBLIC_APP_URL?.trim() ||
     process.env.BETTER_AUTH_URL?.trim() ||
-    'https://www.freeinvoice.live';
+    'https://www.egretbill.com';
   return raw.replace(/\/+$/, '');
 }
 
@@ -338,7 +338,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       )
       .limit(1);
     const meta = {
-      name: profile?.name?.trim() || fallbackName || 'FreeInvoice',
+      name: profile?.name?.trim() || fallbackName || 'EgretBill',
       replyTo: profile?.emailVerified && profile.email ? profile.email.trim() : undefined,
     };
     profileNameCache.set(orgId, meta);

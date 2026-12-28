@@ -25,12 +25,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!post) {
     return {
-      title: 'Article Not Found - Free Invoice Generator',
+      title: 'Article Not Found - EgretBill',
     };
   }
 
   const publishedDate = toIsoDate(post.date);
-  const pageTitle = post.metaTitle ?? `${post.title} | Free Invoice`;
+  const pageTitle = post.metaTitle ?? `${post.title} | EgretBill`;
   const pageDescription = post.metaDescription ?? post.summary;
 
   return {
@@ -45,22 +45,22 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       'tax invoice best practices',
       post.title.toLowerCase(),
     ],
-    authors: [{ name: 'Free Invoice Editorial Team', url: 'https://www.freeinvoice.live' }],
+    authors: [{ name: 'EgretBill Editorial Team', url: 'https://www.egretbill.com' }],
     openGraph: {
       title: pageTitle,
       description: pageDescription,
-      url: `https://www.freeinvoice.live/blog/${post.slug}`,
-      siteName: 'Free Invoice',
+      url: `https://www.egretbill.com/blog/${post.slug}`,
+      siteName: 'EgretBill',
       type: 'article',
       publishedTime: publishedDate,
       modifiedTime: publishedDate,
-      authors: ['Free Invoice Editorial Team'],
+      authors: ['EgretBill Editorial Team'],
       images: [
         {
-          url: 'https://www.freeinvoice.live/opengraph-image',
+          url: 'https://www.egretbill.com/opengraph-image',
           width: 1200,
           height: 630,
-          alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+          alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
         },
       ],
     },
@@ -68,10 +68,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: 'summary_large_image',
       title: pageTitle,
       description: pageDescription,
-      images: ['https://www.freeinvoice.live/twitter-image'],
+      images: ['https://www.egretbill.com/twitter-image'],
     },
     alternates: {
-      canonical: `https://www.freeinvoice.live/blog/${post.slug}`,
+      canonical: `https://www.egretbill.com/blog/${post.slug}`,
     },
   };
 }
@@ -91,27 +91,27 @@ export default async function BlogPostPage({ params }: PageProps) {
     '@type': 'BlogPosting',
     headline: post.title,
     description: post.summary,
-    image: 'https://www.freeinvoice.live/opengraph-image',
+    image: 'https://www.egretbill.com/opengraph-image',
     datePublished: publishedDate,
     dateModified: publishedDate,
     inLanguage: 'en-US',
     articleSection: post.category,
     author: {
       '@type': 'Organization',
-      name: 'Free Invoice Editorial Team',
-      url: 'https://www.freeinvoice.live',
+      name: 'EgretBill Editorial Team',
+      url: 'https://www.egretbill.com',
     },
     publisher: {
       '@type': 'Organization',
-      name: 'Free Invoice Generator',
+      name: 'EgretBill',
       logo: {
         '@type': 'ImageObject',
-        url: 'https://www.freeinvoice.live/favicon.png',
+        url: 'https://www.egretbill.com/favicon.png',
       },
     },
     'mainEntityOfPage': {
       '@type': 'WebPage',
-      '@id': `https://www.freeinvoice.live/blog/${post.slug}`,
+      '@id': `https://www.egretbill.com/blog/${post.slug}`,
     },
   };
 
@@ -123,19 +123,19 @@ export default async function BlogPostPage({ params }: PageProps) {
         '@type': 'ListItem',
         position: 1,
         name: 'Home',
-        item: 'https://www.freeinvoice.live',
+        item: 'https://www.egretbill.com',
       },
       {
         '@type': 'ListItem',
         position: 2,
         name: 'Blog & Invoicing Guides',
-        item: 'https://www.freeinvoice.live/blog',
+        item: 'https://www.egretbill.com/blog',
       },
       {
         '@type': 'ListItem',
         position: 3,
         name: post.title,
-        item: `https://www.freeinvoice.live/blog/${post.slug}`,
+        item: `https://www.egretbill.com/blog/${post.slug}`,
       },
     ],
   };

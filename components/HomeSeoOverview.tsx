@@ -3,8 +3,8 @@ import { ArrowRight, CheckCircle2, Lock, Mail, Users } from 'lucide-react';
 
 export const HOME_FAQS = [
   {
-    q: 'Is Free Invoice really free without creating an account?',
-    a: 'Yes. Private Guest Mode requires zero registration and zero credit card. You can build and download up to 2 PDF invoices per day per network (with a small freeinvoice.live footer watermark) while all drafts stay saved locally in your browser.',
+    q: 'Is EgretBill really free without creating an account?',
+    a: 'Yes. Private Guest Mode requires zero registration and zero credit card. You can build and download up to 2 PDF invoices per day per network (with a small egretbill.com footer watermark) while all drafts stay saved locally in your browser.',
   },
   {
     q: 'How do I remove the watermark from my PDF invoices?',
@@ -23,15 +23,15 @@ export const HOME_FAQS = [
     a: 'The Business plan costs $19.99/month (or $192/year) and includes 3 paid seats right away plus up to 5 free Accountant & Approver seats, with extra paid seats at $4.99/seat/month ($4/seat/month billed yearly). It includes 6 roles: Owner, Admin, Member, Viewer, Accountant, and Approver.',
   },
   {
-    q: 'Why use Free Invoice instead of a Google Docs, Google Sheets, or Excel invoice template?',
-    a: 'Unlike manual Docs or spreadsheet templates where formulas and page breaks easily snap, Free Invoice automatically calculates line items, discounts, and GST/VAT/Sales Tax across 18 currencies, lets you add a 0%-fee Payment Link (PayPal, Wise, Square, or bank transfer), outputs a print-ready PDF in 60 seconds, and exports a 1-click 15-column CSV spreadsheet for Excel, Google Sheets, QuickBooks, or Xero.',
+    q: 'Why use EgretBill instead of a Google Docs, Google Sheets, or Excel invoice template?',
+    a: 'Unlike manual Docs or spreadsheet templates where formulas and page breaks easily snap, EgretBill automatically calculates line items, discounts, and GST/VAT/Sales Tax across 18 currencies, lets you add a 0%-fee Payment Link (PayPal, Wise, Square, or bank transfer), outputs a print-ready PDF in 60 seconds, and exports a 1-click 15-column CSV spreadsheet for Excel, Google Sheets, QuickBooks, or Xero.',
   },
 ];
 
 export function HomeSeoOverview() {
   return (
     <section
-      aria-label="About Free Invoice Generator"
+      aria-label="About EgretBill"
       className="no-print border-t border-slate-200 bg-slate-50/70 text-slate-800"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-12">
@@ -39,7 +39,7 @@ export function HomeSeoOverview() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-5 space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Free Invoice · www.freeinvoice.live
+              EgretBill · www.egretbill.com
             </p>
             <h1 className="text-2xl font-bold text-slate-950 tracking-tight leading-snug">
               Free Invoice Generator &amp; PDF Invoice Maker for Small Businesses and Freelancers
@@ -142,7 +142,7 @@ export function HomeSeoOverview() {
               <h3 className="font-bold text-slate-900">Zero Lock-In &amp; 0% Platform Fee</h3>
               <p className="text-slate-600 mt-0.5 leading-relaxed">
                 Paste your PayPal, Wise, Square, or bank checkout link in the Payment Link field
-                (0% Free Invoice fee on Payment Links &amp; bank transfers, no platform markup) and
+                (0% EgretBill fee on Payment Links &amp; bank transfers, no platform markup) and
                 export a 1-click 15-column CSV spreadsheet (Excel, QuickBooks, or Xero ready) or
                 JSON backup anytime.
               </p>
@@ -212,61 +212,61 @@ export function HomeSeoOverview() {
             href="/compare/invoice2go-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs Invoice2go
+            EgretBill vs Invoice2go
           </Link>
           <Link
             href="/compare/bill-com-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs BILL
+            EgretBill vs BILL
           </Link>
           <Link
             href="/compare/wave-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs Wave
+            EgretBill vs Wave
           </Link>
           <Link
             href="/compare/invoice-simple-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs Invoice Simple
+            EgretBill vs Invoice Simple
           </Link>
           <Link
             href="/compare/zoho-invoice-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs Zoho Invoice
+            EgretBill vs Zoho Invoice
           </Link>
           <Link
             href="/compare/freshbooks-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs FreshBooks
+            EgretBill vs FreshBooks
           </Link>
           <Link
             href="/compare/paypal-invoicing-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs PayPal Invoicing
+            EgretBill vs PayPal Invoicing
           </Link>
           <Link
             href="/compare/quickbooks-invoicing-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs QuickBooks Online
+            EgretBill vs QuickBooks Online
           </Link>
           <Link
             href="/compare/square-invoices-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs Square Invoices
+            EgretBill vs Square Invoices
           </Link>
           <Link
             href="/compare/xero-invoicing-alternative"
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium"
           >
-            Free Invoice vs Xero
+            EgretBill vs Xero
           </Link>
           <Link
             href="/answers/export-invoices-csv-for-accountant"

@@ -12,7 +12,7 @@ function parseBlogDate(raw: string): Date {
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'https://www.freeinvoice.live';
+  const baseUrl = 'https://www.egretbill.com';
 
   const blogRoutes: MetadataRoute.Sitemap = BLOG_POSTS.map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,

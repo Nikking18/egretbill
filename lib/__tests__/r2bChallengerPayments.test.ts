@@ -75,7 +75,7 @@ describe('R2b Challenger Probes: Stripe Connect, Webhooks, Multi-Invoice Settlem
     setStripeFetchForTests(null);
     process.env.STRIPE_SECRET_KEY = TEST_STRIPE_KEY;
     process.env.STRIPE_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
-    process.env.NEXT_PUBLIC_APP_URL = 'https://www.freeinvoice.live';
+    process.env.NEXT_PUBLIC_APP_URL = 'https://www.egretbill.com';
   });
 
   afterEach(async () => {

@@ -174,7 +174,7 @@ Sarah Chen`;
 
     const parsed = parserMod.parseSelectionText('From: Alex <alex@acme.example>\nPO #991\n3 hrs @ $120/hr');
     const url = parserMod.buildPrefillUrl(parsed);
-    expect(url.startsWith('https://www.freeinvoice.live/builder?')).toBe(true);
+    expect(url.startsWith('https://www.egretbill.com/builder?')).toBe(true);
     const parsedBack = parseBuilderPrefillParams(new URL(url).searchParams);
     expect(parsedBack?.clientName).toBe('Alex');
     expect(parsedBack?.clientEmail).toBe('alex@acme.example');

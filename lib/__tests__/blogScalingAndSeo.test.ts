@@ -37,8 +37,8 @@ describe('Blog scaling, editorial queue & AI-SEO endpoints', () => {
 
   it('dynamically sets /blog lastModified and includes /pricing.md in sitemap', () => {
     const entries = sitemap();
-    const blogEntry = entries.find((e) => e.url === 'https://www.freeinvoice.live/blog');
-    const pricingMdEntry = entries.find((e) => e.url === 'https://www.freeinvoice.live/pricing.md');
+    const blogEntry = entries.find((e) => e.url === 'https://www.egretbill.com/blog');
+    const pricingMdEntry = entries.find((e) => e.url === 'https://www.egretbill.com/pricing.md');
 
     expect(blogEntry).toBeDefined();
     expect(blogEntry?.lastModified).toEqual(getLatestBlogDate());
@@ -63,8 +63,8 @@ describe('Blog scaling, editorial queue & AI-SEO endpoints', () => {
     const res = getLlmsTxt();
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).toContain('https://www.freeinvoice.live/pricing.md');
-    expect(body).toContain('https://www.freeinvoice.live/tools');
+    expect(body).toContain('https://www.egretbill.com/pricing.md');
+    expect(body).toContain('https://www.egretbill.com/tools');
   });
 
   it('exports explicit homepage metadata description to satisfy SEO audits', () => {

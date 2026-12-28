@@ -82,14 +82,14 @@ describe('Stage 4 Delivery: WhatsApp, Resend webhooks, daily caps & hosted links
     const msg = buildWhatsAppInvoiceMessage({
       invoice,
       profile,
-      hostedUrl: 'https://www.freeinvoice.live/i/abc123token',
+      hostedUrl: 'https://www.egretbill.com/i/abc123token',
       customNote: 'Thank you!',
     });
 
     expect(msg).toContain('INV-0042');
     expect(msg).toContain('Northstar Studio');
     expect(msg).toContain('$500.00');
-    expect(msg).toContain('https://www.freeinvoice.live/i/abc123token');
+    expect(msg).toContain('https://www.egretbill.com/i/abc123token');
     expect(msg).toContain('https://pay.example.com/test_pay_123');
 
     const withPhone = buildWhatsAppUrl('+1 (416) 555-0199', msg);
@@ -201,7 +201,7 @@ describe('Stage 4 Delivery: WhatsApp, Resend webhooks, daily caps & hosted links
     // Deliver webhook -> status transitions to delivered
     const ts = String(Math.floor(Date.now() / 1000));
     const deliveredRes = await resendWebhookPost(
-      new Request('https://www.freeinvoice.live/api/webhooks/resend', {
+      new Request('https://www.egretbill.com/api/webhooks/resend', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -225,7 +225,7 @@ describe('Stage 4 Delivery: WhatsApp, Resend webhooks, daily caps & hosted links
 
     // Spam complaint webhook -> marks complained AND pauses org email sending!
     const complaintRes = await resendWebhookPost(
-      new Request('https://www.freeinvoice.live/api/webhooks/resend', {
+      new Request('https://www.egretbill.com/api/webhooks/resend', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

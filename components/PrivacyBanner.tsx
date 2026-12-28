@@ -121,7 +121,7 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
     try {
       if ('indexedDB' in window && window.indexedDB) {
         await Promise.all(
-          ['FreeInvoiceGeneratorDB', 'fig_autobackup_db'].map(
+          ['EgretBillDB', 'fig_autobackup_db'].map(
             (dbName) =>
               new Promise<void>((resolve) => {
                 const req = window.indexedDB.deleteDatabase(dbName);

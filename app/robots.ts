@@ -33,7 +33,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: PRIVATE_PATHS,
       })),
     ],
-    sitemap: 'https://www.freeinvoice.live/sitemap.xml',
-    host: 'https://www.freeinvoice.live',
+    sitemap: 'https://www.egretbill.com/sitemap.xml',
+    host: 'https://www.egretbill.com',
   };
 }

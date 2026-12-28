@@ -4,7 +4,7 @@ import { SiteFooter } from '../../components/SiteFooter';
 import { VoltAppNav } from '../../components/VoltAppNav';
 
 export const metadata: Metadata = {
-  title: 'Money-in-Flight Pipeline | Free Invoice Generator',
+  title: 'Money-in-Flight Pipeline | EgretBill',
   description: 'Track accounts receivable aging by currency, cash velocity, and recurring invoice schedules.',
   robots: { index: false, follow: false },
 };

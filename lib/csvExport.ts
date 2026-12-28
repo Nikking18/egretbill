@@ -611,10 +611,10 @@ export function buildInvoicesCsvFilename(
 ): string {
   const slug =
     format === 'qbo'
-      ? 'freeinvoice-qbo'
+      ? 'egretbill-qbo'
       : format === 'xero'
-        ? 'freeinvoice-xero'
-        : 'freeinvoice-ledger';
+        ? 'egretbill-xero'
+        : 'egretbill-ledger';
   return `${slug}-${toLocalISODate(now)}.csv`;
 }
 

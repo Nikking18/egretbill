@@ -79,7 +79,7 @@ describe('Milestone M2: Builder, Smart Paste, Currency Disambiguation & Extensio
     const hrefMatch = /href="(\/builder\?[^"]+)"/.exec(html);
     expect(hrefMatch).not.toBeNull();
     const rawHref = hrefMatch![1].replace(/&amp;/g, '&');
-    const url = new URL(rawHref, 'https://www.freeinvoice.live');
+    const url = new URL(rawHref, 'https://www.egretbill.com');
     const parsed = parseBuilderPrefillParams(url.searchParams);
 
     expect(parsed).not.toBeNull();

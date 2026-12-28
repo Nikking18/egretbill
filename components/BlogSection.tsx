@@ -153,7 +153,7 @@ export function BlogSection() {
 
       {/* Subtle Bottom Conversion Strip */}
       <section
-        aria-label="Start invoicing with Free Invoice"
+        aria-label="Start invoicing with EgretBill"
         className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-5 shadow-2xs"
       >
         <div className="space-y-1.5 max-w-2xl">
@@ -171,7 +171,7 @@ export function BlogSection() {
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs sm:text-sm font-semibold rounded-xl transition-colors shadow-xs"
           >
             <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Open Free Invoice Builder</span>
+            <span>Open EgretBill Builder</span>
           </Link>
           <Link
             href="/pricing"

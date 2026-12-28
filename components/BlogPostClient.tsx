@@ -34,7 +34,7 @@ export function BlogPostClient({ slug }: BlogPostClientProps) {
 
   const handleCopyArticleLink = async () => {
     try {
-      const shareUrl = `https://www.freeinvoice.live/blog/${slug}`;
+      const shareUrl = `https://www.egretbill.com/blog/${slug}`;
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
         setCopiedLink(true);
@@ -240,8 +240,8 @@ export function BlogPostClient({ slug }: BlogPostClientProps) {
                 FI
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900">Free Invoice Editorial Team</p>
-                <p className="text-xs text-slate-500">support@freeinvoice.live</p>
+                <p className="text-sm font-bold text-slate-900">EgretBill Editorial Team</p>
+                <p className="text-xs text-slate-500">support@egretbill.com</p>
               </div>
             </div>
             <span className="hidden sm:inline-flex text-[11px] font-mono text-slate-500">
@@ -252,13 +252,13 @@ export function BlogPostClient({ slug }: BlogPostClientProps) {
 
         {/* Conversion-Focused Bottom CTA Card */}
         <section
-          aria-label="Create an invoice with Free Invoice"
+          aria-label="Create an invoice with EgretBill"
           className="bg-white border border-emerald-200 rounded-2xl p-6 sm:p-8 shadow-2xs space-y-5"
         >
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Free Invoice Builder</span>
+              <span>EgretBill Builder</span>
             </div>
             <h2 className="font-serif text-2xl sm:text-3xl font-normal text-slate-900 tracking-tight">
               Ready to send a cleaner invoice in 60 seconds?
@@ -276,7 +276,7 @@ export function BlogPostClient({ slug }: BlogPostClientProps) {
               className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs sm:text-sm font-semibold rounded-xl transition-colors shadow-xs"
             >
               <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Open Free Invoice Builder</span>
+              <span>Open EgretBill Builder</span>
             </Link>
             <Link
               href="/pricing"
@@ -305,7 +305,7 @@ export function BlogPostClient({ slug }: BlogPostClientProps) {
               Compare Plans &amp; Buyer Answers
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Evaluating Free Invoice for solo client billing or a small agency? Review verified
+              Evaluating EgretBill for solo client billing or a small agency? Review verified
               tier limits, honest competitor comparisons, and plain-English workflow answers.
             </p>
           </div>

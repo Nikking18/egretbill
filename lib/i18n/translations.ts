@@ -4,7 +4,7 @@ export type InvoiceLanguage = 'en' | 'es' | 'fr' | 'de';
 export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
   en: {
     // Header & Tabs
-    appName: 'FREE INVOICE',
+    appName: 'EgretBill',
     clientSideNotice: 'Private Guest Mode',
     cloudSyncedNotice: 'Cloud Synced',
     tagline: 'No signup needed • Drafts stay in your browser',
@@ -137,7 +137,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     titleXRechnungInvoiceOnly: 'XRechnung XML export is available for Invoices only',
     hintXRechnungDraft: 'Draft EN 16931 / XRechnung 3.0 XML — validate before statutory filing',
     btnClearLocalData: 'Clear Local Data',
-    confirmClearLocalData: 'Delete all Free Invoice data, drafts, and cookie preferences stored in this browser? This cannot be undone (cloud accounts stay untouched).',
+    confirmClearLocalData: 'Delete all EgretBill data, drafts, and cookie preferences stored in this browser? This cannot be undone (cloud accounts stay untouched).',
     btnAddSecondaryTax: '+ Add 2nd Tax (e.g. PST/QST)',
     btnRemoveSecondaryTax: 'Remove 2nd Tax',
     lblSecondaryTaxLabel: 'Tax #2 Label',
@@ -174,7 +174,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     btnSignInFree: 'Sign In / Free Account',
     btnSignOut: 'Sign Out',
     btnSigningOut: 'Signing out...',
-    loginTitle: 'Sign in to Free Invoice',
+    loginTitle: 'Sign in to EgretBill',
     loginSubtitle: 'No password needed — sign in with a quick email verification code.',
     loginBenefit1: '10 watermark-free PDFs / month on Free ($0 forever)',
     loginBenefit2: 'Sync up to 25 invoices, 5 clients & 10 items across devices',
@@ -263,7 +263,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     footerBy: 'by',
     footerPrivacyNotice: 'Privacy & Storage Notice',
     footerClientSide: 'Private Guest Mode',
-    footerCopyrightNotice: 'Free Invoice Generator.',
+    footerCopyrightNotice: 'EgretBill.',
 
     // Blog Translations
     blogTitle: 'Blog & Invoicing Guides',
@@ -277,7 +277,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     lblKeyTakeaway: 'Key Takeaway',
     lblCreateInvoice: 'Create Invoice',
     footerPrivacyPolicy: 'Privacy Policy',
-    blogUpdateNote: 'Update (December 2026): freeinvoice.live offers Private Guest Mode with no sign-up (2 watermarked PDFs/day, drafts saved in your browser) plus optional Free Cloud Accounts (10 watermark-free PDFs/month with cross-device sync). Custom logos on exported PDFs are part of Pro; some details in this article were written before these changes.',
+    blogUpdateNote: 'Update (December 2026): egretbill.com offers Private Guest Mode with no sign-up (2 watermarked PDFs/day, drafts saved in your browser) plus optional Free Cloud Accounts (10 watermark-free PDFs/month with cross-device sync). Custom logos on exported PDFs are part of Pro; some details in this article were written before these changes.',
   },
 };
 
@@ -331,7 +331,7 @@ export const INVOICE_LABELS: Record<InvoiceLanguage, {
     notes: 'NOTES',
     paymentInstructions: 'PAYMENT INSTRUCTIONS',
     termsConditions: 'TERMS & CONDITIONS',
-    generatedNotice: 'Generated with Free Invoice • Stored locally',
+    generatedNotice: 'Generated with EgretBill • Stored locally',
     noItems: 'No line items added yet.',
     noClient: 'No client specified',
   },

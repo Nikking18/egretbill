@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const guide = getComparisonGuideBySlug(slug);
   if (!guide) {
-    return { title: 'Comparison Not Found | Free Invoice' };
+    return { title: 'Comparison Not Found | EgretBill' };
   }
 
   return {
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     description: guide.metaDescription,
     keywords: [
       `${guide.competitorName.toLowerCase()} alternative`,
-      `free invoice vs ${guide.competitorName.toLowerCase()}`,
+      `egretbill vs ${guide.competitorName.toLowerCase()}`,
       `${guide.competitorName.toLowerCase()} pricing 2026`,
       'free invoice generator',
       'no signup invoice maker',
@@ -38,17 +38,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     openGraph: {
       title: guide.metaTitle,
       description: guide.metaDescription,
-      url: `https://www.freeinvoice.live/compare/${guide.slug}`,
-      siteName: 'Free Invoice',
+      url: `https://www.egretbill.com/compare/${guide.slug}`,
+      siteName: 'EgretBill',
       type: 'article',
       publishedTime: `${guide.lastUpdatedIso}T00:00:00.000Z`,
       modifiedTime: `${guide.lastUpdatedIso}T00:00:00.000Z`,
       images: [
         {
-          url: 'https://www.freeinvoice.live/opengraph-image',
+          url: 'https://www.egretbill.com/opengraph-image',
           width: 1200,
           height: 630,
-          alt: 'Free Invoice — Private No-Signup PDF Invoice Generator & Cloud Billing',
+          alt: 'EgretBill — Private No-Signup PDF Invoice Generator & Cloud Billing',
         },
       ],
     },
@@ -56,10 +56,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: 'summary_large_image',
       title: guide.metaTitle,
       description: guide.metaDescription,
-      images: ['https://www.freeinvoice.live/twitter-image'],
+      images: ['https://www.egretbill.com/twitter-image'],
     },
     alternates: {
-      canonical: `https://www.freeinvoice.live/compare/${guide.slug}`,
+      canonical: `https://www.egretbill.com/compare/${guide.slug}`,
     },
   };
 }
@@ -77,18 +77,18 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.freeinvoice.live' },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.egretbill.com' },
       {
         '@type': 'ListItem',
         position: 2,
         name: 'Alternatives (2026)',
-        item: 'https://www.freeinvoice.live/alternatives',
+        item: 'https://www.egretbill.com/alternatives',
       },
       {
         '@type': 'ListItem',
         position: 3,
-        name: `Free Invoice vs ${guide.competitorName}`,
-        item: `https://www.freeinvoice.live/compare/${guide.slug}`,
+        name: `EgretBill vs ${guide.competitorName}`,
+        item: `https://www.egretbill.com/compare/${guide.slug}`,
       },
     ],
   };
@@ -151,7 +151,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
             <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
             <div className="space-y-1.5">
               <p>
-                <strong>Disclosure:</strong> Written by the team at Free Invoice (freeinvoice.live).{' '}
+                <strong>Disclosure:</strong> Written by the team at EgretBill (egretbill.com).{' '}
                 {guide.competitorPricingSummary}
               </p>
               {guide.nonAffiliationNote && <p>{guide.nonAffiliationNote}</p>}
@@ -179,7 +179,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
         {/* Side-by-Side Comparison Table First */}
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-slate-950 tracking-tight">
-            Free Invoice vs {guide.competitorName}: Feature &amp; Price Table ({guide.priceCheckedDate})
+            EgretBill vs {guide.competitorName}: Feature &amp; Price Table ({guide.priceCheckedDate})
           </h2>
           <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto shadow-2xs">
             <table className="w-full text-left border-collapse min-w-[600px] text-xs sm:text-sm">
@@ -187,7 +187,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <th className="py-3.5 px-4 sm:px-5 w-1/4">Criterion</th>
                   <th className="py-3.5 px-4 sm:px-5 bg-emerald-50/50 text-emerald-900">
-                    Free Invoice (freeinvoice.live)
+                    EgretBill (egretbill.com)
                   </th>
                   <th className="py-3.5 px-4 sm:px-5">{guide.competitorName}</th>
                 </tr>
@@ -199,7 +199,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
                       {row.criterion}
                     </td>
                     <td className="py-3.5 px-4 sm:px-5 bg-emerald-50/20 text-slate-800 align-top">
-                      {row.freeInvoice}
+                      {row.egretBill}
                     </td>
                     <td className="py-3.5 px-4 sm:px-5 text-slate-700 align-top">
                       {row.competitor}
@@ -214,9 +214,9 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
         {/* Honest Fit Comparison */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-white border border-emerald-200 rounded-2xl p-6 space-y-3">
-            <h2 className="text-lg font-bold text-slate-950">Choose Free Invoice when…</h2>
+            <h2 className="text-lg font-bold text-slate-950">Choose EgretBill when…</h2>
             <ul className="space-y-2.5 text-sm text-slate-700">
-              {guide.chooseFreeInvoiceWhen.map((point) => (
+              {guide.chooseEgretBillWhen.map((point) => (
                 <li key={point} className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
                   <span>{point}</span>
@@ -240,13 +240,13 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
           </div>
         </section>
 
-        {/* Honest Limits of Free Invoice */}
+        {/* Honest Limits of EgretBill */}
         <section className="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-3">
           <h2 className="text-base font-bold text-slate-950">
-            Honest limits of Free Invoice to know before switching
+            Honest limits of EgretBill to know before switching
           </h2>
           <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700">
-            {guide.honestLimitsOfFreeInvoice.map((limit) => (
+            {guide.honestLimitsOfEgretBill.map((limit) => (
               <li key={limit}>{limit}</li>
             ))}
           </ul>
@@ -255,7 +255,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
         {/* CTA Banner */}
         <section className="bg-[#112A1F] text-white rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-lg font-bold">Test Free Invoice right now — no account needed</h2>
+            <h2 className="text-lg font-bold">Test EgretBill right now — no account needed</h2>
             <p className="text-xs sm:text-sm text-slate-300">
               Download up to 2 PDFs/day in Private Guest Mode, or create a $0 Free Account for 10
               watermark-free PDFs/month.
@@ -324,7 +324,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
                 href={`/compare/${other.slug}`}
                 className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-xs font-semibold text-slate-800"
               >
-                Free Invoice vs {other.competitorName}
+                EgretBill vs {other.competitorName}
               </Link>
             ))}
           </div>

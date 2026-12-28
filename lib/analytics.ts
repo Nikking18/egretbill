@@ -248,7 +248,7 @@ export function trackBeginCheckout(params: {
     items: [
       {
         item_id: itemId,
-        item_name: `Free Invoice ${params.plan === 'pro' ? 'Pro' : 'Business'} (${params.interval})`,
+        item_name: `EgretBill ${params.plan === 'pro' ? 'Pro' : 'Business'} (${params.interval})`,
         price: value,
         quantity: params.plan === 'business' ? params.seats : 1,
       },
@@ -289,7 +289,7 @@ export function trackPurchaseOnce(params: {
     items: [
       {
         item_id: itemId,
-        item_name: `Free Invoice ${params.plan === 'pro' ? 'Pro' : 'Business'} (${params.interval})`,
+        item_name: `EgretBill ${params.plan === 'pro' ? 'Pro' : 'Business'} (${params.interval})`,
         price: value,
         quantity: params.plan === 'business' ? params.seats : 1,
       },

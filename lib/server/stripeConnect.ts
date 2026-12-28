@@ -163,7 +163,7 @@ export async function createConnectAccount(
       },
       metadata: {
         organizationId,
-        source: 'freeinvoice_connect',
+        source: 'egretbill_connect',
       },
     },
   });
@@ -242,13 +242,13 @@ export async function createStripeCheckoutSession(
   const metadata: Record<string, string> = {
     invoiceId: input.invoiceId,
     invoiceIdsCsv: invoiceIds.join(','),
-    source: 'freeinvoice_connect',
+    source: 'egretbill_connect',
   };
   if (input.organizationId) {
     metadata.organizationId = input.organizationId;
   }
 
-  // Direct Charge on connected account: Stripe-Account header, OMIT application_fee_amount (0% FreeInvoice platform fee).
+  // Direct Charge on connected account: Stripe-Account header, OMIT application_fee_amount (0% EgretBill platform fee).
   return stripeRequest<StripeCheckoutSessionResponse>('/checkout/sessions', {
     method: 'POST',
     connectedAccountId,

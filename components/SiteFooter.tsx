@@ -5,7 +5,7 @@ import { ShieldCheck, Linkedin, Lock, Mail } from 'lucide-react';
 import { useTranslation } from '../lib/i18n/LanguageContext';
 import { BrandMark } from './BrandMark';
 
-const SUPPORT_EMAIL = 'support@freeinvoice.live';
+const SUPPORT_EMAIL = 'support@egretbill.com';
 
 export interface SiteFooterProps {
   onShowPrivacy?: () => void;
@@ -26,32 +26,13 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
             >
               <BrandMark variant="dark" size={28} />
               <span className="font-display text-base font-bold tracking-[-0.03em]">
-                Free Invoice Generator
+                EgretBill
               </span>
             </Link>
 
             <p className="text-xs text-[#8EB29C] leading-relaxed max-w-sm">
               Create crisp, accountant-ready PDF invoices in seconds. Start privately in Guest Mode with zero signup, or sync across devices with an optional cloud workspace.
             </p>
-
-            {/* Product Hunt Recognition */}
-            <div className="pt-1">
-              <a
-                href="https://www.producthunt.com/products/free-invoice-generator-23?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-free-invoice-generator-5b070a33-64e9-4f15-b14b-a0653c2d0ffd"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center transition-opacity hover:opacity-85 focus-visible:outline-[#9FE870]"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1218077&theme=neutral&t=1787308287940"
-                  alt="Free Invoice Generator on Product Hunt"
-                  width={185}
-                  height={40}
-                  className="w-[185px] h-[40px] rounded-md"
-                />
-              </a>
-            </div>
           </div>
 
           {/* Product Column */}
@@ -101,7 +82,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
               </li>
               <li>
                 <Link href="/tools" className="hover:text-[#9FE870] transition-colors">
-                  Free Invoice Tools
+                  Free Tools
                 </Link>
               </li>
               <li>
@@ -194,7 +175,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
               </li>
               <li>
                 <a
-                  href="https://www.linkedin.com/company/freeinvoice-live/"
+                  href="https://www.linkedin.com/company/egretbill/"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 hover:text-[#9FE870] transition-colors"
@@ -210,7 +191,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
         {/* Bottom Legal Strip */}
         <div className="pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[11px] text-[#8EB29C]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            <span>© {new Date().getFullYear()} Free Invoice Generator</span>
+            <span>© {new Date().getFullYear()} EgretBill</span>
             <span className="hidden sm:inline text-[rgba(203,224,210,0.3)]" aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 text-[#CBE0D2]">
               <Lock className="w-3 h-3 text-[#9FE870] shrink-0" />
@@ -218,7 +199,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
             </span>
           </div>
           <p className="text-[11px] text-[#8EB29C] font-mono">
-            0% FreeInvoice Fee · Billing via Dodo Payments · 18 ISO Currencies
+            0% EgretBill Fee · Billing via Dodo Payments · 18 ISO Currencies
           </p>
         </div>
       </div>

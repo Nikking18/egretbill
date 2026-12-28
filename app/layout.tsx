@@ -46,8 +46,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://www.freeinvoice.live'),
-  title: 'Free Invoice Generator — No-Signup PDFs, 0% Platform Fee',
+  metadataBase: new URL('https://www.egretbill.com'),
+  title: 'EgretBill — Invoice & Billing Software, 0% Platform Fee',
   description: DESCRIPTION,
   keywords: [
     'free invoice generator',
@@ -71,9 +71,9 @@ export const metadata: Metadata = {
     'tax invoice generator free',
     'gst vat invoice generator',
   ],
-  authors: [{ name: 'Free Invoice', url: 'https://www.freeinvoice.live' }],
-  creator: 'Free Invoice',
-  publisher: 'Free Invoice',
+  authors: [{ name: 'EgretBill', url: 'https://www.egretbill.com' }],
+  creator: 'EgretBill',
+  publisher: 'EgretBill',
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },
@@ -84,17 +84,17 @@ export const metadata: Metadata = {
     apple: [{ url: '/apple-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   openGraph: {
-    title: 'Free Invoice Generator — No-Signup PDFs, 0% Platform Fee',
+    title: 'EgretBill — Invoice & Billing Software, 0% Platform Fee',
     description:
       'Create and download PDF invoices in 60s with 0% platform fee on direct bank transfers & Payment Links. $0 no-signup Guest Mode, $0 Free Account (10 clean PDFs/mo), $10/mo Pro unlimited.',
-    url: 'https://www.freeinvoice.live',
-    siteName: 'Free Invoice',
+    url: 'https://www.egretbill.com',
+    siteName: 'EgretBill',
     locale: 'en_US',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice Generator — No-Signup PDFs, 0% Platform Fee',
+    title: 'EgretBill — Invoice & Billing Software, 0% Platform Fee',
     description:
       'Build PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10/mo clean), $10/mo Pro unlimited.',
   },
@@ -120,46 +120,43 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     '@graph': [
       {
         '@type': 'Organization',
-        '@id': 'https://www.freeinvoice.live/#organization',
-        name: 'Free Invoice',
-        alternateName: 'Free Invoice Generator',
-        url: 'https://www.freeinvoice.live',
+        '@id': 'https://www.egretbill.com/#organization',
+        name: 'EgretBill',
+        url: 'https://www.egretbill.com',
         logo: {
           '@type': 'ImageObject',
-          url: 'https://www.freeinvoice.live/favicon.png',
+          url: 'https://www.egretbill.com/favicon.png',
         },
-        email: 'support@freeinvoice.live',
+        email: 'support@egretbill.com',
         contactPoint: {
           '@type': 'ContactPoint',
           contactType: 'customer support',
-          email: 'support@freeinvoice.live',
-          url: 'https://www.freeinvoice.live/refund-policy',
+          email: 'support@egretbill.com',
+          url: 'https://www.egretbill.com/refund-policy',
         },
         sameAs: [
-          'https://www.linkedin.com/company/freeinvoice-live/',
-          'https://www.producthunt.com/products/free-invoice-generator-23',
+          'https://www.linkedin.com/company/egretbill/',
           'https://x.com/nikhilkhanpara',
         ],
       },
       {
         '@type': 'WebSite',
-        '@id': 'https://www.freeinvoice.live/#website',
-        url: 'https://www.freeinvoice.live',
-        name: 'Free Invoice',
-        publisher: { '@id': 'https://www.freeinvoice.live/#organization' },
+        '@id': 'https://www.egretbill.com/#website',
+        url: 'https://www.egretbill.com',
+        name: 'EgretBill',
+        publisher: { '@id': 'https://www.egretbill.com/#organization' },
         inLanguage: 'en',
       },
       {
         '@type': 'SoftwareApplication',
-        '@id': 'https://www.freeinvoice.live/#software',
-        name: 'Free Invoice',
-        alternateName: 'Free Invoice Generator',
-        url: 'https://www.freeinvoice.live',
+        '@id': 'https://www.egretbill.com/#software',
+        name: 'EgretBill',
+        url: 'https://www.egretbill.com',
         description: DESCRIPTION,
         applicationCategory: 'BusinessApplication',
         operatingSystem: 'Any Web Browser',
         inLanguage: 'en',
-        publisher: { '@id': 'https://www.freeinvoice.live/#organization' },
+        publisher: { '@id': 'https://www.egretbill.com/#organization' },
         featureList: [
           'Private Guest Mode with zero account signup (2 PDFs/day stored in browser)',
           'Free Cloud Account with 10 watermark-free PDFs/month and 25 cloud invoices',
@@ -168,7 +165,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           'Direct WhatsApp invoice sharing',
           'Business Plan ($19.99/mo or $192/yr) with 3 paid seats included plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver), approval workflows, and audit logs',
           '1-click 15-column CSV Invoice Ledger Export (Excel, QuickBooks, and Xero ready) and 1-click JSON backup portability',
-          'Interactive 30-second guided product tour (https://www.freeinvoice.live/builder?tour=1) across desktop and mobile Edit/Preview views',
+          'Interactive 30-second guided product tour (https://www.egretbill.com/builder?tour=1) across desktop and mobile Edit/Preview views',
           'Multi-currency support (18 ISO currencies), clean English invoice PDFs, and dual, inclusive, or withholding tax calculations',
         ],
         offers: [

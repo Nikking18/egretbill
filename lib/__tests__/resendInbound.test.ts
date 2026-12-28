@@ -17,7 +17,7 @@ describe('forwardInboundSupportEmail', () => {
               data: {
                 id,
                 from: 'Jane Customer <jane@client.com>',
-                to: ['support@freeinvoice.live'],
+                to: ['support@egretbill.com'],
                 subject: 'Refund question <script>',
                 text: 'Hi, I need help with my invoice.',
                 html: '<p>Hi, I need help with my invoice.</p>',
@@ -48,13 +48,13 @@ describe('forwardInboundSupportEmail', () => {
     const result = await forwardInboundSupportEmail({
       emailId: 'email_in_123',
       from: 'Jane Customer <jane@client.com>',
-      to: ['support@freeinvoice.live'],
+      to: ['support@egretbill.com'],
       subject: 'Refund question <script>',
       resendClient: mockResend as never,
     });
 
     expect(result).toEqual({ forwarded: true, id: 'email_fwd_456' });
-    expect(captured.payload?.from).toBe('Free Invoice Support <support@mail.freeinvoice.live>');
+    expect(captured.payload?.from).toBe('EgretBill Support <support@mail.egretbill.com>');
     expect(captured.payload?.to).toBe('nikhilkhanpara@gmail.com');
     expect(captured.payload?.replyTo).toBe('jane@client.com');
     expect(String(captured.payload?.html)).toContain('&lt;script&gt;');
@@ -80,8 +80,8 @@ describe('forwardInboundSupportEmail', () => {
 
     const result = await forwardInboundSupportEmail({
       emailId: 'email_loop',
-      from: 'Free Invoice Support <support@mail.freeinvoice.live>',
-      to: ['support@freeinvoice.live'],
+      from: 'EgretBill Support <support@mail.egretbill.com>',
+      to: ['support@egretbill.com'],
       resendClient: mockResend as never,
     });
 
@@ -109,5 +109,50 @@ describe('forwardInboundSupportEmail', () => {
     });
 
     expect(result).toEqual({ forwarded: false, reason: 'ignored_unmatched_recipient' });
+  });
+
+  it('allows dynamic RESEND_EMAIL_DOMAIN and its root domain during domain transitions', async () => {
+    const prev = process.env.RESEND_EMAIL_DOMAIN;
+    process.env.RESEND_EMAIL_DOMAIN = 'mail.transition-example.test';
+    try {
+      const captured: Record<string, unknown>[] = [];
+      const result = await forwardInboundSupportEmail({
+        emailId: 'email_dyn_1',
+        from: 'buyer@client.com',
+        to: ['support@transition-example.test'],
+        subject: 'Hello',
+        resendClient: {
+          emails: {
+            receiving: {
+              async get(id: string) {
+                return {
+                  data: {
+                    id,
+                    from: 'buyer@client.com',
+                    to: ['support@transition-example.test'],
+                    subject: 'Hello',
+                    text: 'Hi',
+                    html: '<p>Hi</p>',
+                    reply_to: [],
+                    attachments: [],
+                  },
+                  error: null,
+                  headers: null,
+                };
+              },
+            },
+            async send(payload: Record<string, unknown>) {
+              captured.push(payload);
+              return { data: { id: 'email_fwd_dyn' }, error: null, headers: null };
+            },
+          },
+        } as never,
+      });
+      expect(result).toEqual({ forwarded: true, id: 'email_fwd_dyn' });
+      expect(captured[0]?.from).toBe('EgretBill Support <support@mail.transition-example.test>');
+    } finally {
+      if (prev === undefined) delete process.env.RESEND_EMAIL_DOMAIN;
+      else process.env.RESEND_EMAIL_DOMAIN = prev;
+    }
   });
 });

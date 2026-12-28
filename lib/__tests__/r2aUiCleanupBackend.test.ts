@@ -680,10 +680,10 @@ describe('R2a UI Cleanup — Milestone A Backend Contracts', () => {
     const res = await LLMS_FULL_GET();
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(text).toContain('https://www.freeinvoice.live/tools');
+    expect(text).toContain('https://www.egretbill.com/tools');
     expect(TOOL_PRESETS.length).toBeGreaterThanOrEqual(6);
     for (const preset of TOOL_PRESETS) {
-      expect(text).toContain(`https://www.freeinvoice.live/tools/${preset.slug}`);
+      expect(text).toContain(`https://www.egretbill.com/tools/${preset.slug}`);
     }
   });
 

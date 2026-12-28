@@ -26,8 +26,8 @@ export async function generateMetadata(context: {
   const { token } = await context.params;
   const bundle = await getCachedPublicStatement(token);
   const title = bundle
-    ? `Client Statement — ${bundle.client.name || 'Client'} | ${bundle.profile.name || bundle.organizationName || 'FreeInvoice'}`
-    : 'Statement Not Found | FreeInvoice';
+    ? `Client Statement — ${bundle.client.name || 'Client'} | ${bundle.profile.name || bundle.organizationName || 'EgretBill'}`
+    : 'Statement Not Found | EgretBill';
 
   return {
     title,
@@ -264,7 +264,7 @@ export default async function PublicStatementPage(context: {
                         </button>
                       </form>
                       <span className="text-[10px] text-slate-500">
-                        0% FreeInvoice platform fee
+                        0% EgretBill platform fee
                       </span>
                     </div>
                   )}
@@ -608,7 +608,7 @@ export default async function PublicStatementPage(context: {
         <div className="inline-flex flex-wrap items-center justify-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-slate-600">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-            <span>Verified client statement · 0% FreeInvoice platform fee</span>
+            <span>Verified client statement · 0% EgretBill platform fee</span>
           </span>
           <span className="text-slate-300">·</span>
           <span className="inline-flex items-center gap-1">
@@ -617,7 +617,7 @@ export default async function PublicStatementPage(context: {
               href="/builder?utm_source=client_hub&utm_medium=plg"
               className="font-semibold text-slate-700 hover:text-emerald-800 underline underline-offset-2"
             >
-              Sent with Free Invoice — create clean 0%-fee invoices free →
+              Sent with EgretBill — create clean 0%-fee invoices free →
             </Link>
           </span>
         </div>

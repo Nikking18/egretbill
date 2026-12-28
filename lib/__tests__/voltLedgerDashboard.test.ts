@@ -66,7 +66,7 @@ describe('VOLT LEDGER Design System, Pipeline Math & Accessibility Contracts', (
     expect(html).toContain('sp_currency=USD');
     expect(html).toContain('sp_client=');
     expect(html).toContain('sp_desc=');
-    expect(html).not.toMatch(/stripe|invoice2go|bill\.com|trustpilot/i);
+    expect(html).not.toMatch(/stripe|invoice2go|\bbill\.com|trustpilot/i);
   });
 
   it('wires /builder?edit= deep link handling in HomeWorkspaceClient and omits old 2-bar box logos', () => {

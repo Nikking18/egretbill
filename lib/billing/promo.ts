@@ -133,7 +133,7 @@ export function getActivePromoSource(): string | null {
 
 export function stripPromoParamsFromUrl(urlLike: string): string | null {
   try {
-    const parsed = new URL(urlLike, 'https://freeinvoice.local');
+    const parsed = new URL(urlLike, 'https://egretbill.local');
     let mutated = false;
     for (const key of PROMO_URL_PARAMS) {
       if (parsed.searchParams.has(key)) {

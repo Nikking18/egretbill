@@ -38,7 +38,7 @@ export function BlogHeader({
           <Link
             href="/"
             className="flex items-center gap-2.5 hover:opacity-90 transition-opacity cursor-pointer min-w-0"
-            title="Go to Free Invoice Generator Home"
+            title="Go to EgretBill Home"
           >
             <BrandMark variant="light" size={26} />
             <span className="font-display font-bold text-sm sm:text-[17px] tracking-[-0.03em] text-[#0D1912] truncate">

@@ -120,7 +120,7 @@ export default function AcceptInvitePage() {
             href="/builder"
             className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold rounded-full transition-colors"
           >
-            Go to FreeInvoice
+            Go to EgretBill
           </Link>
         </div>
       </main>
@@ -164,7 +164,7 @@ export default function AcceptInvitePage() {
               href="/builder"
               className="inline-block mt-1 px-4 py-2 bg-[#0F172A] text-white text-xs font-semibold rounded-xl"
             >
-              Open FreeInvoice
+              Open EgretBill
             </Link>
           </div>
         ) : !invite.signedInEmail ? (

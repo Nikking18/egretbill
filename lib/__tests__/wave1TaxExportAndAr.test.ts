@@ -433,7 +433,7 @@ describe('Wave 1B — Migration 0008, English-Market Tax Precision, ZIP/CSV Expo
   });
 
   it('builds valid CRC32 STORE-mode ZIP archives with UTF-8 filenames and safe path sanitization', () => {
-    const payloadA = Buffer.from('Hello FreeInvoice ZIP!', 'utf8');
+    const payloadA = Buffer.from('Hello EgretBill ZIP!', 'utf8');
     const payloadB = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // %PDF-1.4
     const zip = createStoreZip([
       { name: 'reports/tax-summary.csv', data: payloadA },

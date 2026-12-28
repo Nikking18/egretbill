@@ -399,5 +399,5 @@ async function init() {
 }
 
 init().catch((err) => {
-  console.error('Free Invoice popup init failed:', err);
+  console.error('EgretBill popup init failed:', err);
 });

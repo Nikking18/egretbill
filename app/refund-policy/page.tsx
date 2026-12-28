@@ -4,14 +4,14 @@ import { ArrowLeft, CheckCircle2, Mail } from 'lucide-react';
 import { SiteFooter } from '../../components/SiteFooter';
 
 export const metadata: Metadata = {
-  title: 'Trial, Cancellation & Refund Policy | Free Invoice',
+  title: 'Trial, Cancellation & Refund Policy | EgretBill',
   description:
-    '7-day free trial on Pro & Business (cancel before Day 7 to pay $0), period-end cancellation terms, and billing help via support@freeinvoice.live.',
-  alternates: { canonical: 'https://www.freeinvoice.live/refund-policy' },
+    '7-day free trial on Pro & Business (cancel before Day 7 to pay $0), period-end cancellation terms, and billing help via support@egretbill.com.',
+  alternates: { canonical: 'https://www.egretbill.com/refund-policy' },
 };
 
 const LAST_UPDATED = 'December 21, 2026';
-const SUPPORT_EMAIL = 'support@freeinvoice.live';
+const SUPPORT_EMAIL = 'support@egretbill.com';
 const FEEDBACK_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header';
 
@@ -59,8 +59,8 @@ export default function RefundPolicyPage() {
             </h1>
             <p className="text-xs font-mono text-slate-500">Last updated: {LAST_UPDATED}</p>
             <p className="text-sm text-slate-700 leading-relaxed">
-              We want you to test Pro or Business risk-free on Free Invoice (
-              <strong>freeinvoice.live</strong>) before paying a cent. Every eligible first-time subscriber gets a full{' '}
+              We want you to test Pro or Business risk-free on EgretBill (
+              <strong>egretbill.com</strong>) before paying a cent. Every eligible first-time subscriber gets a full{' '}
               <strong>7-day free trial</strong> before their first billing charge.
             </p>
           </header>

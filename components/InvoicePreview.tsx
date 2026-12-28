@@ -88,13 +88,13 @@ export const InvoicePreview = memo(function InvoicePreview({
                   letterSpacing="5.6"
                   fontFamily="inherit"
                 >
-                  freeinvoice.live
+                  egretbill.com
                 </text>
               </svg>
             </div>
           </div>
           <div className="guest-watermark relative z-10 select-none border-t border-slate-100 bg-slate-50/80 px-4 py-2 text-center text-[11px] leading-snug text-slate-600">
-            <span>Created with freeinvoice.live</span>
+            <span>Created with egretbill.com</span>
             <span className="no-print" aria-hidden="true">
               {' · '}
             </span>

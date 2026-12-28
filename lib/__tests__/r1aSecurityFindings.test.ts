@@ -373,7 +373,7 @@ describe('R1a Security Findings (TDD RED -> GREEN)', () => {
   it('F5: assertSameOrigin rejects mutating requests missing both Origin and Sec-Fetch-Site', () => {
     expect(() =>
       assertSameOrigin(
-        new Request('https://www.freeinvoice.live/api/v1/clients', {
+        new Request('https://www.egretbill.com/api/v1/clients', {
           method: 'POST',
         })
       )
@@ -382,7 +382,7 @@ describe('R1a Security Findings (TDD RED -> GREEN)', () => {
 
   it('F5b: non-browser signed webhook routes remain exempt from Origin/Sec-Fetch-Site checks', async () => {
     const dodoRes = await BILLING_WEBHOOK_POST(
-      new Request('https://www.freeinvoice.live/api/billing/webhook', {
+      new Request('https://www.egretbill.com/api/billing/webhook', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{}',
@@ -392,7 +392,7 @@ describe('R1a Security Findings (TDD RED -> GREEN)', () => {
     expect((await dodoRes.json()).error).toBe('missing_signature');
 
     const resendRes = await RESEND_WEBHOOK_POST(
-      new Request('https://www.freeinvoice.live/api/webhooks/resend', {
+      new Request('https://www.egretbill.com/api/webhooks/resend', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{}',

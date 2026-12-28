@@ -5,24 +5,24 @@ import { LandingPage } from '../components/LandingPage';
 import { safeJsonLd } from '../lib/safeJsonLd';
 
 export const metadata: Metadata = {
-  title: 'Free Invoice Generator — 0% Fees, No Signup PDF (2026)',
+  title: 'EgretBill — 0% Platform Fee Invoice & Billing Software',
   description:
     'Make crisp PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. 2 PDFs/day free no signup, 10 clean PDFs/mo free, or $8/mo Pro.',
   alternates: {
-    canonical: 'https://www.freeinvoice.live',
+    canonical: 'https://www.egretbill.com',
   },
   openGraph: {
-    title: 'Free Invoice Generator for Small Business — No-Signup PDF Invoice Maker',
+    title: 'EgretBill — 0% Platform Fee Invoice & Billing Software',
     description:
       'Create and download crisp PDF invoices in 60s with zero signup and 0% platform fee on Payment Links & bank transfers (no platform markup). $0 Free Account removes watermarks (10/mo); Pro ($10/mo) unlocks unlimited PDFs, Email & WhatsApp.',
-    url: 'https://www.freeinvoice.live',
-    siteName: 'Free Invoice',
+    url: 'https://www.egretbill.com',
+    siteName: 'EgretBill',
     locale: 'en_US',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Free Invoice Generator for Small Business — No-Signup PDF Maker',
+    title: 'EgretBill — 0% Platform Fee Invoice & Billing Software',
     description:
       'Build small-business PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10 clean PDFs/mo), $10/mo Pro.',
   },
