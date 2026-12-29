@@ -1,6 +1,7 @@
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 import { formatCurrency } from '../calculations';
 import type {
+  CraGstCliffSummary,
   CurrencyTaxSummary,
   TaxBusinessProfileSummary,
   TaxReadinessCheck,
@@ -15,6 +16,7 @@ export interface TaxSummaryDocumentProps {
   filingProfile: TaxFilingProfile;
   byCurrency: Record<string, CurrencyTaxSummary>;
   readinessChecks: TaxReadinessCheck[];
+  craGstCliff?: CraGstCliffSummary | null;
   generatedAtIso: string;
 }
 
@@ -231,15 +233,19 @@ export function TaxSummaryDocument({
   filingProfile,
   byCurrency,
   readinessChecks,
+  craGstCliff,
   generatedAtIso,
 }: TaxSummaryDocumentProps) {
   const currencies = Object.values(byCurrency).sort((a, b) =>
     a.currencyCode.localeCompare(b.currencyCode)
   );
+  const threshold1099 =
+    period.taxYear !== null && period.taxYear <= 2025 ? 600 : 2000;
+  const thresholdLabel = `$${threshold1099.toLocaleString('en-US')}+`;
   const profileLabel =
     filingProfile === 'ca'
       ? 'Canada — CRA T2125 & GST/HST/QST'
-      : 'United States — IRS Schedule C & 1099-NEC';
+      : `United States — IRS Schedule C & 1099-NEC (${thresholdLabel})`;
   const generatedDate = generatedAtIso.slice(0, 10);
 
   return (
@@ -324,7 +330,9 @@ export function TaxSummaryDocument({
                   </View>
                   <View style={s.kpiCard}>
                     <Text style={s.kpiLabel}>
-                      {filingProfile === 'ca' ? 'Exempt / Zero-Rated' : '1099-NEC Clients ($600+)'}
+                      {filingProfile === 'ca'
+                        ? 'Exempt / Zero-Rated'
+                        : `Clients Paid You ${thresholdLabel}`}
                     </Text>
                     <Text style={s.kpiVal}>
                       {filingProfile === 'ca'
@@ -334,10 +342,21 @@ export function TaxSummaryDocument({
                     <Text style={s.kpiSub}>
                       {filingProfile === 'ca'
                         ? `Reverse Chg: ${formatCurrency(cur.reverseChargeSales, cc, cc)}`
-                        : 'Paid inside this tax period'}
+                        : `Vendor-paid 1099-NEC (${thresholdLabel}): ${cur.vendorOutbound1099Count ?? 0}`}
                     </Text>
                   </View>
                 </View>
+                {filingProfile === 'ca' && craGstCliff ? (
+                  <View style={s.checkRow} wrap={false}>
+                    <Text style={[s.sub, { color: '#0D1912', fontWeight: 700 }]}>
+                      CRA $30,000 CAD GST/HST Cliff:{' '}
+                      Single Quarter Peak {formatCurrency(craGstCliff.singleQuarterMaxCad, 'CAD', 'CAD')} (
+                      {craGstCliff.singleQuarterPct}%) · Rolling 4-Quarter Peak{' '}
+                      {formatCurrency(craGstCliff.rollingFourQuartersMaxCad, 'CAD', 'CAD')} (
+                      {craGstCliff.rollingFourQuartersPct}%) — Status: {craGstCliff.status.toUpperCase()}
+                    </Text>
+                  </View>
+                ) : null}
 
                 {/* Quarterly Breakdown */}
                 <Text style={s.sectionTitle}>
@@ -403,7 +422,7 @@ export function TaxSummaryDocument({
                 {/* Client Annual Summary & 1099-NEC Reconciliation */}
                 <Text style={s.sectionTitle}>
                   Client Annual Income Summary ({cc})
-                  {filingProfile === 'us' ? ' — $600+ 1099-NEC Reconciliation' : ''}
+                  {filingProfile === 'us' ? ` — ${thresholdLabel} 1099-NEC Received Check` : ''}
                 </Text>
                 <View style={s.table}>
                   <View style={s.th} fixed>
@@ -436,7 +455,7 @@ export function TaxSummaryDocument({
                           s.right,
                         ]}
                       >
-                        {filingProfile === 'us' ? (c.meets1099Threshold ? '$600+' : 'Under') : 'Recorded'}
+                        {filingProfile === 'us' ? (c.meets1099Threshold ? thresholdLabel : 'Under') : 'Recorded'}
                       </Text>
                     </View>
                   ))}

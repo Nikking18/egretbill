@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -16,13 +15,12 @@ import { PAYMENT_TERMS_OPTIONS } from '../types';
 import { HeroLiveInvoiceSheet } from '../../components/HeroLiveInvoiceSheet';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const EXT_DIR = path.join(REPO_ROOT, 'extensions/chrome-quick-invoice');
 
 function readRepoFile(relPath: string): string {
   return readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
 }
 
-describe('Milestone M2: Builder, Smart Paste, Currency Disambiguation & Extension Hardening', () => {
+describe('Milestone M2: Builder, Smart Paste, Currency Disambiguation & Extension Retirement', () => {
   it('P1-4: computes due dates from Net N / Net N Days terms while keeping Smart Paste Net 30 contract', () => {
     const parsed = parseSmartPasteText('Terms: Net 30');
     expect(parsed.paymentTerms).toBe('Net 30');
@@ -43,7 +41,7 @@ describe('Milestone M2: Builder, Smart Paste, Currency Disambiguation & Extensio
     }
   });
 
-  it('parses "<qty> hours of <desc> at $<rate>" and preserves "PO-" prefix in both web and extension parsers', async () => {
+  it('parses "<qty> hours of <desc> at $<rate>" and preserves "PO-" prefix in web Smart Paste parser', () => {
     const webRes = parseSmartPasteText('PO-4821\n12 hours of UX consulting at $150/hr');
     expect(webRes.poNumber).toBe('PO-4821');
     expect(webRes.lineItems).toHaveLength(1);
@@ -56,18 +54,6 @@ describe('Milestone M2: Builder, Smart Paste, Currency Disambiguation & Extensio
 
     // Existing "PO #4821" syntax stays unchanged
     expect(parseSmartPasteText('PO #4821').poNumber).toBe('4821');
-
-    const parserMod = (await import(
-      pathToFileURL(path.join(EXT_DIR, 'shared/parser.js')).href
-    )) as {
-      parseSelectionText: (raw: string) => Record<string, unknown>;
-    };
-    const extRes = parserMod.parseSelectionText('PO-4821\n12 hours of UX consulting at $150/hr');
-    expect(extRes.poNumber).toBe('PO-4821');
-    expect(extRes.quantity).toBe(12);
-    expect(extRes.unitPrice).toBe(150);
-    expect(extRes.unitType).toBe('hour');
-    expect(extRes.description).toBe('UX consulting');
   });
 
   it('P1-5 & Gap-1: HeroLiveInvoiceSheet forwards sp_from, sp_template, sp_items and builder replaces untouched $100 starter row', () => {
@@ -169,53 +155,18 @@ describe('Milestone M2: Builder, Smart Paste, Currency Disambiguation & Extensio
     expect(builderSrc).toContain('{showRecurringModal && (');
   });
 
-  it('Chrome Extension: emits separate Quebec dual-tax params, guards 00:00:00 timer, wraps Chrome APIs, clamps customTax, and persists inputs', async () => {
-    const parserMod = (await import(
-      pathToFileURL(path.join(EXT_DIR, 'shared/parser.js')).href
-    )) as {
-      buildPrefillUrl: (fields: Record<string, unknown>) => string;
-    };
-
-    const qcUrl = parserMod.buildPrefillUrl({
-      currencyCode: 'CAD',
-      taxRate: 5,
-      secondaryTaxRate: 9.975,
-      secondaryTaxLabel: 'QST',
-      description: 'Audit',
-      quantity: 2,
-      unitPrice: 250,
-    });
-    const rawParams = new URL(qcUrl).searchParams;
-    expect(rawParams.get('sp_source')).toBe('extension');
-    expect(rawParams.get('sp_tax')).toBe('5');
-    expect(rawParams.get('sp_secondary_tax')).toBe('9.975');
-    expect(rawParams.get('sp_secondary_label')).toBe('QST');
-
-    const parsedBack = parseBuilderPrefillParams(rawParams);
-    expect(parsedBack?.taxRate).toBe(5);
-    expect(parsedBack?.secondaryTaxRate).toBe(9.975);
-    expect(parsedBack?.secondaryTaxLabel).toBe('QST');
-    expect(parsedBack?.lineItems[0]).toMatchObject({
-      description: 'Audit',
-      quantity: 2,
-      unitPrice: 250,
-    });
-
-    const popupJs = readRepoFile('extensions/chrome-quick-invoice/popup/popup.js');
-    const popupHtml = readRepoFile('extensions/chrome-quick-invoice/popup/popup.html');
-
-    expect(popupJs).not.toMatch(/\beval\s*\(|new\s+Function|\.then\s*\(/);
-    expect(popupJs).toMatch(/try\s*\{[\s\S]*chrome\.storage\.local\.get/);
-    expect(popupJs).toMatch(/try\s*\{[\s\S]*chrome\.tabs\.create/);
-    expect(popupJs).toContain('elapsedMs < 1000');
-    expect(popupJs).toContain('clampTaxRate');
-    expect(popupJs).toContain('calcQty');
-    expect(popupJs).toContain('calcRate');
-    expect(popupJs).toContain('calcDesc');
-    expect(popupJs).toContain('pasteInput');
-    expect(popupJs).toContain('activeTab');
-    expect(popupJs).not.toContain("'GST'");
-    expect(popupJs).not.toContain('% GST +');
-    expect(popupHtml).toMatch(/id="timer-bill-btn"[^>]*disabled/);
+  it('retires Chrome Extension artifacts and scrubs public/machine-readable references', () => {
+    expect(existsSync(path.join(REPO_ROOT, 'extensions/chrome-quick-invoice'))).toBe(false);
+    expect(existsSync(path.join(REPO_ROOT, 'scripts/build-extension-zip.mjs'))).toBe(false);
+    for (const rel of [
+      'app/privacy/page.tsx',
+      'app/llms.txt/route.ts',
+      'app/llms-full.txt/route.ts',
+      'app/pricing.md/route.ts',
+    ]) {
+      const content = readRepoFile(rel);
+      expect(content, rel).not.toMatch(/Chrome Extension|chrome-extension|Quick Invoice|chrome\.storage/i);
+    }
+    expect(readRepoFile('components/InvoiceBuilder.tsx')).not.toContain('Quick Extension');
   });
 });

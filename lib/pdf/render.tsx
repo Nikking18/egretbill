@@ -123,7 +123,7 @@ export async function renderStatementPdf(
 export async function renderTaxSummaryPdf(
   summary: Pick<
     WorkspaceTaxSummaryResult,
-    'period' | 'byCurrency' | 'businessProfileSummary' | 'readinessChecks'
+    'period' | 'byCurrency' | 'businessProfileSummary' | 'readinessChecks' | 'craGstCliff'
   >,
   filingProfile: TaxFilingProfile = 'us',
   generatedAtIso: string = new Date().toISOString()
@@ -136,6 +136,7 @@ export async function renderTaxSummaryPdf(
       filingProfile={filingProfile}
       byCurrency={summary.byCurrency}
       readinessChecks={summary.readinessChecks}
+      craGstCliff={summary.craGstCliff}
       generatedAtIso={generatedAtIso}
     />
   );

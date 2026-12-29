@@ -211,12 +211,88 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Async ACH pending guard on checkout.session.completed
+    // 2. Async ACH pending guard on checkout.session.completed (persist pending payment rows for retry/AutoPay gating)
     if (
       event.eventType === 'checkout.session.completed' &&
       event.paymentStatus !== 'paid'
     ) {
+      const sortedInvoiceIds = Array.from(
+        new Set(
+          (event.invoiceIds && event.invoiceIds.length > 0
+            ? event.invoiceIds
+            : event.invoiceId
+              ? [event.invoiceId]
+              : []
+          ).filter((id) => isUuid(id))
+        )
+      ).sort();
+
+      const pendingPaymentIds: string[] = [];
+
       await db.transaction(async (tx) => {
+        if (
+          sortedInvoiceIds.length > 0 &&
+          event.amountMu !== null &&
+          event.amountMu > 0 &&
+          event.currencyCode
+        ) {
+          const eventCurrency = event.currencyCode.trim().toUpperCase();
+          const lockedInvoices = await tx
+            .select()
+            .from(schema.invoices)
+            .where(
+              and(
+                eq(schema.invoices.organizationId, org.id),
+                inArray(schema.invoices.id, sortedInvoiceIds)
+              )
+            )
+            .orderBy(asc(schema.invoices.id))
+            .for('update');
+
+          const openInvoices = lockedInvoices.filter(
+            (inv) =>
+              !inv.voidedAt &&
+              inv.status !== 'Cancelled' &&
+              (inv.currencyCode.trim().toUpperCase() || 'USD') === eventCurrency
+          );
+
+          let remainingMu = event.amountMu;
+          for (const inv of openInvoices) {
+            if (remainingMu <= 0) break;
+            const settledBefore = await sumInvoiceSettledAmounts(tx, org.id, inv.id);
+            const netPayableMu = computeNetPayableMu(inv.grandTotalMu, inv.withholdingRateBps);
+            const remainingInvDueMu = Math.max(0, netPayableMu - settledBefore.totalSettledMu);
+            const allocMu = Math.min(remainingMu, remainingInvDueMu);
+            if (allocMu <= 0) continue;
+
+            const [insertedPending] = await tx
+              .insert(schema.payments)
+              .values({
+                organizationId: org.id,
+                direction: 'inbound',
+                invoiceId: inv.id,
+                provider: 'stripe_connect',
+                providerPaymentId: event.providerPaymentId,
+                idempotencyKey: `stripe_connect_pending:${event.providerEventId}:${inv.id}`,
+                amountMu: allocMu,
+                refundedMu: 0,
+                currencyCode: inv.currencyCode.trim() || eventCurrency,
+                method: 'ach',
+                reference: event.providerPaymentId || event.providerEventId,
+                status: 'pending',
+                evidenceType: 'webhook_verified',
+                paidAt: now,
+              })
+              .onConflictDoNothing()
+              .returning({ id: schema.payments.id });
+
+            if (insertedPending) {
+              pendingPaymentIds.push(insertedPending.id);
+            }
+            remainingMu -= allocMu;
+          }
+        }
+
         await writeAuditLog(
           {
             organizationId: org.id,
@@ -228,6 +304,7 @@ export async function POST(req: Request) {
               providerEventId: event.providerEventId,
               providerPaymentId: event.providerPaymentId,
               invoiceIds: event.invoiceIds ?? [],
+              pendingPaymentIds,
               paymentStatus: event.paymentStatus ?? null,
             },
             req,
@@ -241,12 +318,32 @@ export async function POST(req: Request) {
           tx
         );
       });
-      return jsonNoStore({ received: true, pending: true });
+      return jsonNoStore({ received: true, pending: true, pendingCount: pendingPaymentIds.length });
     }
 
-    // 3. Async ACH failure
+    // 3. Async ACH failure (transition persisted pending rows -> failed)
     if (event.eventType === 'checkout.session.async_payment_failed') {
       await db.transaction(async (tx) => {
+        const failedPaymentIds: string[] = [];
+        if (event.providerPaymentId) {
+          const updatedRows = await tx
+            .update(schema.payments)
+            .set({
+              status: 'failed',
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(schema.payments.organizationId, org.id),
+                eq(schema.payments.provider, 'stripe_connect'),
+                eq(schema.payments.providerPaymentId, event.providerPaymentId),
+                eq(schema.payments.status, 'pending')
+              )
+            )
+            .returning({ id: schema.payments.id });
+          for (const r of updatedRows) failedPaymentIds.push(r.id);
+        }
+
         await writeAuditLog(
           {
             organizationId: org.id,
@@ -258,6 +355,7 @@ export async function POST(req: Request) {
               providerEventId: event.providerEventId,
               providerPaymentId: event.providerPaymentId,
               invoiceIds: event.invoiceIds ?? [],
+              failedPaymentIds,
             },
             req,
           },
@@ -363,25 +461,66 @@ export async function POST(req: Request) {
 
           if (allocMu <= 0) continue;
 
-          const [paymentRow] = await tx
-            .insert(schema.payments)
-            .values({
-              organizationId: org.id,
-              direction: 'inbound',
-              invoiceId: inv.id,
-              provider: 'stripe_connect',
-              providerPaymentId: event.providerPaymentId,
-              idempotencyKey: `stripe_connect:${event.providerEventId}:${inv.id}`,
-              amountMu: allocMu,
-              refundedMu: 0,
-              currencyCode: inv.currencyCode.trim() || eventCurrency,
-              method: event.paymentMethodType === 'ach' ? 'ach' : 'card',
-              reference: event.providerPaymentId || event.providerEventId,
-              status: 'succeeded',
-              evidenceType: 'webhook_verified',
-              paidAt: now,
-            })
-            .returning();
+          const resolvedMethod = event.paymentMethodType === 'ach' ? ('ach' as const) : ('card' as const);
+          let paymentRow: typeof schema.payments.$inferSelect | undefined;
+
+          // Upgrade an existing pending/failed ACH row in place to avoid colliding with
+          // unique index payments_provider_payment_uidx (provider, provider_payment_id, invoice_id).
+          if (event.providerPaymentId) {
+            const [existingRow] = await tx
+              .select()
+              .from(schema.payments)
+              .where(
+                and(
+                  eq(schema.payments.organizationId, org.id),
+                  eq(schema.payments.provider, 'stripe_connect'),
+                  eq(schema.payments.providerPaymentId, event.providerPaymentId),
+                  eq(schema.payments.invoiceId, inv.id)
+                )
+              )
+              .for('update')
+              .limit(1);
+
+            if (existingRow) {
+              if (existingRow.status === 'succeeded') {
+                remainingCents -= allocMu;
+                continue;
+              }
+              [paymentRow] = await tx
+                .update(schema.payments)
+                .set({
+                  amountMu: allocMu,
+                  method: resolvedMethod,
+                  status: 'succeeded',
+                  paidAt: now,
+                  updatedAt: now,
+                })
+                .where(eq(schema.payments.id, existingRow.id))
+                .returning();
+            }
+          }
+
+          if (!paymentRow) {
+            [paymentRow] = await tx
+              .insert(schema.payments)
+              .values({
+                organizationId: org.id,
+                direction: 'inbound',
+                invoiceId: inv.id,
+                provider: 'stripe_connect',
+                providerPaymentId: event.providerPaymentId,
+                idempotencyKey: `stripe_connect:${event.providerEventId}:${inv.id}`,
+                amountMu: allocMu,
+                refundedMu: 0,
+                currencyCode: inv.currencyCode.trim() || eventCurrency,
+                method: resolvedMethod,
+                reference: event.providerPaymentId || event.providerEventId,
+                status: 'succeeded',
+                evidenceType: 'webhook_verified',
+                paidAt: now,
+              })
+              .returning();
+          }
 
           const recomputed = await recomputeInvoiceSettlement(tx, org.id, inv.id);
           const updatedInvoice = recomputed?.invoice ?? inv;

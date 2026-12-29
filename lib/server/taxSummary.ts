@@ -16,6 +16,39 @@ import { computeNetPayableMu } from './payments';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** IRS Form 1099-NEC reporting threshold for tax years beginning before 2026. */
+export const IRS_1099_NEC_THRESHOLD_PRE_2026 = 600;
+/** IRS Form 1099-NEC reporting threshold for tax years beginning after 2025 (inflation-indexed starting 2027). */
+export const IRS_1099_NEC_THRESHOLD_2026 = 2000;
+/** Canada CRA GST/HST small-supplier cliff (single calendar quarter OR rolling 4 consecutive calendar quarters). */
+export const CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD = 30_000;
+
+export function getIrs1099NecThresholdUsd(taxYear: number | null): number {
+  return taxYear !== null && taxYear <= 2025
+    ? IRS_1099_NEC_THRESHOLD_PRE_2026
+    : IRS_1099_NEC_THRESHOLD_2026;
+}
+
+export interface CraGstQuarterRevenue {
+  key: string;
+  label: string;
+  revenueCad: number;
+}
+
+export interface CraGstCliffSummary {
+  thresholdCad: number;
+  singleQuarterMaxCad: number;
+  singleQuarterMaxLabel: string | null;
+  singleQuarterPct: number;
+  singleQuarterExceeded: boolean;
+  rollingFourQuartersMaxCad: number;
+  rollingFourQuartersWindowLabel: string | null;
+  rollingFourQuartersPct: number;
+  rollingFourQuartersExceeded: boolean;
+  status: 'exceeded' | 'approaching' | 'below';
+  quartersEvaluated: CraGstQuarterRevenue[];
+}
+
 export type TaxQuarterKey = 'Q1' | 'Q2' | 'Q3' | 'Q4';
 
 export interface TaxSummaryPeriod {
@@ -122,6 +155,10 @@ export interface CurrencyTaxSummary {
   rateBreakdown: TaxRateBreakdownItem[];
   quarterlyBreakdown: TaxQuarterBreakdownItem[];
   clientSummaries: ClientAnnualTaxSummaryItem[];
+  threshold1099Usd: number;
+  vendorOutbound1099Count: number;
+  vendorOutboundTotalMu: number;
+  vendorOutboundTotal: number;
 }
 
 export interface WorkspaceTaxSummaryResult {
@@ -130,6 +167,207 @@ export interface WorkspaceTaxSummaryResult {
   matchingInvoiceIds: string[];
   businessProfileSummary: TaxBusinessProfileSummary;
   readinessChecks: TaxReadinessCheck[];
+  craGstCliff: CraGstCliffSummary | null;
+}
+
+function stepCalendarQuarter(year: number, q: 1 | 2 | 3 | 4, delta: number): { year: number; q: 1 | 2 | 3 | 4 } {
+  const total = year * 4 + (q - 1) + delta;
+  const nextYear = Math.floor(total / 4);
+  const nextQ = (((total % 4) + 4) % 4) + 1;
+  return { year: nextYear, q: nextQ as 1 | 2 | 3 | 4 };
+}
+
+function calendarQuarterBounds(year: number, q: 1 | 2 | 3 | 4): {
+  key: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+} {
+  const startMonth = (q - 1) * 3 + 1;
+  const endMonth = startMonth + 2;
+  const endDay = new Date(Date.UTC(year, endMonth, 0)).getUTCDate();
+  const sm = String(startMonth).padStart(2, '0');
+  const em = String(endMonth).padStart(2, '0');
+  const ed = String(endDay).padStart(2, '0');
+  return {
+    key: `${year}-Q${q}`,
+    label: `${year} Q${q}`,
+    startDate: `${year}-${sm}-01`,
+    endDate: `${year}-${em}-${ed}`,
+  };
+}
+
+function isoToCalendarQuarterKey(isoDate: string): string {
+  const year = Number(isoDate.slice(0, 4));
+  const month = Number(isoDate.slice(5, 7));
+  const q = Math.min(4, Math.max(1, Math.floor((month - 1) / 3) + 1));
+  return `${year}-Q${q}`;
+}
+
+async function computeCraGstCliff(
+  db: DbOrTx,
+  organizationId: string,
+  period: TaxSummaryPeriod,
+  includeDrafts: boolean
+): Promise<CraGstCliffSummary | null> {
+  const anchorEndIso = period.endDate || new Date().toISOString().slice(0, 10);
+  const anchorStartIso = period.startDate || anchorEndIso;
+  const endYear = Number(anchorEndIso.slice(0, 4));
+  const endQ = (Math.floor((Number(anchorEndIso.slice(5, 7)) - 1) / 3) + 1) as 1 | 2 | 3 | 4;
+  const startYear = Number(anchorStartIso.slice(0, 4));
+  const startQ = (Math.floor((Number(anchorStartIso.slice(5, 7)) - 1) / 3) + 1) as 1 | 2 | 3 | 4;
+
+  // Build consecutive calendar quarters starting 3 quarters BEFORE startQ through endQ
+  // (for a full 4-quarter tax year, that is a 7-quarter lookback window).
+  const lookbackStart = stepCalendarQuarter(startYear, startQ, -3);
+  const allQuarters: Array<{ key: string; label: string; startDate: string; endDate: string }> = [];
+  let cursor = lookbackStart;
+  for (let guard = 0; guard < 24; guard += 1) {
+    allQuarters.push(calendarQuarterBounds(cursor.year, cursor.q));
+    if (cursor.year === endYear && cursor.q === endQ) break;
+    cursor = stepCalendarQuarter(cursor.year, cursor.q, 1);
+  }
+  if (allQuarters.length === 0) return null;
+
+  const windowStartIso = allQuarters[0].startDate;
+  const windowEndIso = allQuarters[allQuarters.length - 1].endDate;
+
+  const [cadInvRows, cadPayRows] = await Promise.all([
+    db
+      .select({
+        id: schema.invoices.id,
+        status: schema.invoices.status,
+        issueDate: schema.invoices.issueDate,
+        grandTotalMu: schema.invoices.grandTotalMu,
+        voidedAt: schema.invoices.voidedAt,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
+      })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          eq(schema.invoices.currencyCode, 'CAD'),
+          gte(schema.invoices.issueDate, windowStartIso),
+          lte(schema.invoices.issueDate, windowEndIso)
+        )
+      ),
+    db
+      .select({
+        invoiceId: schema.payments.invoiceId,
+        amountMu: schema.payments.amountMu,
+        refundedMu: schema.payments.refundedMu,
+        paidAt: schema.payments.paidAt,
+      })
+      .from(schema.payments)
+      .where(
+        and(
+          eq(schema.payments.organizationId, organizationId),
+          eq(schema.payments.currencyCode, 'CAD'),
+          eq(schema.payments.direction, 'inbound'),
+          eq(schema.payments.status, 'succeeded'),
+          notLike(schema.payments.idempotencyKey, 'deposit_carryover:%'),
+          gte(schema.payments.paidAt, new Date(`${windowStartIso}T00:00:00.000Z`)),
+          lte(schema.payments.paidAt, new Date(`${windowEndIso}T23:59:59.999Z`))
+        )
+      ),
+  ]);
+
+  const accrualMuByQ = new Map<string, number>();
+  const cashMuByQ = new Map<string, number>();
+  const invalidInvIds = new Set<string>();
+  let anyCadActivity = false;
+
+  for (const inv of cadInvRows) {
+    const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+    const isInvalid =
+      Boolean(inv.voidedAt) ||
+      inv.status === 'Cancelled' ||
+      docType === 'quote' ||
+      docType === 'estimate';
+    if (isInvalid) {
+      invalidInvIds.add(inv.id);
+      continue;
+    }
+    if (inv.status === 'Draft' && !includeDrafts) continue;
+    const qKey = isoToCalendarQuarterKey(inv.issueDate);
+    accrualMuByQ.set(qKey, (accrualMuByQ.get(qKey) ?? 0) + Math.max(0, inv.grandTotalMu));
+    if (inv.grandTotalMu > 0) anyCadActivity = true;
+  }
+
+  for (const p of cadPayRows) {
+    if (p.invoiceId && invalidInvIds.has(p.invoiceId)) continue;
+    const netMu = Math.max(0, p.amountMu - p.refundedMu);
+    if (netMu <= 0) continue;
+    const qKey = isoToCalendarQuarterKey(p.paidAt.toISOString().slice(0, 10));
+    cashMuByQ.set(qKey, (cashMuByQ.get(qKey) ?? 0) + netMu);
+    anyCadActivity = true;
+  }
+
+  if (!anyCadActivity) return null;
+
+  const quartersEvaluated: CraGstQuarterRevenue[] = allQuarters.map((q) => {
+    const accrualMu = accrualMuByQ.get(q.key) ?? 0;
+    const cashMu = cashMuByQ.get(q.key) ?? 0;
+    return {
+      key: q.key,
+      label: q.label,
+      revenueCad: fromMinorUnits(Math.max(accrualMu, cashMu), 'CAD'),
+    };
+  });
+
+  // Evaluate single-quarter peaks inside the active period (indices >= 3)
+  let singleQuarterMaxCad = 0;
+  let singleQuarterMaxLabel: string | null = null;
+  const activeStartIdx = Math.min(3, Math.max(0, quartersEvaluated.length - 1));
+  for (let i = activeStartIdx; i < quartersEvaluated.length; i += 1) {
+    const q = quartersEvaluated[i];
+    if (q.revenueCad > singleQuarterMaxCad) {
+      singleQuarterMaxCad = q.revenueCad;
+      singleQuarterMaxLabel = q.label;
+    }
+  }
+
+  // Evaluate every rolling 4-consecutive-quarter window ending inside the active period
+  let rollingFourQuartersMaxCad = 0;
+  let rollingFourQuartersWindowLabel: string | null = null;
+  for (let endIdx = 3; endIdx < quartersEvaluated.length; endIdx += 1) {
+    const windowSum =
+      quartersEvaluated[endIdx - 3].revenueCad +
+      quartersEvaluated[endIdx - 2].revenueCad +
+      quartersEvaluated[endIdx - 1].revenueCad +
+      quartersEvaluated[endIdx].revenueCad;
+    const roundedSum = Math.round(windowSum * 100) / 100;
+    if (roundedSum > rollingFourQuartersMaxCad) {
+      rollingFourQuartersMaxCad = roundedSum;
+      rollingFourQuartersWindowLabel = `${quartersEvaluated[endIdx - 3].label} – ${quartersEvaluated[endIdx].label}`;
+    }
+  }
+
+  const singleQuarterPct = Math.round((singleQuarterMaxCad / CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD) * 100);
+  const rollingFourQuartersPct = Math.round(
+    (rollingFourQuartersMaxCad / CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD) * 100
+  );
+  // CRA statutory rule: exceeds $30,000 CAD (strictly greater than 30,000)
+  const singleQuarterExceeded = singleQuarterMaxCad > CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD;
+  const rollingFourQuartersExceeded = rollingFourQuartersMaxCad > CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD;
+  const approaching =
+    !singleQuarterExceeded &&
+    !rollingFourQuartersExceeded &&
+    (singleQuarterPct >= 80 || rollingFourQuartersPct >= 80);
+
+  return {
+    thresholdCad: CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD,
+    singleQuarterMaxCad,
+    singleQuarterMaxLabel,
+    singleQuarterPct,
+    singleQuarterExceeded,
+    rollingFourQuartersMaxCad,
+    rollingFourQuartersWindowLabel,
+    rollingFourQuartersPct,
+    rollingFourQuartersExceeded,
+    status: singleQuarterExceeded || rollingFourQuartersExceeded ? 'exceeded' : approaching ? 'approaching' : 'below',
+    quartersEvaluated,
+  };
 }
 
 function isValidIsoCalendarDate(raw: string): boolean {
@@ -915,10 +1153,59 @@ export async function buildWorkspaceTaxSummary(
 
   const byCurrency: Record<string, CurrencyTaxSummary> = {};
   let totalUnpaidOpen = 0;
+  const threshold1099Usd = getIrs1099NecThresholdUsd(period.taxYear);
+
+  // Outbound vendor payments in period (1099-NEC is issued BY you TO vendors/contractors you paid >= threshold)
+  const outboundConditions = [
+    eq(schema.payments.organizationId, organizationId),
+    eq(schema.payments.direction, 'outbound'),
+    eq(schema.payments.status, 'succeeded'),
+  ];
+  if (period.startDate) {
+    outboundConditions.push(gte(schema.payments.paidAt, new Date(`${period.startDate}T00:00:00.000Z`)));
+  }
+  if (period.endDate) {
+    outboundConditions.push(lte(schema.payments.paidAt, new Date(`${period.endDate}T23:59:59.999Z`)));
+  }
+  const outboundPayRows = await db
+    .select({
+      id: schema.payments.id,
+      currencyCode: schema.payments.currencyCode,
+      amountMu: schema.payments.amountMu,
+      refundedMu: schema.payments.refundedMu,
+      reference: schema.payments.reference,
+      notes: schema.payments.notes,
+    })
+    .from(schema.payments)
+    .where(and(...outboundConditions));
+
+  const outboundByCurrency = new Map<string, { totalMu: number; byVendor: Map<string, number> }>();
+  for (const op of outboundPayRows) {
+    const netMu = Math.max(0, op.amountMu - op.refundedMu);
+    if (netMu <= 0) continue;
+    const code = op.currencyCode.trim().toUpperCase() || 'USD';
+    let agg = outboundByCurrency.get(code);
+    if (!agg) {
+      agg = { totalMu: 0, byVendor: new Map() };
+      outboundByCurrency.set(code, agg);
+    }
+    agg.totalMu += netMu;
+    const vendorKey = (op.reference || op.notes || op.id).trim().toLowerCase();
+    agg.byVendor.set(vendorKey, (agg.byVendor.get(vendorKey) ?? 0) + netMu);
+    ensureCurrency(code);
+  }
 
   for (const [code, b] of byCurrencyMap) {
     totalUnpaidOpen += b.unpaidCount;
-    const threshold1099Mu = toMinorUnits(600, code);
+    const threshold1099Mu = toMinorUnits(threshold1099Usd, code);
+    const outAgg = outboundByCurrency.get(code);
+    const vendorOutboundTotalMu = outAgg?.totalMu ?? 0;
+    let vendorOutbound1099Count = 0;
+    if (outAgg) {
+      for (const paidMu of outAgg.byVendor.values()) {
+        if (paidMu >= threshold1099Mu) vendorOutbound1099Count += 1;
+      }
+    }
 
     const rateBreakdown: TaxRateBreakdownItem[] = [...b.rates.values()]
       .sort((a, z) => a.label.localeCompare(z.label))
@@ -1006,8 +1293,19 @@ export async function buildWorkspaceTaxSummary(
       rateBreakdown,
       quarterlyBreakdown,
       clientSummaries,
+      threshold1099Usd,
+      vendorOutbound1099Count,
+      vendorOutboundTotalMu,
+      vendorOutboundTotal: fromMinorUnits(vendorOutboundTotalMu, code),
     };
   }
+
+  const craGstCliff = await computeCraGstCliff(
+    db,
+    organizationId,
+    period,
+    Boolean(params.includeDrafts)
+  );
 
   const currencyCodes = Object.keys(byCurrency);
   const readinessChecks: TaxReadinessCheck[] = [
@@ -1078,11 +1376,35 @@ export async function buildWorkspaceTaxSummary(
     });
   }
 
+  if (craGstCliff?.singleQuarterExceeded) {
+    readinessChecks.push({
+      id: 'ca_gst_single_quarter_cliff',
+      status: 'warn',
+      title: `CRA GST/HST single-quarter $30,000 CAD cliff exceeded (${craGstCliff.singleQuarterMaxLabel ?? ''})`,
+      detail: `Single-quarter CAD revenue reached $${craGstCliff.singleQuarterMaxCad.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD. Per CRA rules, register for GST/HST on the supply that pushed you over $30,000.`,
+    });
+  } else if (craGstCliff?.rollingFourQuartersExceeded) {
+    readinessChecks.push({
+      id: 'ca_gst_rolling_4q_cliff',
+      status: 'warn',
+      title: `CRA GST/HST rolling 4-quarter $30,000 CAD cliff exceeded (${craGstCliff.rollingFourQuartersWindowLabel ?? ''})`,
+      detail: `Rolling 4-quarter CAD revenue reached $${craGstCliff.rollingFourQuartersMaxCad.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} CAD. You are no longer a small supplier and must register for GST/HST.`,
+    });
+  } else if (craGstCliff?.status === 'approaching') {
+    readinessChecks.push({
+      id: 'ca_gst_cliff_approaching',
+      status: 'info',
+      title: 'Approaching CRA $30,000 CAD GST/HST small-supplier cliff',
+      detail: `Peak single quarter: $${craGstCliff.singleQuarterMaxCad.toLocaleString('en-CA')} (${craGstCliff.singleQuarterPct}%) · Peak rolling 4 quarters: $${craGstCliff.rollingFourQuartersMaxCad.toLocaleString('en-CA')} (${craGstCliff.rollingFourQuartersPct}%).`,
+    });
+  }
+
   return {
     period,
     byCurrency,
     matchingInvoiceIds: eligibleIds,
     businessProfileSummary,
     readinessChecks,
+    craGstCliff,
   };
 }

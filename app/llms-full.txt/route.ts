@@ -18,7 +18,7 @@ export function GET() {
     '- Canonical URL: https://www.egretbill.com',
     '- Platform Fee: 0% platform fee on direct bank transfers and your own Payment Links (EgretBill never holds client funds; external payment processors or banks may charge their own fees)',
     '- Currencies Supported: 18 ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)',
-    '- Browser Companion: EgretBill Chrome Extension v1.0.1',
+    '- Installable App: Web App + Installable Desktop & Mobile PWA (https://www.egretbill.com)',
     '- Support & Legal Contact: support@egretbill.com',
     `- Trust & Legal URLs: ${baseUrl}/privacy, ${baseUrl}/terms, ${baseUrl}/cookies, ${baseUrl}/security, ${baseUrl}/dmca, ${baseUrl}/imprint, ${baseUrl}/dpa, ${baseUrl}/refund-policy, ${baseUrl}/accessibility, ${baseUrl}/.well-known/security.txt`,
     '',

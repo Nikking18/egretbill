@@ -11,7 +11,13 @@ import {
 } from '../csvExport';
 import { renderTaxSummaryPdf } from '../pdf/render';
 import * as schema from '../server/db/schema';
-import { buildWorkspaceTaxSummary } from '../server/taxSummary';
+import {
+  CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD,
+  IRS_1099_NEC_THRESHOLD_2026,
+  IRS_1099_NEC_THRESHOLD_PRE_2026,
+  buildWorkspaceTaxSummary,
+  getIrs1099NecThresholdUsd,
+} from '../server/taxSummary';
 import { TAX_RATE_PRESETS } from '../taxRatePresets';
 import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
 
@@ -241,8 +247,11 @@ describe('North America Annual Tax Prep Center (US Schedule C/1099 & Canada T212
 
     const maple = usd.clientSummaries.find((c) => c.clientName === 'Maple Digital')!;
     const bakery = usd.clientSummaries.find((c) => c.clientName === 'Corner Bakery')!;
+    expect(getIrs1099NecThresholdUsd(2025)).toBe(IRS_1099_NEC_THRESHOLD_PRE_2026);
+    expect(getIrs1099NecThresholdUsd(2026)).toBe(IRS_1099_NEC_THRESHOLD_2026);
+    expect(usd.threshold1099Usd).toBe(2000);
     expect(maple.cashCollected).toBe(1000);
-    expect(maple.meets1099Threshold).toBe(true);
+    expect(maple.meets1099Threshold).toBe(false);
     expect(bakery.cashCollected).toBe(450);
     expect(bakery.meets1099Threshold).toBe(false);
     expect(usd.clientSummaries.some((c) => c.clientName.includes('OrgB'))).toBe(false);
@@ -282,7 +291,9 @@ describe('North America Annual Tax Prep Center (US Schedule C/1099 & Canada T212
       },
     ]);
     expect(clientCsv.startsWith(UTF8_BOM)).toBe(true);
-    expect(clientCsv.slice(1).split('\r\n')[0]).toBe(CLIENT_ANNUAL_SUMMARY_CSV_HEADERS.join(','));
+    expect(clientCsv.slice(1).split('\r\n')[0]).toBe(
+      CLIENT_ANNUAL_SUMMARY_CSV_HEADERS.map((h) => (h.includes(',') ? `"${h}"` : h)).join(',')
+    );
     expect(clientCsv).toContain("'=EVIL()");
     expect(clientCsv).toContain("'+Bad Co");
     expect(clientCsv).toContain('Yes');
@@ -317,5 +328,220 @@ describe('North America Annual Tax Prep Center (US Schedule C/1099 & Canada T212
     expect(rCsv.startsWith(UTF8_BOM)).toBe(true);
     expect(rCsv.slice(1).split('\r\n')[0]).toBe(TAX_RATE_BREAKDOWN_CSV_HEADERS.join(','));
     expect(rCsv).toContain('355.00');
+  });
+
+  it('enforces 2026 $2,000 IRS 1099-NEC threshold (while preserving $600 for 2025) and flags CRA $30,000 CAD single-quarter & rolling 4-quarter GST/HST cliffs', async () => {
+    const org = await seedWorkspace(dbHandle!.db, { email: 'na-cliff@test.local', plan: 'pro' });
+
+    // 2025 invoice paid in 2025 ($700): meets 2025 $600 threshold, NOT 2026 $2,000
+    const [inv2025] = await dbHandle!.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: org.organization.id,
+        invoiceNumber: 'INV-2025-700',
+        publicToken: 'tok_2025_700_cliff',
+        status: 'Paid',
+        issueDate: '2025-04-10',
+        currencyCode: 'USD',
+        clientSnapshot: { name: 'Legacy 2025 Client', address: '1 Main' },
+        subtotalMu: 70_000,
+        grandTotalMu: 70_000,
+        amountPaidMu: 70_000,
+        balanceDueMu: 0,
+      })
+      .returning();
+    await dbHandle!.db.insert(schema.payments).values({
+      organizationId: org.organization.id,
+      invoiceId: inv2025.id,
+      direction: 'inbound',
+      provider: 'manual',
+      idempotencyKey: 'pay_2025_700',
+      amountMu: 70_000,
+      currencyCode: 'USD',
+      status: 'succeeded',
+      paidAt: new Date('2025-04-12T12:00:00.000Z'),
+    });
+
+    // 2026 USD clients: $1,999 (false) and $2,000 (true)
+    const [inv1999, inv2000] = await dbHandle!.db
+      .insert(schema.invoices)
+      .values([
+        {
+          organizationId: org.organization.id,
+          invoiceNumber: 'INV-2026-1999',
+          publicToken: 'tok_2026_1999_cliff',
+          status: 'Paid',
+          issueDate: '2026-03-01',
+          currencyCode: 'USD',
+          clientSnapshot: { name: 'Just Below Client', address: '2 Main' },
+          subtotalMu: 199_900,
+          grandTotalMu: 199_900,
+          amountPaidMu: 199_900,
+          balanceDueMu: 0,
+        },
+        {
+          organizationId: org.organization.id,
+          invoiceNumber: 'INV-2026-2000',
+          publicToken: 'tok_2026_2000_cliff',
+          status: 'Paid',
+          issueDate: '2026-03-02',
+          currencyCode: 'USD',
+          clientSnapshot: { name: 'Exact Threshold Client', address: '3 Main' },
+          subtotalMu: 200_000,
+          grandTotalMu: 200_000,
+          amountPaidMu: 200_000,
+          balanceDueMu: 0,
+        },
+      ])
+      .returning();
+    await dbHandle!.db.insert(schema.payments).values([
+      {
+        organizationId: org.organization.id,
+        invoiceId: inv1999.id,
+        direction: 'inbound',
+        provider: 'manual',
+        idempotencyKey: 'pay_1999',
+        amountMu: 199_900,
+        currencyCode: 'USD',
+        status: 'succeeded',
+        paidAt: new Date('2026-03-05T12:00:00.000Z'),
+      },
+      {
+        organizationId: org.organization.id,
+        invoiceId: inv2000.id,
+        direction: 'inbound',
+        provider: 'manual',
+        idempotencyKey: 'pay_2000',
+        amountMu: 200_000,
+        currencyCode: 'USD',
+        status: 'succeeded',
+        paidAt: new Date('2026-03-05T12:00:00.000Z'),
+      },
+      // Outbound vendor payment ($2,500) tracked toward 2026 1099-NEC issuance
+      {
+        organizationId: org.organization.id,
+        invoiceId: null,
+        direction: 'outbound',
+        provider: 'manual',
+        idempotencyKey: 'vendor_out_2500',
+        amountMu: 250_000,
+        currencyCode: 'USD',
+        reference: 'Acme Subcontractor',
+        status: 'succeeded',
+        paidAt: new Date('2026-06-01T12:00:00.000Z'),
+      },
+    ]);
+
+    const summary2025 = await buildWorkspaceTaxSummary(dbHandle!.db, org.organization.id, {
+      taxYear: 2025,
+      regime: 'calendar',
+    });
+    expect(summary2025.byCurrency.USD.threshold1099Usd).toBe(600);
+    expect(summary2025.byCurrency.USD.clientSummaries[0].meets1099Threshold).toBe(true);
+
+    const summary2026 = await buildWorkspaceTaxSummary(dbHandle!.db, org.organization.id, {
+      taxYear: 2026,
+      regime: 'calendar',
+    });
+    expect(summary2026.byCurrency.USD.threshold1099Usd).toBe(2000);
+    expect(
+      summary2026.byCurrency.USD.clientSummaries.find((c) => c.clientName === 'Just Below Client')
+        ?.meets1099Threshold
+    ).toBe(false);
+    expect(
+      summary2026.byCurrency.USD.clientSummaries.find((c) => c.clientName === 'Exact Threshold Client')
+        ?.meets1099Threshold
+    ).toBe(true);
+    expect(summary2026.byCurrency.USD.vendorOutbound1099Count).toBe(1);
+    expect(summary2026.byCurrency.USD.vendorOutboundTotal).toBe(2500);
+
+    // Canada rolling 4-quarter cliff spanning 2025 Q3 -> 2026 Q2 ($9k + $9k + $8k + $8k = $34k > $30k CAD, single Q max $9k)
+    const orgRoll = await seedWorkspace(dbHandle!.db, { email: 'ca-roll@test.local', plan: 'pro' });
+    await dbHandle!.db.insert(schema.invoices).values([
+      {
+        organizationId: orgRoll.organization.id,
+        invoiceNumber: 'CA-25Q3',
+        publicToken: 'tok_ca_25q3_roll',
+        status: 'Sent',
+        issueDate: '2025-08-15',
+        currencyCode: 'CAD',
+        clientSnapshot: { name: 'CA Roll Client', address: 'Toronto' },
+        subtotalMu: 900_000,
+        grandTotalMu: 900_000,
+        balanceDueMu: 900_000,
+      },
+      {
+        organizationId: orgRoll.organization.id,
+        invoiceNumber: 'CA-25Q4',
+        publicToken: 'tok_ca_25q4_roll',
+        status: 'Sent',
+        issueDate: '2025-11-15',
+        currencyCode: 'CAD',
+        clientSnapshot: { name: 'CA Roll Client', address: 'Toronto' },
+        subtotalMu: 900_000,
+        grandTotalMu: 900_000,
+        balanceDueMu: 900_000,
+      },
+      {
+        organizationId: orgRoll.organization.id,
+        invoiceNumber: 'CA-26Q1',
+        publicToken: 'tok_ca_26q1_roll',
+        status: 'Sent',
+        issueDate: '2026-02-15',
+        currencyCode: 'CAD',
+        clientSnapshot: { name: 'CA Roll Client', address: 'Toronto' },
+        subtotalMu: 800_000,
+        grandTotalMu: 800_000,
+        balanceDueMu: 800_000,
+      },
+      {
+        organizationId: orgRoll.organization.id,
+        invoiceNumber: 'CA-26Q2',
+        publicToken: 'tok_ca_26q2_roll',
+        status: 'Sent',
+        issueDate: '2026-05-15',
+        currencyCode: 'CAD',
+        clientSnapshot: { name: 'CA Roll Client', address: 'Toronto' },
+        subtotalMu: 800_000,
+        grandTotalMu: 800_000,
+        balanceDueMu: 800_000,
+      },
+    ]);
+
+    const rollSummary = await buildWorkspaceTaxSummary(dbHandle!.db, orgRoll.organization.id, {
+      taxYear: 2026,
+      regime: 'calendar',
+    });
+    expect(rollSummary.craGstCliff?.thresholdCad).toBe(CA_GST_SMALL_SUPPLIER_THRESHOLD_CAD);
+    expect(rollSummary.craGstCliff?.singleQuarterExceeded).toBe(false);
+    expect(rollSummary.craGstCliff?.rollingFourQuartersMaxCad).toBe(34_000);
+    expect(rollSummary.craGstCliff?.rollingFourQuartersExceeded).toBe(true);
+    expect(rollSummary.craGstCliff?.status).toBe('exceeded');
+    expect(rollSummary.readinessChecks.some((c) => c.id === 'ca_gst_rolling_4q_cliff')).toBe(true);
+
+    // Canada single-quarter cliff ($31k CAD in 2026 Q2)
+    const orgSingle = await seedWorkspace(dbHandle!.db, { email: 'ca-single@test.local', plan: 'pro' });
+    await dbHandle!.db.insert(schema.invoices).values({
+      organizationId: orgSingle.organization.id,
+      invoiceNumber: 'CA-26Q2-BIG',
+      publicToken: 'tok_ca_26q2_big',
+      status: 'Sent',
+      issueDate: '2026-05-20',
+      currencyCode: 'CAD',
+      clientSnapshot: { name: 'CA Big Client', address: 'Vancouver' },
+      subtotalMu: 3_100_000,
+      grandTotalMu: 3_100_000,
+      balanceDueMu: 3_100_000,
+    });
+    const singleSummary = await buildWorkspaceTaxSummary(dbHandle!.db, orgSingle.organization.id, {
+      taxYear: 2026,
+      regime: 'calendar',
+    });
+    expect(singleSummary.craGstCliff?.singleQuarterMaxCad).toBe(31_000);
+    expect(singleSummary.craGstCliff?.singleQuarterExceeded).toBe(true);
+    expect(singleSummary.craGstCliff?.status).toBe('exceeded');
+    expect(singleSummary.readinessChecks.some((c) => c.id === 'ca_gst_single_quarter_cliff')).toBe(
+      true
+    );
   });
 });

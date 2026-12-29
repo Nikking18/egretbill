@@ -134,7 +134,7 @@ export const CLIENT_ANNUAL_SUMMARY_CSV_HEADERS = [
   'Billed Gross',
   'Tax Collected',
   'Cash Collected (Paid In Period)',
-  'Meets $600 1099-NEC Threshold',
+  'Meets 1099-NEC Threshold ($2,000 in 2026+)',
 ] as const;
 
 export const QUARTERLY_TAX_CSV_HEADERS = [

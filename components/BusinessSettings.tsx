@@ -1299,7 +1299,7 @@ export function BusinessSettings({
                     </>
                   ) : (
                     <p>
-                      Connect your Express Stripe account in 2 minutes. Client payments settle directly to your
+                      Connect your Standard Stripe account in 2 minutes. Client payments settle directly to your
                       Stripe balance with zero EgretBill platform fees.
                     </p>
                   )}

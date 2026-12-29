@@ -710,9 +710,7 @@ export function InvoiceBuilder({
       type: 'success',
       message:
         via === 'url'
-          ? result.source === 'extension'
-            ? 'Pre-filled from EgretBill Quick Extension. Review details and download PDF.'
-            : 'Pre-filled invoice fields applied. Review details and download PDF.'
+          ? 'Pre-filled invoice fields applied. Review details and download PDF.'
           : `Smart Paste applied ${result.matchedFieldCount} detected field${result.matchedFieldCount === 1 ? '' : 's'}.`,
     });
   };
