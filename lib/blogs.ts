@@ -1959,6 +1959,126 @@ export const BLOG_POSTS: BlogPost[] = [
       conclusion: 'Australian tax invoicing comes down to a short checklist: charge 10% GST and label bills "Tax invoice" only once registered (mandatory at $75,000 gross turnover), add the buyer\'s name or ABN at $1,000 or more, always display your 11-digit ABN to avoid 47% withholding, and keep invoices plus a clean CSV backup for 5 years after each job finishes. This guide provides general information for educational purposes and is not tax or legal advice; check complex GST or mixed-supply questions with a registered BAS agent or tax agent.',
     },
   },
+  {
+    id: 'post-24',
+    title: 'Canada GST/HST Invoice Requirements (2026): CRA $30,000 Threshold & Tiered Rules',
+    slug: 'canada-gst-hst-invoice-requirements-small-business',
+    metaTitle: 'Canada GST/HST Invoice Requirements (2026) | EgretBill',
+    metaDescription:
+      'CRA GST/HST invoice rules (2026): $30,000 threshold, <$100 / $100-$499.99 / $500+ ITC fields, provincial rates (NS 14% HST), and 6-year record rule.',
+    category: 'Invoicing 101',
+    readTime: '7 min read',
+    date: 'December 29, 2026',
+    summary: 'In Canada, you must register for GST/HST once gross taxable sales exceed $30,000 CAD over four consecutive calendar quarters or a single quarter, then apply within 29 days. CRA invoice rules step up at $100 and $500 (including tax), and records must be kept for 6 years after the year they relate to.',
+    content: {
+      intro: 'If you invoice clients in Canada, your PDF has two jobs: get paid cleanly and give business buyers the exact fields the Canada Revenue Agency (CRA) checks before approving Input Tax Credits (ITCs). If a required line is missing, their accounts payable team stalls the payment until you reissue the bill. Below is when registration becomes mandatory, which province\'s rate to charge, what changes at $100 and $500 CAD, and how to store records for 6 years. One example runs through the entire guide: Maya Patel, operating as Northline Bookkeeping in Toronto, Ontario (sample GST/HST account 123456789RT0001). She bills $42,000 CAD a year in gross taxable services and spends $14,000 on software and subcontractors, leaving $28,000 in profit. She is issuing three Ontario invoices: $84.75 to a local bakery, $339.00 to an Ottawa coffee roaster, and $1,695.00 to Maplecrest Millwork Ltd. in Hamilton.',
+      sections: [
+        {
+          heading: '1. Do You Need to Charge GST/HST? (The $30,000 Rule Uses Gross Sales, Not Profit)',
+          body: 'The CRA checks your worldwide gross taxable revenues (including zero-rated sales) before expenses, not what you take home. Maya keeps $28,000 in profit after $14,000 of expenses, yet she still has to register because her gross sales hit $42,000. Can you add a GST/HST line before registering? No. Wait until your registration takes effect; charging tax without an active account creates a remittance debt and blocks your client from claiming an ITC.',
+          bullets: [
+            'Gradual growth (four consecutive calendar quarters): If your combined taxable sales cross $30,000 CAD over four back-to-back calendar quarters (Q1-Q4 in any rolling window, not just January-December), you stop being a small supplier at the end of the month after that fourth quarter. Example: crossing $30,000 in the four quarters ending March 31 means you stop being a small supplier on April 30 and start charging GST/HST on May 1.',
+            'Sudden spike (one single calendar quarter): If one contract pushes you over $30,000 inside a single calendar quarter, you stop being a small supplier right away. You must charge GST/HST on the invoice that broke the threshold and every taxable sale after it.',
+            'The 29-day registration window: Once your small supplier status ends, you have 29 days to register for a GST/HST program account (9-digit Business Number + RT + 0001, formatted as 123456789RT0001).',
+            'Zero-dollar exceptions: Taxi and commercial ride-sharing operators must register and collect GST/HST from their first dollar earned, even under $30,000.',
+            'Still under $30,000? Leave the tax line blank and add a plain note: \'Not registered for GST/HST (small supplier).\' That stops business clients from pausing payment to ask if you forgot tax.',
+          ],
+          proTip: 'Check your rolling four-quarter gross revenue on March 31, June 30, September 30, and December 31. Remember to include any associated businesses under common control in that $30,000 total.',
+        },
+        {
+          heading: '2. CRA Invoice Requirements: Under $100, $100 to $499.99, and $500+ CAD',
+          body: 'The CRA ties required invoice fields to the total amount paid or payable including GST/HST, not the pre-tax subtotal. (These $100 and $500 limits replaced the older $30 and $150 tiers.) A $450.00 subtotal plus 13% HST ($58.50) equals $508.50, which puts that invoice into the $500+ tier. Look at Maya\'s three Ontario invoices side by side:',
+          table: {
+            headers: ['Required Field', 'Under $100 CAD', '$100.00 to $499.99 CAD', '$500.00 CAD or More'],
+            rows: [
+              ['Supplier name or trading name', 'Required', 'Required', 'Required'],
+              ['Invoice date (or date tax paid/payable)', 'Required', 'Required', 'Required'],
+              ['Total amount paid or payable', 'Required', 'Required', 'Required'],
+              ['Supplier 15-character GST/HST number (e.g. 123456789RT0001)', 'Not required', 'Required', 'Required'],
+              ['Total GST/HST charged (or tax-included statement + rate)', 'Not required', 'Required', 'Required'],
+              ['Taxable vs. exempt/zero-rated status per line (if mixed)', 'Not required', 'Required', 'Required'],
+              ['Buyer name, trading name, or authorized agent', 'Not required', 'Not required', 'Required'],
+              ['Terms of payment (e.g. Net 14, Due on receipt)', 'Not required', 'Not required', 'Required'],
+              ['Description identifying each supply', 'Not required', 'Not required', 'Required'],
+            ],
+          },
+          bullets: [
+            'Maya\'s $84.75 bakery receipt ($75.00 + $9.75 HST, under $100): Needs Northline Bookkeeping, the invoice date, and $84.75 total due.',
+            'Maya\'s $339.00 coffee roaster bill ($300.00 + $39.00 HST, $100 to $499.99): Adds 123456789RT0001, $39.00 HST at 13% (or \'Total includes 13% HST\'), and taxable status if any exempt items sit on the same bill.',
+            'Maya\'s $1,695.00 Maplecrest Millwork invoice ($1,500.00 + $195.00 HST, $500+): Needs all 9 fields above, including Maplecrest Millwork Ltd., explicit payment terms (\'Net 14\'), and clear line descriptions (\'2026 year-end ledger reconciliation, 15 hrs\').',
+            'Missing even one field can cost your client their ITC. Clients must hold complete documentation before filing the return where they claim the credit, so smart buyers kick incomplete $500+ bills straight back to you.',
+          ],
+          proTip: 'Use the $500+ format on every B2B invoice, even a $90 call. One consistent template prevents a $480 estimate that grows past $500 after extra hours from failing an audit.',
+        },
+        {
+          heading: '3. Which Rate to Charge: 2026 Provincial Table & Place of Supply Rules',
+          body: 'You do not automatically charge your home province\'s tax rate. Under CRA place of supply rules, most general services (bookkeeping, consulting, design, IT support) use the client\'s province obtained in the ordinary course of business. Two common exceptions override that rule: services tied directly to real property (architecture, landscaping, building repairs) follow where the property sits, and physical personal services performed in person follow where the work takes place. Here is every Canadian rate Maya checks when billing $1,000.00 CAD of remote services across provinces:',
+          table: {
+            headers: ['Province / Territory', 'Tax System', '2026 Rate', 'Tax on $1,000.00 Pre-Tax'],
+            rows: [
+              ['Alberta, NT, NU, YT', 'GST only', '5% GST', '$50.00 GST (Total: $1,050.00)'],
+              ['Ontario (ON)', 'HST', '13% HST', '$130.00 HST (Total: $1,130.00)'],
+              ['Nova Scotia (NS)', 'HST (since Apr 1, 2025)', '14% HST', '$140.00 HST (Total: $1,140.00)'],
+              ['NB, NL, PE', 'HST', '15% HST', '$150.00 HST (Total: $1,150.00)'],
+              ['British Columbia (BC)', 'GST + PST*', '5% GST + 7% PST*', '$50.00 GST (+ $70.00 PST if taxable & registered)'],
+              ['Saskatchewan (SK)', 'GST + PST*', '5% GST + 6% PST*', '$50.00 GST (+ $60.00 PST if taxable & registered)'],
+              ['Manitoba (MB)', 'GST + RST*', '5% GST + 7% RST*', '$50.00 GST (+ $70.00 RST if taxable & registered)'],
+              ['Quebec (QC)', 'GST + QST*', '5% GST + 9.975% QST*', '$50.00 GST + $99.75 QST (Total: $1,149.75)'],
+            ],
+          },
+          bullets: [
+            'Nova Scotia rate drop: Nova Scotia lowered its HST from 15% to 14% on April 1, 2025. Billing an old 15% template to a Halifax client overcharges by $10.00 per $1,000.00.',
+            'Separate registration for PST/RST/QST (*): Your CRA GST/HST number covers federal GST and HST only. BC PST (7%), Saskatchewan PST (6%), Manitoba RST (7%), and Quebec QST (9.975%) each run under provincial rules, and several professional services are exempt from PST in BC/SK/MB. Do not charge PST unless your service is taxable in that province and you hold an active provincial registration number.',
+            'Quebec is non-compound (since 2013): Calculate 9.975% QST on the pre-tax $1,000.00 subtotal ($99.75), never on $1,050.00 ($104.74, which overbills by $4.99). Show GST and QST on separate lines with both account numbers (Revenu Québec administers both inside Quebec, issuing QST numbers ending in TQ0001). See our Quebec GST + QST invoice guide (egretbill.com/answers/quebec-gst-qst-invoice-generator) for worked dual-tax setup details.',
+            'US and overseas clients: Many services exported to non-resident businesses are zero-rated (0% GST/HST), meaning you keep the right to claim ITCs on your own expenses. Confirm your specific supply qualifies before issuing a 0% invoice.',
+          ],
+        },
+        {
+          heading: '4. Dual-Tax Breakdown, Mixed Invoices & Fixing Mistakes Without Deleting',
+          body: 'Two habits wreck Canadian B2B invoices during a CRA review: hiding two taxes inside one blended percentage, and deleting an invoice you already emailed.',
+          bullets: [
+            'Never blend GST + QST into 14.975% or GST + PST into 12%: Registered buyers claim federal ITCs separately from provincial refunds (like Quebec ITRs) and cannot split a single combined tax line cleanly.',
+            'Show status per line on mixed bills: If Maplecrest Millwork\'s invoice combines $1,500.00 of taxable bookkeeping ($195.00 HST) with a $200.00 exempt reimbursement, mark each line taxable or exempt. Do not write \'Total includes 13% HST\' on a mixed invoice.',
+            'Should you delete a sent invoice if you forgot HST or overbilled? No. Keep the original invoice number in sequence and issue a credit note or adjustment note referencing it. That keeps your bank deposits aligned with your GST/HST return.',
+            'Always disambiguate CAD: Print \'CAD\' or \'C$\' beside the total so US vendors and clients with USD bank feeds do not accidentally remit US dollars or reject the currency.',
+          ],
+          proTip: 'Always include your 15-character RT0001 number on quotes above $100 too, or note \'Plus applicable GST/HST\' on estimates so clients are not surprised when tax appears on the final bill.',
+        },
+        {
+          heading: '5. Getting Paid in CAD Without Losing $1,200+ a Year to Card Fees',
+          body: 'Card processors take their percentage out of the entire invoice total, including the GST/HST you are only collecting for the CRA. Across Maya\'s 28 Ontario invoices averaging $1,500.00 pre-tax ($42,000.00 revenue + $5,460.00 HST = $47,460.00 collected), a standard 2.9% + $0.30 card fee costs $1,384.74 a year ($1,226.40 even before tax). Paying card fees on sales tax means you lose cash out of pocket just to pass money to Ottawa.',
+          bullets: [
+            'Default to Interac e-Transfer for invoices under $3,000: Put your autodeposit email and invoice number reference right next to the balance due. Receiving Interac e-Transfer on most Canadian business chequing plans costs $0 or a small flat fee, not 2.9%.',
+            'Use EFT / direct deposit (institution, transit, account number) for $3,000+ B2B contracts: Most banks cap e-Transfer daily limits around $3,000-$10,000, so include EFT instructions on larger Maplecrest-sized invoices.',
+            'Need a card option for a specific client? Put your existing payment URL in an invoice Payment Link field (platforms like EgretBill charge 0% on top of your own link) and note the payment options plainly.',
+          ],
+        },
+        {
+          heading: '6. Setting Up a Clean Canadian Invoice & Preparing Your CRA Package',
+          body: 'Does a standalone PDF invoice generator file your GST/HST return or T2125 to the CRA for you? No. You still submit GST/HST through CRA My Business Account (or Revenu Québec for Quebec registrants) and file income taxes via certified tax software or your CPA. What a clean invoicing workflow does is eliminate Sunday-night retyping when tax season hits.',
+          bullets: [
+            'Configure CAD and tax numbers once: In a tool like EgretBill (egretbill.com/builder), choose CAD (C$), enter your 15-character GST/HST account in Seller Tax ID (prints on the PDF as \'Tax ID / VAT / GST/HST\'), and add your buyer\'s tax ID if helpful.',
+            'Use dual-tax fields for BC, SK, MB, or QC: Turn on the secondary tax line so 5% GST and 9.975% QST (or 7% BC PST) calculate separately on the pre-tax subtotal without compounding. One honest caveat: the quick-add Atlantic HST preset still defaults to 15%, so if you bill a Nova Scotia client, type 14 directly into the tax rate box.',
+            'Plan limits in plain terms: Guest Mode needs no signup (2 watermarked PDFs/day saved in your browser). A $0 Free Cloud Account gives you 10 watermark-free PDFs/month (up to 25 invoices, 5 clients, and 10 items) plus the Canada (CRA) view in Tax Prep (egretbill.com/tax-prep) for T2125 totals, GST/HST/QST collected, the $30,000 meter, CPA summary PDFs, and CSV/ZIP exports. Unlimited PDFs and custom logos on PDFs cost money (Pro is $10/month or $96/year).',
+            'Export a single backup after every quarter: Save your PDFs alongside a CSV export so you can hand one clean folder to your bookkeeper or CPA.',
+          ],
+        },
+        {
+          heading: '7. The 6-Year CRA Retention Rule & Final Pre-Send Checklist',
+          body: 'Keep every Canadian sales invoice, purchase receipt supporting an ITC, credit note, and working GST/HST return for 6 years from the end of the tax year they relate to. If you file a 2026 GST/HST return late, the 6-year clock runs from the date you actually filed it, not December 31, 2026. If you file an objection or appeal, hold everything until the matter is closed and all appeal windows expire. Electronic PDFs and CSV backups are acceptable if they stay readable and accessible in Canada.',
+          bullets: [
+            'Registered status matches the bill: 15-character RT0001 number printed on $100+ invoices, or \'Not registered for GST/HST (small supplier)\' if under $30,000',
+            'Place of supply rate matches the client\'s province (including 14% HST for Nova Scotia, not 15%)',
+            'Quebec QST (9.975%) and PST/RST sit on separate non-compound lines, never blended with GST',
+            '$500+ total includes buyer legal name, explicit payment terms (e.g. Net 14), and clear supply descriptions',
+            'Currency clearly says CAD (C$), with Interac e-Transfer or EFT instructions beside the total due',
+            'PDF and invoice ledger CSV backed up off your laptop for the 6-year CRA retention window',
+          ],
+        },
+      ],
+      conclusion: 'Canadian GST/HST invoicing boils down to four habits: register within 29 days once gross taxable sales cross $30,000, charge the client\'s province rate (remembering Nova Scotia\'s 14% HST and non-compound Quebec QST), include all 9 CRA fields on every $500+ B2B invoice so buyers never stall payment over missing ITC details, and retain PDFs plus CSV exports for 6 years. This article is general educational information, not tax or legal advice; confirm edge cases like exported services, real-property work, or provincial PST registration with a Canadian CPA or the CRA.',
+    },
+  },
 ];
 
 // Multilingual Post Translations Map

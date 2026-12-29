@@ -81,8 +81,9 @@
       "category": "Invoicing 101",
       "customerPainSource": "CRA tiered ITC thresholds (<$100, $100-$499.99, $500+ CAD) and provincial GST/HST/PST/QST confusion for Canadian small businesses.",
       "internalLinks": ["/builder", "/answers/quebec-gst-qst-invoice-generator", "/answers/invoice-generator-global-tax-vat-gst"],
-      "status": "queued",
-      "publishedDate": null
+      "status": "published",
+      "publishedDate": "2026-12-29",
+      "publishedUrl": "https://www.egretbill.com/blog/canada-gst-hst-invoice-requirements-small-business"
     },
     {
       "id": "cluster-04",
