@@ -14,6 +14,10 @@ function getQStashFetch(): QStashFetchImpl {
   return customQStashFetchForTests ?? fetch;
 }
 
+function getQStashBaseUrl(): string {
+  return (process.env.QSTASH_URL?.trim() || 'https://qstash.upstash.io').replace(/\/+$/, '');
+}
+
 export function isQStashConfigured(): boolean {
   return Boolean(
     process.env.QSTASH_TOKEN?.trim() &&
@@ -36,7 +40,7 @@ export async function publishDelayedJob(input: {
     );
   }
   const safeDelay = Math.max(0, Math.min(7 * 86_400, Math.round(input.delaySeconds)));
-  const url = `https://qstash.upstash.io/v2/publish/${input.destinationUrl}`;
+  const url = `${getQStashBaseUrl()}/v2/publish/${input.destinationUrl}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
@@ -72,7 +76,7 @@ export async function cancelQStashMessage(messageId: string): Promise<{ cancelle
   if (!token || !messageId.trim()) {
     return { cancelled: false };
   }
-  const url = `https://qstash.upstash.io/v2/messages/${encodeURIComponent(messageId.trim())}`;
+  const url = `${getQStashBaseUrl()}/v2/messages/${encodeURIComponent(messageId.trim())}`;
   try {
     const res = await getQStashFetch()(url, {
       method: 'DELETE',
