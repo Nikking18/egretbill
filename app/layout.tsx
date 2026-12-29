@@ -7,6 +7,7 @@ import { AuthBridgeProvider } from '../components/AuthBridgeProvider';
 import { PromoCapture } from '../components/PromoCapture';
 import { GoogleAnalytics } from '../components/GoogleAnalytics';
 import { ConsentBanner } from '../components/ConsentBanner';
+import { PwaInstallRegistrar } from '../components/PwaInstallRegistrar';
 import { safeJsonLd } from '../lib/safeJsonLd';
 
 const bricolageGrotesque = Bricolage_Grotesque({
@@ -74,6 +75,11 @@ export const metadata: Metadata = {
   authors: [{ name: 'EgretBill', url: 'https://www.egretbill.com' }],
   creator: 'EgretBill',
   publisher: 'EgretBill',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'EgretBill',
+  },
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },
@@ -232,6 +238,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <GoogleAnalytics />
         <ConsentBanner />
+        <PwaInstallRegistrar />
         {process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? (
           <ClerkProvider
             signInUrl="/login"

@@ -65,6 +65,8 @@ export interface PaymentsAndCreditsDrawerProps {
 
 const PAYMENT_METHODS = [
   { value: 'bank_transfer', label: 'Bank Transfer' },
+  { value: 'interac', label: 'Interac e-Transfer' },
+  { value: 'zelle', label: 'Zelle' },
   { value: 'card', label: 'Card' },
   { value: 'ach', label: 'ACH' },
   { value: 'sepa', label: 'SEPA' },
@@ -214,6 +216,50 @@ export function PaymentsAndCreditsDrawer({
     invoice.documentType === 'quote' || invoice.documentType === 'estimate';
   const money = (val: number) =>
     formatCurrency(val, invoice.currencyCode || 'USD', invoice.currencySymbol || '$');
+
+  const handleQuickOffPlatformPaid = async (
+    quickMethod: 'interac' | 'zelle' | 'check',
+    label: string
+  ) => {
+    if (!(invoice.balanceDue > 0)) return;
+    setSubmitting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}/payments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          amount: invoice.balanceDue,
+          method: quickMethod,
+          reference: '',
+          notes: `Logged via 1-tap off-platform paid (${label})`,
+          sendReceipt: Boolean(invoice.clientEmail),
+          idempotencyKey: makeIdempotencyKey(),
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        receiptSent?: boolean;
+      };
+      if (!res.ok) {
+        throw new Error(body.message || `Could not log ${label} payment.`);
+      }
+      setSuccess(
+        body.receiptSent
+          ? `Marked paid via ${label} and sent receipt email.`
+          : `Marked paid via ${label}.`
+      );
+      setPaymentAmount('');
+      setIdempotencyKey(makeIdempotencyKey());
+      await loadLedger();
+      onUpdated?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to log ${label} payment.`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -451,6 +497,47 @@ export function PaymentsAndCreditsDrawer({
                 <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 Convert Estimate to Invoice
               </button>
+            </section>
+          )}
+
+          {/* 1-Tap Off-Platform Paid Logger (Interac / Zelle / Check) */}
+          {canManagePayments && !isVoided && !isEstimateLike && invoice.balanceDue > 0 && (
+            <section
+              aria-label="1-Tap Off-Platform Paid"
+              className="border border-emerald-200 bg-emerald-50/70 rounded-xl p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-[#0B1F16]">1-Tap Off-Platform Paid</h3>
+                <span className="text-[11px] font-semibold text-emerald-900 tabular-nums">
+                  {money(invoice.balanceDue)}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleQuickOffPlatformPaid('interac', 'Interac e-Transfer')}
+                  className="px-2.5 py-2 rounded-lg bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Interac e-Transfer
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleQuickOffPlatformPaid('zelle', 'Zelle')}
+                  className="px-2.5 py-2 rounded-lg bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Zelle
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleQuickOffPlatformPaid('check', 'Check')}
+                  className="px-2.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-900 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Check
+                </button>
+              </div>
             </section>
           )}
 

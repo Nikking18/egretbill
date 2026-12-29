@@ -689,6 +689,8 @@ export const payments = pgTable(
     method: text('method', {
       enum: [
         'bank_transfer',
+        'interac',
+        'zelle',
         'card',
         'ach',
         'sepa',

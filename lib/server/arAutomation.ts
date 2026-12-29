@@ -4,6 +4,7 @@ import { formatCurrency } from '../calculations';
 import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
 import { writeAuditLog } from './audit';
+import { claimNextAutopilotJobs, executeAutopilotJob } from './autopilotJobs';
 import { ensureDbReady, type DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
@@ -25,6 +26,11 @@ import {
   serializeProfile,
 } from './serializers';
 import { claimWebhookEvent } from './webhooks';
+import {
+  buildWeeklyCashDigest,
+  getIsoWeekKey,
+  sendWeeklyCashDigestEmail,
+} from './weeklyDigest';
 
 export const MAX_AR_REMINDERS_PER_RUN = 100;
 export const MAX_AR_RECURRING_PER_RUN = 50;
@@ -58,6 +64,19 @@ export interface ArAutomationResult {
   recurring: {
     evaluated: number;
     generated: number;
+    sent: number;
+    skippedDuplicate: number;
+    failed: number;
+  };
+  autopilotJobs?: {
+    claimed: number;
+    completed: number;
+    skipped: number;
+    requeued: number;
+    deadLetter: number;
+  };
+  weeklyDigests?: {
+    evaluated: number;
     sent: number;
     skippedDuplicate: number;
     failed: number;
@@ -1219,6 +1238,146 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         })
         .where(eq(schema.notifications.id, reclaimed.id));
       emptyResult.recurring.failed += 1;
+    }
+  }
+
+  // =========================================================================
+  // PART C — Sweep Due Autopilot Jobs (Cancel-Before-Send fallback worker)
+  // =========================================================================
+  emptyResult.autopilotJobs = {
+    claimed: 0,
+    completed: 0,
+    skipped: 0,
+    requeued: 0,
+    deadLetter: 0,
+  };
+  if (process.env.AUTOPILOT_GLOBAL_KILL !== 'true') {
+    try {
+      const dueJobs = await claimNextAutopilotJobs(db, 10, now);
+      emptyResult.autopilotJobs.claimed = dueJobs.length;
+      for (const job of dueJobs) {
+        const res = await executeAutopilotJob(db, job, now);
+        if (res.status === 'completed') emptyResult.autopilotJobs.completed += 1;
+        else if (res.status === 'skipped') emptyResult.autopilotJobs.skipped += 1;
+        else if (res.status === 'requeued') emptyResult.autopilotJobs.requeued += 1;
+        else if (res.status === 'dead_letter') emptyResult.autopilotJobs.deadLetter += 1;
+      }
+    } catch (jobErr) {
+      console.error(
+        '[ar-automation] autopilot job sweep failed:',
+        sanitizeErrorForLog(jobErr)
+      );
+    }
+  }
+
+  // =========================================================================
+  // PART D — Weekly Cash Digest Email Dispatch (deduped per org & ISO week)
+  // =========================================================================
+  emptyResult.weeklyDigests = {
+    evaluated: 0,
+    sent: 0,
+    skippedDuplicate: 0,
+    failed: 0,
+  };
+  if (process.env.AUTOPILOT_GLOBAL_KILL !== 'true') {
+    try {
+      const todayDow = now.getUTCDay();
+      const isoWeekKey = getIsoWeekKey(now);
+      const digestPolicies = await db
+        .select({
+          policy: schema.autopilotPolicies,
+          org: schema.organization,
+        })
+        .from(schema.autopilotPolicies)
+        .innerJoin(
+          schema.organization,
+          eq(schema.autopilotPolicies.organizationId, schema.organization.id)
+        )
+        .where(
+          and(
+            eq(schema.autopilotPolicies.weeklyDigestEnabled, true),
+            eq(schema.autopilotPolicies.weeklyDigestDay, todayDow),
+            eq(schema.organization.emailSendingPaused, false)
+          )
+        )
+        .limit(50);
+
+      for (const row of digestPolicies) {
+        const org = row.org;
+        emptyResult.weeklyDigests.evaluated += 1;
+
+        const dailyLimit = getDailyEmailLimit(org.createdAt, now);
+        const sentToday = await getSentToday(org.id);
+        if (sentToday >= dailyLimit) continue;
+
+        const [ownerMember] = await db
+          .select({ email: schema.user.email })
+          .from(schema.member)
+          .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+          .where(
+            and(
+              eq(schema.member.organizationId, org.id),
+              eq(schema.member.role, 'owner')
+            )
+          )
+          .limit(1);
+        const recipient = ownerMember?.email?.trim().toLowerCase();
+        if (!recipient || !recipient.includes('@')) continue;
+
+        const dedupeKey = `weekly_digest:${org.id}:${isoWeekKey}`;
+        const [notif] = await db
+          .insert(schema.notifications)
+          .values({
+            organizationId: org.id,
+            invoiceId: null,
+            channel: 'email',
+            eventType: 'autopilot.weekly_digest',
+            recipient,
+            status: 'queued',
+            dedupeKey,
+            attempts: 1,
+            scheduledFor: now,
+          })
+          .onConflictDoNothing({ target: schema.notifications.dedupeKey })
+          .returning();
+
+        if (!notif) {
+          emptyResult.weeklyDigests.skippedDuplicate += 1;
+          continue;
+        }
+
+        try {
+          const digest = await buildWeeklyCashDigest(db, org.id, now);
+          const bizMeta = await getBusinessMeta(org.id, org.name);
+          await sendWeeklyCashDigestEmail({
+            to: recipient,
+            businessName: bizMeta.name,
+            digest,
+            dashboardUrl: `${baseUrl}/autopilot`,
+          });
+
+          await db.transaction(async (tx) => {
+            await tx
+              .update(schema.notifications)
+              .set({ status: 'sent', sentAt: now, lastError: null })
+              .where(eq(schema.notifications.id, notif.id));
+            await incrementUsageEmailsSent(tx, org.id, month, now);
+          });
+          sentTodayCache.set(org.id, sentToday + 1);
+          emptyResult.weeklyDigests.sent += 1;
+        } catch (digestErr) {
+          await db
+            .update(schema.notifications)
+            .set({ status: 'failed', lastError: buildErrorMessage(digestErr) })
+            .where(eq(schema.notifications.id, notif.id));
+          emptyResult.weeklyDigests.failed += 1;
+        }
+      }
+    } catch (digestLoopErr) {
+      console.error(
+        '[ar-automation] weekly digest dispatch failed:',
+        sanitizeErrorForLog(digestLoopErr)
+      );
     }
   }
 
