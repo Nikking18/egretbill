@@ -6,7 +6,7 @@ import { VoltAppNav } from '../../components/VoltAppNav';
 export const metadata: Metadata = {
   title: 'Annual Tax Prep Center (US & Canada) | EgretBill',
   description:
-    'Cash vs accrual tax totals, Q1–Q4 quarterly breakdowns, $600+ 1099-NEC client reconciliation, CRA GST/HST threshold tracking, printable CPA PDF, and QuickBooks/Xero ZIP exports.',
+    'Cash vs accrual tax totals, Q1–Q4 breakdowns, 2026 IRS $2,000 1099-NEC vendor-paid tracking, CRA $30,000 CAD single-quarter & rolling 4-quarter GST/HST cliff alerts, CPA PDF & ZIP exports.',
   robots: { index: false, follow: false },
 };
 

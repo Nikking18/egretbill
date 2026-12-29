@@ -14,7 +14,7 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
 - Canonical URL: https://www.egretbill.com
 - Platform Fee: 0% platform fee on direct bank transfers and your own Payment Links (EgretBill never holds client funds; external payment processors or banks may charge their own fees)
 - Currencies Supported: 18 ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)
-- Browser Companion: EgretBill Chrome Extension v1.0.1
+- Installable App: Web App + Installable Desktop & Mobile PWA (https://www.egretbill.com)
 - Support & Legal Email: support@egretbill.com
 - Trust & Legal URLs: https://www.egretbill.com/privacy, https://www.egretbill.com/terms, https://www.egretbill.com/cookies, https://www.egretbill.com/security, https://www.egretbill.com/dmca, https://www.egretbill.com/imprint, https://www.egretbill.com/dpa, https://www.egretbill.com/refund-policy, https://www.egretbill.com/accessibility, https://www.egretbill.com/.well-known/security.txt
 

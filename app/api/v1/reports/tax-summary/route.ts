@@ -29,6 +29,7 @@ export async function GET(req: Request) {
       invoiceCount: summary.matchingInvoiceIds.length,
       businessProfileSummary: summary.businessProfileSummary,
       readinessChecks: summary.readinessChecks,
+      craGstCliff: summary.craGstCliff,
     });
   } catch (err) {
     return handleApiError(err);

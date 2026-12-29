@@ -289,6 +289,7 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     });
 
     // Onboard uses resolveAppOrigin(req) for refresh_url & return_url (ignores spoofed headers)
+    // and creates a Standard account without `capabilities` (zero negative-balance liability)
     vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(proOwner);
     const onboardRes = await CONNECT_POST(
       jsonReq(
@@ -302,6 +303,13 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     const onboardBody = await onboardRes.json();
     expect(onboardBody.accountId).toBe('acct_connect_999');
     expect(onboardBody.onboardingUrl).toBe('https://connect.stripe.com/setup/e/acct_connect_999');
+
+    const acctCreateCall = capturedRequests.find((r) => r.url.endsWith('/v1/accounts'));
+    expect(acctCreateCall).toBeTruthy();
+    const acctParams = new URLSearchParams(acctCreateCall!.body);
+    expect(acctParams.get('type')).toBe('standard');
+    expect(acctCreateCall!.body).not.toContain('express');
+    expect(acctCreateCall!.body).not.toContain('capabilities');
 
     const linkCall = capturedRequests.find((r) => r.url.endsWith('/v1/account_links'));
     expect(linkCall).toBeTruthy();
@@ -588,7 +596,7 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     });
     expect(mismatchRes.status).toBe(400);
 
-    // 4. Async ACH checkout.session.completed (payment_status: 'unpaid') -> logs payment.async_pending, does NOT settle or send receipt
+    // 4. Async ACH checkout.session.completed (payment_status: 'unpaid') -> persists pending ACH payment row, does NOT settle or send receipt
     const achPendingRes = await postWebhook({
       id: 'evt_ach_pending',
       type: 'checkout.session.completed',
@@ -606,8 +614,17 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
       },
     });
     expect(achPendingRes.status).toBe(200);
-    expect(await achPendingRes.json()).toMatchObject({ received: true, pending: true });
+    expect(await achPendingRes.json()).toMatchObject({ received: true, pending: true, pendingCount: 1 });
     expect(receiptSpy).not.toHaveBeenCalled();
+
+    const [pendingRow] = await dbHandle.db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.providerPaymentId, 'pi_ach_1'));
+    expect(pendingRow).toBeTruthy();
+    expect(pendingRow.status).toBe('pending');
+    expect(pendingRow.method).toBe('ach');
+    expect(pendingRow.amountMu).toBe(10000);
 
     const [invAAfterPending] = await dbHandle.db
       .select()
@@ -616,7 +633,7 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     expect(invAAfterPending.status).toBe('Sent');
     expect(invAAfterPending.balanceDueMu).toBe(10000);
 
-    // 5. Async ACH failure logs without settling
+    // 5. Async ACH failure marks persisted pending row as failed without settling
     const achFailRes = await postWebhook({
       id: 'evt_ach_fail',
       type: 'checkout.session.async_payment_failed',
@@ -633,6 +650,62 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     });
     expect(achFailRes.status).toBe(200);
     expect(receiptSpy).not.toHaveBeenCalled();
+    const [failedAchRow] = await dbHandle.db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.providerPaymentId, 'pi_ach_1'));
+    expect(failedAchRow.status).toBe('failed');
+
+    // 5b. Pending ACH row upgraded in place on async_payment_succeeded (no unique index collision)
+    const achPending2Res = await postWebhook({
+      id: 'evt_ach_pending_2',
+      type: 'checkout.session.completed',
+      account: 'acct_wh_1',
+      data: {
+        object: {
+          id: 'cs_ach_2',
+          payment_intent: 'pi_ach_2',
+          payment_status: 'unpaid',
+          payment_method_types: ['us_bank_account'],
+          amount_total: 10000,
+          currency: 'usd',
+          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
+        },
+      },
+    });
+    expect(achPending2Res.status).toBe(200);
+    const achSucc2Res = await postWebhook({
+      id: 'evt_ach_succ_2',
+      type: 'checkout.session.async_payment_succeeded',
+      account: 'acct_wh_1',
+      data: {
+        object: {
+          id: 'cs_ach_2',
+          payment_intent: 'pi_ach_2',
+          payment_status: 'paid',
+          amount_total: 10000,
+          currency: 'usd',
+          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
+        },
+      },
+    });
+    expect(achSucc2Res.status).toBe(200);
+    expect(await achSucc2Res.json()).toMatchObject({ received: true, settledCount: 1 });
+    const ach2Rows = await dbHandle.db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.providerPaymentId, 'pi_ach_2'));
+    expect(ach2Rows).toHaveLength(1);
+    expect(ach2Rows[0].status).toBe('succeeded');
+    expect(ach2Rows[0].method).toBe('ach');
+
+    // Reset invA back to open before step 6 multi-invoice settlement test
+    await dbHandle.db.delete(schema.payments).where(eq(schema.payments.providerPaymentId, 'pi_ach_2'));
+    await dbHandle.db
+      .update(schema.invoices)
+      .set({ status: 'Sent', amountPaidMu: 0, balanceDueMu: 10000 })
+      .where(eq(schema.invoices.id, invA.id));
+    receiptSpy.mockClear();
 
     // 6. Multi-invoice sorted-UUID settlement with overpayment remainder (10000 + 15000 = 25000 due, 27500 paid -> 2500 unallocated)
     const sortedIds = [invA.id, invB.id].sort();

@@ -91,6 +91,22 @@ interface CurrencyTaxSummary {
   rateBreakdown: TaxRateBreakdownItem[];
   quarterlyBreakdown: TaxQuarterBreakdownItem[];
   clientSummaries: ClientAnnualTaxSummaryItem[];
+  threshold1099Usd?: number;
+  vendorOutbound1099Count?: number;
+  vendorOutboundTotal?: number;
+}
+
+interface CraGstCliffSummary {
+  thresholdCad: number;
+  singleQuarterMaxCad: number;
+  singleQuarterMaxLabel: string | null;
+  singleQuarterPct: number;
+  singleQuarterExceeded: boolean;
+  rollingFourQuartersMaxCad: number;
+  rollingFourQuartersWindowLabel: string | null;
+  rollingFourQuartersPct: number;
+  rollingFourQuartersExceeded: boolean;
+  status: 'exceeded' | 'approaching' | 'below';
 }
 
 interface TaxReadinessCheck {
@@ -120,6 +136,7 @@ interface TaxSummaryResponse {
     email: string;
   };
   readinessChecks?: TaxReadinessCheck[];
+  craGstCliff?: CraGstCliffSummary | null;
 }
 
 const US_QUARTER_DUE: Record<string, string> = {
@@ -342,13 +359,16 @@ export function TaxPrepClient() {
     ? Math.min(60, Math.max(0, setAsidePercent))
     : 25;
   const estimatedSetAside = (Math.max(0, grossTaxableIncome - (basis === 'accrual' ? totalTaxCollected : 0)) * safeSetAsidePct) / 100;
+  const threshold1099 = activeCurrency?.threshold1099Usd ?? (taxYear <= 2025 ? 600 : 2000);
+  const threshold1099Label = `$${threshold1099.toLocaleString('en-US')}`;
   const clients1099Count = (activeCurrency?.clientSummaries ?? []).filter(
     (c) => c.meets1099Threshold
   ).length;
-  const caRollingRevenue = activeCurrency
-    ? Math.max(activeCurrency.cashBasisCollected, activeCurrency.grossSales)
-    : 0;
-  const caThresholdPct = Math.min(100, Math.round((caRollingRevenue / CA_GST_SMALL_SUPPLIER_THRESHOLD) * 100));
+  const vendor1099Count = activeCurrency?.vendorOutbound1099Count ?? 0;
+  const craCliff = summary?.craGstCliff ?? null;
+  const caSinglePct = Math.min(100, craCliff?.singleQuarterPct ?? 0);
+  const caRollingPct = Math.min(100, craCliff?.rollingFourQuartersPct ?? 0);
+  const caDisplayPct = Math.max(caSinglePct, caRollingPct);
   const dueDateMap = filingProfile === 'ca' ? CA_QUARTER_DUE : US_QUARTER_DUE;
 
   const zipHref = `/api/v1/exports/pack?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}&csvFormat=${csvFormat}&profile=${filingProfile}`;
@@ -561,41 +581,100 @@ export function TaxPrepClient() {
         {filingProfile === 'us' ? (
           <div className="bg-white rounded-2xl p-5 border border-[#D4DFD7]">
             <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#4A5D52]">
-              Clients at $600+ (1099-NEC)
+              1099-NEC ({threshold1099Label}+ Rule)
             </p>
             <p className="text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-              {clients1099Count}
+              {vendor1099Count} <span className="text-sm font-semibold text-[#4A5D52]">vendors</span>
             </p>
             <p className="text-xs text-[#4A5D52] mt-1.5">
-              Compare totals against 1099-NEC forms you receive from US clients.
+              You issue 1099-NECs to US vendors/contractors you paid {threshold1099Label}+.{' '}
+              ({clients1099Count} client{clients1099Count === 1 ? '' : 's'} paid you {threshold1099Label}+ — reconcile forms you receive.)
             </p>
           </div>
         ) : (
           <div className="bg-white rounded-2xl p-5 border border-[#D4DFD7]">
             <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#4A5D52]">
-              CRA $30,000 GST/HST Threshold
+              CRA $30,000 CAD GST/HST Cliff
             </p>
             <p className="text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-              {caThresholdPct}%
+              {craCliff ? `${Math.max(craCliff.singleQuarterPct, craCliff.rollingFourQuartersPct)}%` : '0%'}
             </p>
             <div className="w-full h-2.5 rounded-full bg-[#EFF5F0] overflow-hidden mt-2 border border-[#D4DFD7]">
               <div
                 className={`h-full rounded-full ${
-                  caThresholdPct >= 100
+                  craCliff?.status === 'exceeded'
                     ? 'bg-[#B91C1C]'
-                    : caThresholdPct >= 80
+                    : craCliff?.status === 'approaching'
                       ? 'bg-[#D97706]'
                       : 'bg-[#1A6E35]'
                 }`}
-                style={{ width: `${caThresholdPct}%` }}
+                style={{ width: `${caDisplayPct}%` }}
               />
             </div>
             <p className="text-[11px] text-[#4A5D52] mt-1.5">
-              {formatCurrency(caRollingRevenue, activeCode, activeCode)} vs $30,000 CAD small-supplier limit.
+              Single Q: {formatCurrency(craCliff?.singleQuarterMaxCad ?? 0, 'CAD', 'CAD')} · Rolling 4Q:{' '}
+              {formatCurrency(craCliff?.rollingFourQuartersMaxCad ?? 0, 'CAD', 'CAD')} vs $30,000 CAD.
             </p>
           </div>
         )}
       </section>
+
+      {filingProfile === 'ca' && craCliff && (
+        <section
+          aria-label="CRA GST/HST small-supplier cliff alerts"
+          className={`rounded-2xl border p-4 grid grid-cols-1 md:grid-cols-2 gap-4 ${
+            craCliff.status === 'exceeded'
+              ? 'bg-[#FDECE9] border-[#F5B7B1]'
+              : craCliff.status === 'approaching'
+                ? 'bg-[#FEF4E4] border-[#F6D5A1]'
+                : 'bg-white border-[#D4DFD7]'
+          }`}
+        >
+          <div>
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#0D1912]">
+              Single-Quarter Peak ({craCliff.singleQuarterMaxLabel ?? 'No CAD quarter'})
+            </p>
+            <p className="text-lg font-extrabold font-mono tabular-nums text-[#0D1912] mt-1">
+              {formatCurrency(craCliff.singleQuarterMaxCad, 'CAD', 'CAD')} / ${CA_GST_SMALL_SUPPLIER_THRESHOLD.toLocaleString('en-CA')} CAD
+            </p>
+            <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden mt-1.5 border border-[#D4DFD7]">
+              <div
+                className={`h-full rounded-full ${
+                  craCliff.singleQuarterExceeded ? 'bg-[#B91C1C]' : craCliff.singleQuarterPct >= 80 ? 'bg-[#D97706]' : 'bg-[#1A6E35]'
+                }`}
+                style={{ width: `${caSinglePct}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-[#4A5D52] mt-1">
+              {craCliff.singleQuarterExceeded
+                ? 'Exceeded! CRA requires GST/HST registration on the supply pushing you over $30,000 CAD.'
+                : 'Exceeding $30,000 CAD in any single calendar quarter ends small-supplier status immediately.'}
+            </p>
+          </div>
+
+          <div>
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#0D1912]">
+              Rolling 4-Quarter Peak ({craCliff.rollingFourQuartersWindowLabel ?? '4-quarter window'})
+            </p>
+            <p className="text-lg font-extrabold font-mono tabular-nums text-[#0D1912] mt-1">
+              {formatCurrency(craCliff.rollingFourQuartersMaxCad, 'CAD', 'CAD')} / ${CA_GST_SMALL_SUPPLIER_THRESHOLD.toLocaleString('en-CA')} CAD
+            </p>
+            <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden mt-1.5 border border-[#D4DFD7]">
+              <div
+                className={`h-full rounded-full ${
+                  craCliff.rollingFourQuartersExceeded ? 'bg-[#B91C1C]' : craCliff.rollingFourQuartersPct >= 80 ? 'bg-[#D97706]' : 'bg-[#1A6E35]'
+                }`}
+                style={{ width: `${caRollingPct}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-[#4A5D52] mt-1">
+              {craCliff.rollingFourQuartersExceeded
+                ? 'Exceeded! Register for GST/HST before the end of the month after the 4th consecutive quarter.'
+                : 'Tracks 4 consecutive calendar quarters (including prior-year quarters for Q1–Q3).'}
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* One-Click CPA & Accounting Export Bar */}
       <section aria-label="Tax exports" className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
@@ -744,7 +823,7 @@ export function TaxPrepClient() {
                   </h2>
                   <p className="text-xs text-[#4A5D52] mt-0.5">
                     {filingProfile === 'us'
-                      ? 'Verify totals against any 1099-NEC forms you receive from clients who paid $600+.'
+                      ? `Reconcile totals against 1099-NEC forms you receive from clients who paid you ${threshold1099Label}+ (remember: you issue 1099-NECs only to US vendors/contractors you paid ${threshold1099Label}+).`
                       : 'Complete client-by-client breakdown for CRA T2125 records and audits.'}
                   </p>
                 </div>
@@ -804,10 +883,10 @@ export function TaxPrepClient() {
                             {filingProfile === 'us' ? (
                               c.meets1099Threshold ? (
                                 <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EBF9E1] text-[#1A6E35] font-mono text-[10px] font-bold">
-                                  $600+ 1099-NEC
+                                  {threshold1099Label}+ Rec&apos;d
                                 </span>
                               ) : (
-                                <span className="font-mono text-[10px] text-[#4A5D52]">Under $600</span>
+                                <span className="font-mono text-[10px] text-[#4A5D52]">Under {threshold1099Label}</span>
                               )
                             ) : (
                               <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#4A5D52] font-mono text-[10px] font-semibold">

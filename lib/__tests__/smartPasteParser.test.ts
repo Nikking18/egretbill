@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   parseBuilderPrefillParams,
@@ -8,9 +7,8 @@ import {
 } from '../smartPasteParser';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const EXT_DIR = path.join(REPO_ROOT, 'extensions/chrome-quick-invoice');
 
-describe('PR #19: Smart Paste Parser, URL Pre-Fill & Chrome Extension MV3', () => {
+describe('PR #19: Smart Paste Parser & URL Pre-Fill (Chrome Extension Retired)', () => {
   it('parses contractor email headers, PO #, Canadian HST, phone, address, and line items', () => {
     const sample = `From: Mike Carter <mike@harborviewplumbing.example>
 Phone: (416) 555-0194
@@ -110,116 +108,11 @@ Sarah Chen`;
     expect(hostile).toBeNull();
   });
 
-  it('ships a compliant Manifest V3 Chrome Extension with zero host_permissions, real PNG icons, and no inline JS/eval', async () => {
-    const manifestRaw = fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8');
-    const manifest = JSON.parse(manifestRaw) as {
-      manifest_version: number;
-      permissions: string[];
-      host_permissions?: string[];
-      icons: Record<string, string>;
-      background: { service_worker: string; type?: string };
-    };
-    expect(manifest.manifest_version).toBe(3);
-    expect(manifest.host_permissions).toBeUndefined();
-    expect(manifest.permissions).not.toContain('tabs');
-    expect(manifest.permissions).not.toContain('<all_urls>');
-    expect(manifest.background.service_worker).toBe('background.js');
-
-    // Verify exact PNG dimensions via PNG IHDR header (bytes 16..24 big-endian)
-    for (const size of [16, 48, 128]) {
-      const iconPath = path.join(EXT_DIR, manifest.icons[String(size)]);
-      expect(fs.existsSync(iconPath), iconPath).toBe(true);
-      const buf = fs.readFileSync(iconPath);
-      expect(buf.subarray(1, 4).toString('ascii')).toBe('PNG');
-      expect(buf.readUInt32BE(16)).toBe(size);
-      expect(buf.readUInt32BE(20)).toBe(size);
-    }
-
-    const popupHtml = fs.readFileSync(path.join(EXT_DIR, 'popup/popup.html'), 'utf8');
-    expect(popupHtml).not.toMatch(/<script(?![^>]*\bsrc=)/i);
-    expect(popupHtml).not.toMatch(/\bonclick\s*=/i);
-
-    const bgJs = fs.readFileSync(path.join(EXT_DIR, 'background.js'), 'utf8');
-    const popupJs = fs.readFileSync(path.join(EXT_DIR, 'popup/popup.js'), 'utf8');
-    expect(bgJs).not.toMatch(/\beval\s*\(|new\s+Function|setTimeout\s*\(|setInterval\s*\(/);
-    expect(popupJs).not.toMatch(/\beval\s*\(|new\s+Function|\.then\s*\(/);
-
-    // Import shared ES module directly and test URL generation & Quebec dual-tax math
-    const parserMod = (await import(
-      pathToFileURL(path.join(EXT_DIR, 'shared/parser.js')).href
-    )) as {
-      computeTaxTotals: (input: {
-        quantity: number;
-        unitPrice: number;
-        primaryRate: number;
-        secondaryRate: number;
-      }) => { subtotal: number; primaryTax: number; secondaryTax: number; total: number };
-      parseSelectionText: (raw: string) => Record<string, unknown>;
-      buildPrefillUrl: (fields: Record<string, unknown>) => string;
-    };
-
-    expect(
-      parserMod.computeTaxTotals({
-        quantity: 10,
-        unitPrice: 125,
-        primaryRate: 5,
-        secondaryRate: 9.975,
-      })
-    ).toEqual({
-      subtotal: 1250,
-      primaryTax: 62.5,
-      secondaryTax: 124.69,
-      total: 1437.19,
-    });
-
-    const parsed = parserMod.parseSelectionText('From: Alex <alex@acme.example>\nPO #991\n3 hrs @ $120/hr');
-    const url = parserMod.buildPrefillUrl(parsed);
-    expect(url.startsWith('https://www.egretbill.com/builder?')).toBe(true);
-    const parsedBack = parseBuilderPrefillParams(new URL(url).searchParams);
-    expect(parsedBack?.clientName).toBe('Alex');
-    expect(parsedBack?.clientEmail).toBe('alex@acme.example');
-    expect(parsedBack?.poNumber).toBe('991');
-    expect(parsedBack?.lineItems[0]?.quantity).toBe(3);
-    expect(parsedBack?.lineItems[0]?.unitPrice).toBe(120);
-  });
-
-  it('preserves Quebec dual-tax totals on builder handoff, keeps icons clean, and discloses extension on /privacy', async () => {
-    const popupJs = fs.readFileSync(path.join(EXT_DIR, 'popup/popup.js'), 'utf8');
-    expect(popupJs).toContain('getCombinedTaxPayload');
-    expect(popupJs).not.toMatch(/taxRate:\s*tax\.primary\b/);
-
-    const parserMod = (await import(
-      pathToFileURL(path.join(EXT_DIR, 'shared/parser.js')).href
-    )) as {
-      buildPrefillUrl: (fields: Record<string, unknown>) => string;
-    };
-    const qcUrl = parserMod.buildPrefillUrl({
-      currencyCode: 'CAD',
-      taxRate: Math.round((5 + 9.975) * 1000) / 1000,
-      notes: 'Includes 5% GST + 9.975% QST',
-      description: 'Advisory sprint',
-      quantity: 2,
-      unitPrice: 500,
-      unitType: 'item',
-    });
-    const qcParsed = parseBuilderPrefillParams(new URL(qcUrl).searchParams);
-    expect(qcParsed?.currencyCode).toBe('CAD');
-    expect(qcParsed?.taxRate).toBe(14.975);
-    expect(qcParsed?.notes).toContain('5% GST + 9.975% QST');
-
-    const manifestRaw = fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8');
-    const manifest = JSON.parse(manifestRaw) as { icons: Record<string, string> };
-    const expectedIcons = Object.values(manifest.icons)
-      .map((p) => path.basename(p))
-      .sort();
-    const actualIcons = fs.readdirSync(path.join(EXT_DIR, 'icons')).sort();
-    expect(actualIcons).toEqual(expectedIcons);
-
+  it('retires Chrome Extension files and removes Quick Invoice / chrome.storage disclosures from /privacy', () => {
+    expect(fs.existsSync(path.join(REPO_ROOT, 'extensions/chrome-quick-invoice'))).toBe(false);
     const privacyPage = fs.readFileSync(path.join(REPO_ROOT, 'app/privacy/page.tsx'), 'utf8');
-    expect(privacyPage).toContain('Quick Invoice');
-    expect(privacyPage).toContain('contextMenus');
-    expect(privacyPage).toContain('storage');
-    expect(privacyPage).toContain('alarms');
-    expect(privacyPage).toContain('chrome.storage.local');
+    expect(privacyPage).not.toContain('Quick Invoice');
+    expect(privacyPage).not.toContain('chrome.storage.local');
+    expect(privacyPage).not.toContain('contextMenus');
   });
 });

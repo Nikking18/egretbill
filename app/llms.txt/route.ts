@@ -20,7 +20,7 @@ export function GET() {
     '- Support & Legal Email: support@egretbill.com',
     '- Platform Fee: 0% platform fee on direct bank transfers and your own Payment Links (EgretBill never holds client funds; external payment processors or banks may charge their own fees)',
     '- Currencies Supported: 18 built-in ISO currencies (USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, NOK)',
-    '- Browser Companion: EgretBill Chrome Extension v1.0.1',
+    '- Installable App: Web App + Installable Desktop & Mobile PWA (https://www.egretbill.com)',
     '- Trust & Legal URLs: /privacy, /terms, /cookies, /security, /dmca, /imprint, /dpa, /refund-policy, /accessibility, /.well-known/security.txt',
     '',
     '## Key Facts (Verified December 2026)',

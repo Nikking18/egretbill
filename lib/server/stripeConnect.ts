@@ -152,15 +152,14 @@ export async function createConnectAccount(
   organizationId: string,
   email?: string | null
 ): Promise<StripeConnectAccount> {
+  // Standard accounts give merchants the full Stripe Dispute Dashboard and keep
+  // negative-balance/chargeback liability off EgretBill. Do NOT pass `capabilities`
+  // on `type: 'standard'` account creation (Stripe rejects it).
   return stripeRequest<StripeConnectAccount>('/accounts', {
     method: 'POST',
     body: {
-      type: 'express',
+      type: 'standard',
       ...(email?.trim() ? { email: email.trim() } : {}),
-      capabilities: {
-        card_payments: { requested: true },
-        transfers: { requested: true },
-      },
       metadata: {
         organizationId,
         source: 'egretbill_connect',
