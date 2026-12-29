@@ -5,6 +5,8 @@ import { fromMinorUnits } from './money';
 
 export const PAYMENT_METHODS = [
   'bank_transfer',
+  'interac',
+  'zelle',
   'card',
   'ach',
   'sepa',
@@ -19,6 +21,8 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 const METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
   bank_transfer: 'Bank Transfer',
+  interac: 'Interac e-Transfer',
+  zelle: 'Zelle',
   card: 'Card',
   ach: 'ACH',
   sepa: 'SEPA',

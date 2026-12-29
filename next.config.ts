@@ -112,6 +112,11 @@ const nextConfig: NextConfig = {
       './node_modules/pdfkit/js/standard-fonts/**/*',
       './node_modules/pdfkit/js/data/**/*',
     ],
+    '/api/webhooks/qstash/autopilot-worker': [
+      './assets/fonts/**/*',
+      './node_modules/pdfkit/js/standard-fonts/**/*',
+      './node_modules/pdfkit/js/data/**/*',
+    ],
   },
   experimental: {
     authInterrupts: true,
@@ -157,6 +162,20 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/dashboard/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/autopilot',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/autopilot/:path*',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
           { key: 'Cache-Control', value: 'no-store' },

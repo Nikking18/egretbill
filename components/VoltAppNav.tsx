@@ -1,12 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Menu, Plus, X } from 'lucide-react';
+import { Download, Menu, Plus, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 export type VoltAppNavSection =
   | 'dashboard'
+  | 'autopilot'
   | 'tax-prep'
   | 'builder'
   | 'saved'
@@ -22,6 +28,7 @@ export interface VoltAppNavProps {
 
 const APP_LINKS: { key: VoltAppNavSection; href: string; label: string }[] = [
   { key: 'dashboard', href: '/dashboard', label: 'Pipeline' },
+  { key: 'autopilot', href: '/autopilot', label: 'Autopilot' },
   { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep' },
   { key: 'builder', href: '/builder', label: 'Builder' },
   { key: 'saved', href: '/builder?tab=saved', label: 'Saved' },
@@ -32,6 +39,35 @@ const APP_LINKS: { key: VoltAppNavSection; href: string; label: string }[] = [
 
 export function VoltAppNav({ active, newInvoiceHref = '/builder' }: VoltAppNavProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installDismissed, setInstallDismissed] = useState(false);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') {
+      setInstallPrompt(null);
+    } else {
+      setInstallDismissed(true);
+    }
+  };
 
   return (
     <header className="no-print sticky top-0 z-30 bg-[#112A1F] border-b border-[rgba(203,224,210,0.14)]">
@@ -75,6 +111,26 @@ export function VoltAppNav({ active, newInvoiceHref = '/builder' }: VoltAppNavPr
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {installPrompt && !installDismissed && (
+            <div className="hidden sm:inline-flex items-center rounded-full border border-white/20 bg-white/10 text-[#CBE0D2] text-[12px] font-semibold overflow-hidden">
+              <button
+                type="button"
+                onClick={() => void handleInstallClick()}
+                className="inline-flex items-center gap-1.5 pl-3 pr-2 h-8 hover:text-white cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                Install App
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss install prompt"
+                onClick={() => setInstallDismissed(true)}
+                className="px-2 h-8 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <Link
             href={newInvoiceHref}
             className="inline-flex items-center justify-center gap-1.5 h-9 min-h-[44px] sm:min-h-[36px] px-4 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[13px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"

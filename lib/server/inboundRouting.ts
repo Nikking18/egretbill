@@ -1,9 +1,18 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { writeAuditLog } from './audit';
+import { extractAndComputeDraft } from './autopilotExtractor';
+import { enqueueAutopilotJob } from './autopilotJobs';
 import type { AppDb, DbOrTx } from './db';
+import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { sanitizeInboundEmailHtml } from './email';
+import { quantityToMilli, toMinorUnits } from './money';
+import { generatePublicToken } from './serializers';
+import {
+  CANCEL_BEFORE_SEND_DELAY_SECONDS,
+  evaluateAutopilotGates,
+} from './trustDial';
 
 export type InboundAliasKind = 'bill' | 'ar';
 export type SenderAuthStatus = 'pass' | 'fail' | 'unknown';
@@ -419,6 +428,446 @@ export async function handleArInboundEmailReply(
     organizationId: org.id,
     pausedInvoiceIds,
     threadId: outcome.threadId,
+    senderAuthStatus,
+  };
+}
+
+export const ALLOWED_INBOUND_BILL_MIMES = new Set<string>([
+  'application/pdf',
+  'text/plain',
+  'text/html',
+  'image/png',
+  'image/jpeg',
+]);
+export const MAX_INBOUND_BILL_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_INBOUND_BILL_DRAFTS_PER_DAY = 50;
+
+export interface InboundBillAttachmentMeta {
+  filename?: string | null;
+  contentType?: string | null;
+  content_type?: string | null;
+  size?: number | null;
+}
+
+export interface HandleBillInboundResult {
+  handled: boolean;
+  duplicate?: boolean;
+  reason?: string;
+  organizationId?: string;
+  draftId?: string;
+  reviewStatus?: 'pending' | 'auto_queued';
+  scheduledSendJobId?: string | null;
+  failedGates?: string[];
+  senderAuthStatus?: SenderAuthStatus;
+}
+
+/**
+ * Forward-to-Invoice handler for `bill+{slug}.{hmac12}@mail.egretbill.com`.
+ * Enforces kill switches, daily cap (50/day), MIME allowlist, 10 MB attachment ceiling,
+ * SPF/DKIM/DMARC auth check, deterministic math recomputation, and all 6 Trust Dial gates.
+ */
+export async function handleBillInboundEmail(
+  db: AppDb,
+  params: {
+    routing: ParsedInboundRoutingAddress;
+    emailId: string;
+    from: string;
+    subject: string;
+    text?: string | null;
+    html?: string | null;
+    headers?: Record<string, string | string[] | undefined> | Array<{ name?: string; value?: string }> | null;
+    attachments?: readonly InboundBillAttachmentMeta[] | null;
+    appOrigin?: string;
+    now?: Date;
+  }
+): Promise<HandleBillInboundResult> {
+  if (
+    process.env.AUTOPILOT_GLOBAL_KILL === 'true' ||
+    process.env.AUTOPILOT_DISABLE_INBOUND === 'true'
+  ) {
+    return { handled: false, reason: 'kill_switch' };
+  }
+
+  const now = params.now ?? new Date();
+  const [org] = await db
+    .select()
+    .from(schema.organization)
+    .where(eq(schema.organization.inboundAddressSlug, params.routing.slug))
+    .limit(1);
+  if (!org) {
+    return { handled: false, reason: 'org_not_found' };
+  }
+
+  const startOfUtcDay = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  );
+
+  // Per-org daily cap (50/day)
+  const [dailyRow] = await db
+    .select({ total: count() })
+    .from(schema.inboundDrafts)
+    .where(
+      and(
+        eq(schema.inboundDrafts.organizationId, org.id),
+        eq(schema.inboundDrafts.sourceChannel, 'email'),
+        gte(schema.inboundDrafts.createdAt, startOfUtcDay)
+      )
+    );
+  if (Number(dailyRow?.total ?? 0) >= MAX_INBOUND_BILL_DRAFTS_PER_DAY) {
+    return { handled: false, reason: 'daily_cap_reached', organizationId: org.id };
+  }
+
+  // MIME allowlist & 10 MB total attachment ceiling
+  const attachments = Array.isArray(params.attachments) ? params.attachments : [];
+  let totalBytes = 0;
+  for (const att of attachments) {
+    const rawMime = (att.contentType || att.content_type || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    if (!rawMime || !ALLOWED_INBOUND_BILL_MIMES.has(rawMime)) {
+      await writeAuditLog({
+        organizationId: org.id,
+        actorType: 'webhook',
+        actorRole: 'system',
+        action: 'autopilot.inbound_attachment_rejected',
+        entityType: 'inbound_email',
+        entityId: params.emailId,
+        diff: { reason: 'disallowed_mime', mime: rawMime || 'unknown' },
+      });
+      return { handled: false, reason: 'attachment_rejected', organizationId: org.id };
+    }
+    const size = Math.max(0, Number(att.size ?? 0));
+    totalBytes += Number.isFinite(size) ? size : 0;
+  }
+  if (totalBytes > MAX_INBOUND_BILL_ATTACHMENT_BYTES) {
+    await writeAuditLog({
+      organizationId: org.id,
+      actorType: 'webhook',
+      actorRole: 'system',
+      action: 'autopilot.inbound_attachment_rejected',
+      entityType: 'inbound_email',
+      entityId: params.emailId,
+      diff: { reason: 'size_limit_exceeded', totalBytes },
+    });
+    return { handled: false, reason: 'attachment_rejected', organizationId: org.id };
+  }
+
+  // Durable idempotency via autopilot_jobs unique key
+  const ingestEnq = await enqueueAutopilotJob(db, {
+    organizationId: org.id,
+    jobType: 'inbound_bill_ingest',
+    idempotencyKey: `inbound_bill:${params.emailId}`,
+    payloadJson: { emailId: params.emailId, slug: params.routing.slug },
+    now,
+  });
+  if (!ingestEnq.created) {
+    return { handled: true, duplicate: true, organizationId: org.id };
+  }
+
+  const senderEmail = extractBareEmail(params.from || '');
+  const senderAuthStatus = extractSenderAuthStatus(params.headers);
+  const subject = (params.subject || 'Forwarded invoice draft').slice(0, 200);
+  const sanitizedText = (
+    params.text?.trim() ||
+    (params.html ? stripHtmlToPlainText(params.html) : '')
+  ).slice(0, 12_000);
+
+  const [profile] = await db
+    .select()
+    .from(schema.businessProfiles)
+    .where(
+      and(
+        eq(schema.businessProfiles.organizationId, org.id),
+        eq(schema.businessProfiles.isDefault, true)
+      )
+    )
+    .limit(1);
+
+  const [draft] = await db
+    .insert(schema.inboundDrafts)
+    .values({
+      organizationId: org.id,
+      sourceChannel: 'email',
+      sourceEmailId: params.emailId,
+      fromAddress: senderEmail,
+      subject,
+      senderAuthStatus,
+      rawSanitizedText: sanitizedText,
+      reviewStatus: 'pending',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  const preview = await extractAndComputeDraft({
+    rawText: sanitizedText || subject,
+    subject,
+    fromAddress: senderEmail,
+    fallbackCurrency: profile?.defaultCurrency?.trim() || 'USD',
+    fallbackTaxRate: profile ? profile.defaultTaxRateBps / 100 : 0,
+    allowDeterministicFallback: true,
+  });
+
+  await db
+    .update(schema.inboundDrafts)
+    .set({
+      extractedJson: preview.extracted as unknown as Record<string, unknown>,
+      computedPreviewJson: {
+        extractionMode: preview.extractionMode,
+        modelName: preview.modelName,
+        currencyCode: preview.currencyCode,
+        taxRatePercent: preview.taxRatePercent,
+        lineItems: preview.lineItems,
+        subtotalMu: preview.subtotalMu,
+        taxTotalMu: preview.taxTotalMu,
+        grandTotalMu: preview.grandTotalMu,
+        statedTotalMu: preview.statedTotalMu,
+      },
+      statedVsComputedMismatch: preview.statedVsComputedMismatch,
+      confidenceBps: preview.confidenceBps,
+      updatedAt: now,
+    })
+    .where(eq(schema.inboundDrafts.id, draft.id));
+
+  // Mark ingest job completed once draft is extracted
+  await db
+    .update(schema.autopilotJobs)
+    .set({ status: 'completed', completedAt: now, updatedAt: now })
+    .where(eq(schema.autopilotJobs.id, ingestEnq.job.id));
+
+  const [policy] = await db
+    .select()
+    .from(schema.autopilotPolicies)
+    .where(eq(schema.autopilotPolicies.organizationId, org.id))
+    .limit(1);
+
+  const recipientEmail = (preview.extracted.clientEmail || '').trim().toLowerCase();
+  let reviewStatus: 'pending' | 'auto_queued' = 'pending';
+  let scheduledSendJobId: string | null = null;
+  let failedGates: string[] = [];
+
+  if (policy && recipientEmail && recipientEmail.includes('@')) {
+    const [savedClient] = await db
+      .select({ id: schema.clients.id })
+      .from(schema.clients)
+      .where(
+        and(
+          eq(schema.clients.organizationId, org.id),
+          sql`lower(${schema.clients.email}) = ${recipientEmail}`
+        )
+      )
+      .limit(1);
+
+    const [autoTodayRow] = await db
+      .select({ total: count() })
+      .from(schema.agentActions)
+      .where(
+        and(
+          eq(schema.agentActions.organizationId, org.id),
+          eq(schema.agentActions.trustMode, 'autopilot'),
+          gte(schema.agentActions.createdAt, startOfUtcDay)
+        )
+      );
+
+    const gate = evaluateAutopilotGates({
+      policy,
+      moduleName: 'invoice_send',
+      actionCategory: savedClient
+        ? 'invoice_send_saved_client'
+        : 'invoice_send_new_client',
+      confidenceBps: preview.confidenceBps,
+      statedVsComputedMismatch: preview.statedVsComputedMismatch,
+      validEntityFk: preview.lineItems.length > 0 && preview.grandTotalMu > 0,
+      draftText: preview.extracted.notes || '',
+      triggeredByEmail: true,
+      senderAuthStatus,
+      amountMu: preview.grandTotalMu,
+      autoActionsToday: Number(autoTodayRow?.total ?? 0),
+      emailSendingPaused: org.emailSendingPaused,
+      moduleKillEnvVar: 'AUTOPILOT_DISABLE_INBOUND',
+    });
+    failedGates = gate.failedGates;
+
+    if (gate.allowed) {
+      const origin = (
+        params.appOrigin ||
+        process.env.NEXT_PUBLIC_APP_URL ||
+        'https://www.egretbill.com'
+      ).replace(/\/+$/, '');
+      const todayIso = now.toISOString().slice(0, 10);
+
+      const newInvoice = await db.transaction(async (tx) => {
+        const scoped = withOrgScope(org.id, tx);
+        const nextNum = await scoped.computeNextInvoiceNumber();
+        const taxRateBps = Math.round(preview.taxRatePercent * 100);
+        const taxRatePpm = Math.round(preview.taxRatePercent * 10_000);
+
+        const [createdInv] = await tx
+          .insert(schema.invoices)
+          .values({
+            organizationId: org.id,
+            businessProfileId: profile?.id ?? null,
+            clientId: savedClient?.id ?? null,
+            invoiceNumber: nextNum,
+            publicToken: generatePublicToken(),
+            status: 'Draft',
+            issueDate: todayIso,
+            dueDate: preview.extracted.dueDate || null,
+            paymentTerms:
+              preview.extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
+            currencyCode: preview.currencyCode,
+            currencySymbol: profile?.defaultCurrencySymbol || preview.currencyCode,
+            clientSnapshot: {
+              name: preview.extracted.clientName || 'Client',
+              company: preview.extracted.clientCompany || undefined,
+              email: recipientEmail,
+              address: '',
+            },
+            issuerSnapshot: {
+              name: profile?.name || org.name || '',
+              ownerName: profile?.ownerName || '',
+              email: profile?.email || '',
+              phone: profile?.phone || '',
+              website: profile?.website || '',
+              address: profile?.address || '',
+              taxId: profile?.taxId || '',
+              documentType: 'invoice',
+            },
+            poNumber: preview.extracted.poNumber || '',
+            taxRateBps,
+            taxRatePpm,
+            subtotalMu: preview.subtotalMu,
+            taxableSubtotalMu: preview.subtotalMu,
+            taxTotalMu: preview.taxTotalMu,
+            grandTotalMu: preview.grandTotalMu,
+            amountPaidMu: 0,
+            balanceDueMu: preview.grandTotalMu,
+            notes: preview.extracted.notes || '',
+          })
+          .returning();
+
+        if (preview.lineItems.length > 0) {
+          await tx.insert(schema.invoiceLineItems).values(
+            preview.lineItems.map((li, idx) => ({
+              invoiceId: createdInv.id,
+              organizationId: org.id,
+              position: idx,
+              description: li.description || 'Service',
+              quantityMilli: quantityToMilli(li.quantity || 1),
+              unitType: li.unitType || 'item',
+              unitPriceMu: toMinorUnits(li.unitPrice || 0, preview.currencyCode),
+              discountMu: 0,
+              taxable: li.taxable !== false,
+            }))
+          );
+        }
+
+        return createdInv;
+      });
+
+      const enq = await enqueueAutopilotJob(db, {
+        organizationId: org.id,
+        jobType: 'delayed_invoice_send',
+        idempotencyKey: `delayed_send:${newInvoice.id}`,
+        payloadJson: {
+          invoiceId: newInvoice.id,
+          draftId: draft.id,
+          to: recipientEmail,
+          appOrigin: origin,
+        },
+        delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
+        workerUrl: `${origin}/api/webhooks/qstash/autopilot-worker`,
+        now,
+      });
+
+      reviewStatus = 'auto_queued';
+      scheduledSendJobId = enq.job.id;
+
+      await db
+        .update(schema.inboundDrafts)
+        .set({
+          reviewStatus: 'auto_queued',
+          createdInvoiceId: newInvoice.id,
+          scheduledSendJobId: enq.job.id,
+          updatedAt: now,
+        })
+        .where(eq(schema.inboundDrafts.id, draft.id));
+
+      const auditRow = await writeAuditLog({
+        organizationId: org.id,
+        actorType: 'webhook',
+        actorRole: 'system',
+        action: 'autopilot.inbound_bill_auto_queued',
+        entityType: 'autopilot_job',
+        entityId: enq.job.id,
+        diff: {
+          draftId: draft.id,
+          invoiceId: newInvoice.id,
+          grandTotalMu: preview.grandTotalMu,
+          senderAuthStatus,
+        },
+      });
+
+      await db.insert(schema.agentActions).values({
+        organizationId: org.id,
+        actionType: 'invoice.delayed_send_queued',
+        entityType: 'autopilot_job',
+        entityId: enq.job.id,
+        trustMode: 'autopilot',
+        confidenceBps: preview.confidenceBps,
+        reasoning: 'All 6 Trust Dial gates passed; queued invoice with 10-minute Cancel-Before-Send safety window.',
+        evidenceRefsJson: { draftId: draft.id, invoiceId: newInvoice.id, senderAuthStatus },
+        undoPayloadJson: { jobId: enq.job.id, cancelWindow: true },
+        auditLogId: auditRow.id,
+        status: 'queued',
+        createdAt: now,
+      });
+    }
+  }
+
+  if (reviewStatus === 'pending') {
+    const auditRow = await writeAuditLog({
+      organizationId: org.id,
+      actorType: 'webhook',
+      actorRole: 'system',
+      action: 'autopilot.inbound_bill_drafted',
+      entityType: 'inbound_draft',
+      entityId: draft.id,
+      diff: {
+        emailId: params.emailId,
+        extractionMode: preview.extractionMode,
+        statedVsComputedMismatch: preview.statedVsComputedMismatch,
+        senderAuthStatus,
+        failedGates,
+      },
+    });
+
+    await db.insert(schema.agentActions).values({
+      organizationId: org.id,
+      actionType: 'autopilot.draft_created',
+      entityType: 'inbound_draft',
+      entityId: draft.id,
+      trustMode: 'copilot',
+      confidenceBps: preview.confidenceBps,
+      reasoning:
+        failedGates.length > 0
+          ? `Held in Co-Pilot review queue (gates not satisfied: ${failedGates.join(', ')}).`
+          : 'Forwarded email parsed into Co-Pilot draft awaiting 1-tap approval.',
+      evidenceRefsJson: { emailId: params.emailId, failedGates, senderAuthStatus },
+      auditLogId: auditRow.id,
+      status: 'executed',
+      createdAt: now,
+    });
+  }
+
+  return {
+    handled: true,
+    organizationId: org.id,
+    draftId: draft.id,
+    reviewStatus,
+    scheduledSendJobId,
+    failedGates,
     senderAuthStatus,
   };
 }

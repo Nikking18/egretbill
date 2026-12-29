@@ -12,9 +12,11 @@ import {
 } from '../../../../lib/server/email';
 import {
   handleArInboundEmailReply,
+  handleBillInboundEmail,
   parseInboundRoutingAddress,
+  type InboundBillAttachmentMeta,
 } from '../../../../lib/server/inboundRouting';
-import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { handleApiError, jsonNoStore, resolveAppOrigin } from '../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import {
   claimWebhookEvent,
@@ -226,6 +228,75 @@ export async function POST(req: Request) {
           db
         );
         return jsonNoStore({ error: 'ar_reply_failed' }, 500);
+      }
+    }
+
+    if (routing?.kind === 'bill') {
+      if (
+        process.env.AUTOPILOT_GLOBAL_KILL === 'true' ||
+        process.env.AUTOPILOT_DISABLE_INBOUND === 'true'
+      ) {
+        await finalizeWebhookEvent(claim.event.id, 'processed', { processedAt: now }, db);
+        return jsonNoStore({ received: true, routed: 'bill_inbound', skipped: 'kill_switch' });
+      }
+      try {
+        const apiKey = process.env.RESEND_API_KEY?.trim();
+        if (!apiKey) {
+          await finalizeWebhookEvent(
+            claim.event.id,
+            'failed',
+            { lastError: 'resend_api_key_missing', processedAt: now },
+            db
+          );
+          return jsonNoStore({ error: 'resend_not_configured' }, 503);
+        }
+        const resend = getResendClient(apiKey);
+        const inbound = await withResendTimeout(
+          resend.emails.receiving.get(emailId),
+          'emails.receiving.get'
+        );
+        if (inbound.error || !inbound.data) {
+          throw new Error(
+            `Failed to fetch inbound bill email ${emailId}: ${inbound.error?.message ?? 'empty response'}`
+          );
+        }
+        const emailData = inbound.data as {
+          from?: string;
+          subject?: string;
+          text?: string | null;
+          html?: string | null;
+          headers?: Record<string, string | string[] | undefined> | Array<{ name?: string; value?: string }> | null;
+          attachments?: InboundBillAttachmentMeta[] | null;
+        };
+        const handled = await handleBillInboundEmail(db, {
+          routing,
+          emailId,
+          from: emailData.from || payload.data?.from || '',
+          subject: emailData.subject || payload.data?.subject || '',
+          text: emailData.text,
+          html: emailData.html,
+          headers: emailData.headers ?? null,
+          attachments: emailData.attachments ?? null,
+          appOrigin: resolveAppOrigin(req),
+          now,
+        });
+        await finalizeWebhookEvent(
+          claim.event.id,
+          'processed',
+          { organizationId: handled.organizationId ?? null, processedAt: now },
+          db
+        );
+        return jsonNoStore({ received: true, routed: 'bill_inbound', ...handled });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[resend-inbound][bill] processing failed:', msg);
+        await finalizeWebhookEvent(
+          claim.event.id,
+          'failed',
+          { lastError: msg, processedAt: now },
+          db
+        );
+        return jsonNoStore({ error: 'bill_inbound_failed' }, 500);
       }
     }
 

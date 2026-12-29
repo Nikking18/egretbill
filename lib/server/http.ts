@@ -36,6 +36,7 @@ export type ApiErrorCode =
   | 'payload_too_large'
   | 'quota'
   | 'bot_check'
+  | 'service_unavailable'
   | 'server_error';
 
 export class ApiError extends Error {
