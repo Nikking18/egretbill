@@ -93,6 +93,7 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     delete process.env.AUTOPILOT_GLOBAL_KILL;
     delete process.env.AUTOPILOT_DISABLE_LLM;
     delete process.env.AUTOPILOT_DISABLE_INBOUND;
+    delete process.env.QSTASH_URL;
     process.env.CLOUDFLARE_ACCOUNT_ID = 'cf_acct_test';
     process.env.CLOUDFLARE_API_TOKEN = 'cf_tok_test';
     process.env.QSTASH_TOKEN = 'qt_test_token';
@@ -108,6 +109,7 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     setQStashFetchForTests(null);
     setResendClientForTests(null);
     resetRateLimitStoreForTests();
+    delete process.env.QSTASH_URL;
     for (const k of Object.keys(process.env)) {
       if (!(k in origEnv)) delete process.env[k];
     }
@@ -380,7 +382,9 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
   it('publishes, cancels, and verifies HS256 Upstash QStash signatures including key rotation', async () => {
     const seenHeaders: Array<Record<string, string>> = [];
     const seenMethods: string[] = [];
-    setQStashFetchForTests(async (_url, init) => {
+    const seenUrls: string[] = [];
+    setQStashFetchForTests(async (url, init) => {
+      seenUrls.push(String(url));
       seenMethods.push(String(init?.method ?? 'GET'));
       seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
       if (init?.method === 'DELETE') {
@@ -396,12 +400,30 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
       deduplicationId: 'dedup_1',
     });
     expect(pub.messageId).toBe('msg_qstash_123');
+    expect(seenUrls[0]).toBe(
+      'https://qstash.upstash.io/v2/publish/https://www.egretbill.com/api/webhooks/qstash/autopilot-worker'
+    );
     expect(seenHeaders[0]['Upstash-Delay']).toBe('600s');
     expect(seenHeaders[0]['Upstash-Deduplication-Id']).toBe('dedup_1');
 
     const del = await cancelQStashMessage('msg_qstash_123');
     expect(del.cancelled).toBe(true);
     expect(seenMethods[1]).toBe('DELETE');
+    expect(seenUrls[1]).toBe('https://qstash.upstash.io/v2/messages/msg_qstash_123');
+
+    process.env.QSTASH_URL = 'https://qstash-us-east-1.upstash.io///';
+    const regionalPub = await publishDelayedJob({
+      destinationUrl: 'https://www.egretbill.com/api/webhooks/qstash/autopilot-worker',
+      body: { jobId: 'job_2' },
+      delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
+    });
+    expect(regionalPub.messageId).toBe('msg_qstash_123');
+    expect(seenUrls[2]).toBe(
+      'https://qstash-us-east-1.upstash.io/v2/publish/https://www.egretbill.com/api/webhooks/qstash/autopilot-worker'
+    );
+    const regionalDel = await cancelQStashMessage('msg_qstash_123');
+    expect(regionalDel.cancelled).toBe(true);
+    expect(seenUrls[3]).toBe('https://qstash-us-east-1.upstash.io/v2/messages/msg_qstash_123');
 
     const rawBody = JSON.stringify({ jobId: 'job_1' });
     const dest = 'https://www.egretbill.com/api/webhooks/qstash/autopilot-worker';
