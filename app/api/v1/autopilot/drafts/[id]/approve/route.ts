@@ -132,6 +132,8 @@ export async function POST(
             documentType: 'invoice',
           },
           poNumber: extracted.poNumber || '',
+          paymentLink: profile?.defaultPaymentLink || '',
+          terms: profile?.defaultTerms || '',
           taxRateBps,
           taxRatePpm,
           subtotalMu,

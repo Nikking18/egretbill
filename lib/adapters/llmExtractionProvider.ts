@@ -190,7 +190,8 @@ export class CloudflareWorkersAIProvider implements LLMExtractionProvider {
           ],
           response_format: { type: 'json_object' },
           temperature: 0,
-          max_tokens: 1400,
+          // Headroom for Gemma 4 internal reasoning_content tokens before JSON output
+          max_tokens: 2400,
         }),
         signal: AbortSignal.timeout(25_000),
       });
