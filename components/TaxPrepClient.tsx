@@ -167,43 +167,54 @@ export function TaxPrepClient() {
   const [loading, setLoading] = useState(true);
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const loadSummary = useCallback(async () => {
+  const loadSummary = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
     if (authPending) return;
-    if (!authData?.user) {
-      setRequiresAuth(true);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setRequiresAuth(false);
-    try {
-      const res = await fetch(
-        `/api/v1/reports/tax-summary?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}`,
-        { cache: 'no-store' }
-      );
-      if (res.status === 401) {
+    let active = true;
+    (async () => {
+      if (!authData?.user) {
+        if (!active) return;
         setRequiresAuth(true);
         setLoading(false);
         return;
       }
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(body.message || 'Could not load tax summary right now.');
+      setLoading(true);
+      setError(null);
+      setRequiresAuth(false);
+      try {
+        const res = await fetch(
+          `/api/v1/reports/tax-summary?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}`,
+          { cache: 'no-store' }
+        );
+        if (!active) return;
+        if (res.status === 401) {
+          setRequiresAuth(true);
+          setLoading(false);
+          return;
+        }
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { message?: string };
+          throw new Error(body.message || 'Could not load tax summary right now.');
+        }
+        const json = (await res.json()) as TaxSummaryResponse;
+        if (!active) return;
+        setSummary(json);
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load tax summary.');
+      } finally {
+        if (active) setLoading(false);
       }
-      const json = (await res.json()) as TaxSummaryResponse;
-      setSummary(json);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load tax summary.');
-    } finally {
-      setLoading(false);
-    }
-  }, [authData?.user, authPending, taxRegime, taxYear]);
-
-  useEffect(() => {
-    void loadSummary();
-  }, [loadSummary]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [authData?.user, authPending, taxRegime, taxYear, refreshTick]);
 
   const currencyList = useMemo(() => {
     if (!summary?.byCurrency) return [];

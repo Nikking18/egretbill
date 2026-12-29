@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { normalizeTurnstileSiteKey } from '../../components/TurnstileWidget';
 import { isTurnstileConfigured, verifyTurnstile } from '../server/turnstile';
 
 describe('Cloudflare Turnstile Siteverify', () => {
@@ -119,5 +120,15 @@ describe('Cloudflare Turnstile Siteverify', () => {
 
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('network timeout'));
     expect(await verifyTurnstile('tok_net_err')).toBe(false);
+  });
+
+  it('normalizeTurnstileSiteKey strips UTF-8 BOM and surrounding whitespace', () => {
+    expect(normalizeTurnstileSiteKey('\uFEFF0x4AAAAAAG1fkxqfFMfvi7oN')).toBe(
+      '0x4AAAAAAG1fkxqfFMfvi7oN'
+    );
+    expect(normalizeTurnstileSiteKey('\uFEFF\uFEFF  0x4TEST  \r\n')).toBe('0x4TEST');
+    expect(normalizeTurnstileSiteKey('')).toBe('');
+    expect(normalizeTurnstileSiteKey('  \uFEFF  ')).toBe('');
+    expect(normalizeTurnstileSiteKey(undefined)).toBe('');
   });
 });

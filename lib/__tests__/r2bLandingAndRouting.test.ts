@@ -186,12 +186,14 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
     expect(builderHtml).not.toMatch(/stripe/i);
   });
 
-  it('includes /s/ and /i/ in app/robots.ts disallowed private paths', () => {
+  it('includes /s/, /i/, and /tax-prep in app/robots.ts disallowed private paths', () => {
     const robotsConfig = robots();
     const rules = Array.isArray(robotsConfig.rules) ? robotsConfig.rules : [robotsConfig.rules];
     expect(rules.length).toBeGreaterThanOrEqual(1);
     for (const rule of rules) {
-      expect(rule.disallow).toEqual(expect.arrayContaining(['/i/', '/s/', '/api/', '/settings/']));
+      expect(rule.disallow).toEqual(
+        expect.arrayContaining(['/i/', '/s/', '/api/', '/settings/', '/tax-prep'])
+      );
     }
   });
 
