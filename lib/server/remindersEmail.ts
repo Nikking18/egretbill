@@ -1,3 +1,9 @@
+import {
+  buildClientActionLinks,
+  buildInteractiveEmailActionBlockHtml,
+  buildInteractiveEmailActionBlockText,
+  extractPublicTokenFromHostedUrl,
+} from './clientActions';
 import { getResendClient, withResendTimeout } from './email';
 import { sanitizeSafeUrl } from './schemas';
 
@@ -142,6 +148,7 @@ export async function sendReminderEmail(params: {
   dueDate: string;
   bucket: ReminderBucket;
   hostedUrl: string;
+  publicToken?: string;
   paymentLink?: string;
   subjectTemplate?: string;
   bodyTemplate?: string;
@@ -201,6 +208,10 @@ export async function sendReminderEmail(params: {
   const payButton = safePaymentLink
     ? `<a href="${escapeHtml(safePaymentLink)}" style="display:inline-block;background:#047857;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:4px;font-weight:700;font-size:14px;margin-right:10px;">Pay Now</a>`
     : '';
+  const resolvedToken = params.publicToken?.trim() || extractPublicTokenFromHostedUrl(safeHostedUrl);
+  const actionLinks = resolvedToken ? buildClientActionLinks(safeHostedUrl, resolvedToken) : null;
+  const quickActionsHtml = actionLinks ? buildInteractiveEmailActionBlockHtml(actionLinks) : '';
+  const quickActionsText = actionLinks ? buildInteractiveEmailActionBlockText(actionLinks) : '';
 
   const text = [
     `Hi ${safeClient},`,
@@ -212,6 +223,7 @@ export async function sendReminderEmail(params: {
     '',
     `View invoice: ${safeHostedUrl}`,
     safePaymentLink ? `Pay online: ${safePaymentLink}` : '',
+    quickActionsText ? `\n${quickActionsText}` : '',
     '',
     `If you have already sent payment, thank you and please disregard this reminder.`,
     `Sent via EgretBill (https://www.egretbill.com).`,
@@ -245,6 +257,7 @@ export async function sendReminderEmail(params: {
         ${payButton}
         <a href="${escapeHtml(safeHostedUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:4px;font-weight:700;font-size:14px;">View Invoice</a>
       </div>
+      ${quickActionsHtml}
       <p style="margin:24px 0 0;font-size:12px;color:#6b7280;line-height:1.5;border-top:1px solid #e5e7eb;padding-top:12px;">
         If you have already paid this invoice, please disregard this reminder.
         Sent via <a href="https://www.egretbill.com" style="color:#6b7280;">egretbill.com</a>.
@@ -280,6 +293,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
   amountFormatted: string;
   dueDate?: string | null;
   hostedUrl: string;
+  publicToken?: string;
   paymentLink?: string;
   pdfFilename?: string;
   pdfBuffer?: Buffer;

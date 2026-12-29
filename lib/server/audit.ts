@@ -17,10 +17,10 @@ export interface WriteAuditLogInput {
 }
 
 const SENSITIVE_KEY_RE =
-  /(secret|token|password|authorization|cookie|api[-_]?key|magic[-_]?link|webhook[-_]?key|signature|cvv|routing|account[-_]?number|(?:^|[^a-zA-Z0-9])pan(?:$|[^a-zA-Z0-9]))/i;
-// Case-sensitive camelCase PAN detection: catches panNumber/cardPan/cardPAN/primaryPan without matching company/panel/japan/expanded.
+  /(secret|token|password|authorization|cookie|api[-_]?key|magic[-_]?link|webhook[-_]?key|signature|cvv|routing|account[-_]?number|plaid[-_]?access|ciphertext|blind[-_]?index|w9[-_]?|(?:^|[^a-zA-Z0-9])(?:pan|tin|ssn|ein|w9|dek)(?:$|[^a-zA-Z0-9]))/i;
+// Case-sensitive camelCase detection: catches panNumber/cardPan/w9Form/vendorTin/encryptedDek without matching company/continue/panel/japan/expanded.
 const CAMEL_PAN_KEY_RE =
-  /(?:^|[^a-zA-Z0-9])pan[A-Z0-9]|[a-z0-9](?:Pan|PAN)(?:$|[^a-zA-Z0-9]|[A-Z])/;
+  /(?:^|[^a-zA-Z0-9])(?:pan|tin|ssn|ein|w9|dek)[A-Z0-9]|[a-z0-9](?:Pan|PAN|Tin|TIN|Ssn|SSN|Ein|EIN|W9|Dek|DEK)(?:$|[^a-zA-Z0-9]|[A-Z])/;
 
 export function isSensitiveAuditKey(key: string): boolean {
   return SENSITIVE_KEY_RE.test(key) || CAMEL_PAN_KEY_RE.test(key);

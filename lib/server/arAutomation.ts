@@ -8,6 +8,7 @@ import { ensureDbReady, type DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
+import { buildOrgInboundAddress } from './inboundRouting';
 import { loadOrgLogoDataUri } from './logo';
 import { fromMinorUnits } from './money';
 import { utcMonth } from './monthlyQuota';
@@ -355,6 +356,24 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     // Skip invoices snoozed while bank transfer / ACH is clearing
     if (isReminderSnoozed(inv.reminderSnoozedUntil, todayIso)) continue;
 
+    // Double safety net: never nag if an AR Inbox thread is disputed or auto-paused
+    const [pausedThread] = await db
+      .select({
+        id: schema.arInboxThreads.id,
+        status: schema.arInboxThreads.status,
+        autoRemindersPaused: schema.arInboxThreads.autoRemindersPaused,
+      })
+      .from(schema.arInboxThreads)
+      .where(
+        and(
+          eq(schema.arInboxThreads.organizationId, org.id),
+          eq(schema.arInboxThreads.invoiceId, inv.id),
+          sql`(${schema.arInboxThreads.autoRemindersPaused} = true OR ${schema.arInboxThreads.status} = 'disputed')`
+        )
+      )
+      .limit(1);
+    if (pausedThread) continue;
+
     const orgConfig = org.reminderConfigJson;
     const customOffsets =
       orgConfig && Array.isArray(orgConfig.offsets) && orgConfig.offsets.length > 0
@@ -437,9 +456,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       );
       const hostedUrl = `${baseUrl}/i/${inv.publicToken}`;
 
+      const arReplyTo = org.inboundAddressSlug
+        ? buildOrgInboundAddress('ar', org.inboundAddressSlug)
+        : bizMeta.replyTo;
+
       const sent = await sendReminderEmail({
         to: recipient,
-        replyTo: bizMeta.replyTo,
+        replyTo: arReplyTo,
         businessName: inv.issuerSnapshot?.name?.trim() || bizMeta.name,
         clientName: inv.clientSnapshot?.name || '',
         invoiceNumber: inv.invoiceNumber,
@@ -447,6 +470,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         dueDate: inv.dueDate,
         bucket,
         hostedUrl,
+        publicToken: inv.publicToken,
         paymentLink: inv.paymentLink || undefined,
         subjectTemplate: orgConfig?.subjectTemplate,
         bodyTemplate: orgConfig?.bodyTemplate,

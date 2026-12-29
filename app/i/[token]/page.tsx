@@ -25,6 +25,7 @@ import { loadPublicInvoiceByToken } from '../../../lib/server/delivery';
 import { claimOnce, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
 import { getAuthenticatedIdentity } from '../../../lib/server/session';
 import { InvoiceTemplateRenderer } from '../../../components/InvoiceTemplateRenderer';
+import { PublicClientActionsCard } from '../../../components/PublicClientActionsCard';
 import { PublicEstimateApproveCard } from '../../../components/PublicEstimateApproveCard';
 import { PublicPayOnlineButton } from '../../../components/PublicPayOnlineButton';
 
@@ -116,7 +117,7 @@ function formatFileSize(bytes: number): string {
 
 export default async function PublicInvoicePage(context: {
   params: Promise<{ token: string }>;
-  searchParams?: Promise<{ pay?: string }>;
+  searchParams?: Promise<{ pay?: string; action?: string; sig?: string }>;
 }) {
   const { token } = await context.params;
   const query = context.searchParams ? await context.searchParams : {};
@@ -216,6 +217,14 @@ export default async function PublicInvoicePage(context: {
   const pdfHref = `/i/${encodeURIComponent(token)}/pdf`;
   const senderName = profile.name || bundle.organizationName;
   const attachments = bundle.attachments ?? [];
+  const todayUtcMs = Date.UTC(
+    new Date().getUTCFullYear(),
+    new Date().getUTCMonth(),
+    new Date().getUTCDate()
+  );
+  const minPayDate = new Date(todayUtcMs).toISOString().slice(0, 10);
+  const defaultPayDate = new Date(todayUtcMs + 7 * 86_400_000).toISOString().slice(0, 10);
+  const maxPayDate = new Date(todayUtcMs + 60 * 86_400_000).toISOString().slice(0, 10);
 
   const statusTone =
     invoice.status === 'Paid'
@@ -468,6 +477,17 @@ export default async function PublicInvoicePage(context: {
             }
           />
         </div>
+
+        {isOpen && !isEstimateLike && (
+          <PublicClientActionsCard
+            token={token}
+            initialAction={query.action ?? null}
+            actionSig={query.sig ?? null}
+            defaultPayDate={defaultPayDate}
+            minPayDate={minPayDate}
+            maxPayDate={maxPayDate}
+          />
+        )}
 
         {attachments.length > 0 && (
           <section

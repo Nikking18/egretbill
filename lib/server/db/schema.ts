@@ -36,6 +36,21 @@ export interface ReminderConfig {
   bodyTemplate?: string;
 }
 
+export interface AutopilotLearnedRule {
+  id: string;
+  kind: 'routine_reply_or_reminder' | 'invoice_send_saved_client' | 'invoice_send_new_client';
+  pattern: string;
+  actionSummary: string;
+  overrideCount: number;
+  distinctDocCount: number;
+  undoCount: number;
+  approved: boolean;
+  paused: boolean;
+  proposedAt: string;
+  approvedAt?: string | null;
+  pausedAt?: string | null;
+}
+
 export interface IssuerSnapshot {
   name: string;
   ownerName: string;
@@ -166,6 +181,12 @@ export const organization = pgTable(
     stripeConnectConnectedAt: timestamp('stripe_connect_connected_at', { withTimezone: true }),
     // Wave 1B customizable AR payment reminders (nullable -> falls back to [-3, 1, 7, 14])
     reminderConfigJson: jsonb('reminder_config_json').$type<ReminderConfig | null>(),
+    // Wave 1 Autopilot additive tier & inbound mail.egretbill.com routing (leaves `plan` untouched!)
+    autopilotTier: text('autopilot_tier', { enum: ['none', 'solo', 'team'] })
+      .notNull()
+      .default('none'),
+    inboundAddressSlug: text('inbound_address_slug').unique(),
+    timezone: text('timezone').notNull().default('UTC'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -825,5 +846,243 @@ export const invoiceAttachments = pgTable(
       t.invoiceId,
       t.createdAt
     ),
+  ]
+);
+
+// ============================================================================
+// 14. WAVE 1 AUTOPILOT CORE (6 LEAN TABLES)
+// ============================================================================
+export const autopilotPolicies = pgTable('autopilot_policies', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: text('organization_id')
+    .notNull()
+    .unique()
+    .references(() => organization.id, { onDelete: 'cascade' }),
+  globalTrustLevel: text('global_trust_level', {
+    enum: ['off', 'copilot', 'autopilot'],
+  })
+    .notNull()
+    .default('copilot'),
+  moduleOverridesJson: jsonb('module_overrides_json')
+    .$type<Record<string, 'off' | 'copilot' | 'autopilot'>>()
+    .notNull()
+    .default(sql`'{}'::jsonb`),
+  switchRoutineReplies: boolean('switch_routine_replies').notNull().default(false),
+  switchSavedClientsAutoSend: boolean('switch_saved_clients_auto_send')
+    .notNull()
+    .default(false),
+  switchNewClientsAutoSend: boolean('switch_new_clients_auto_send')
+    .notNull()
+    .default(false),
+  maxAutoAmountMu: bigint('max_auto_amount_mu', { mode: 'number' }).notNull().default(0),
+  minConfidenceBps: integer('min_confidence_bps').notNull().default(9500),
+  dailyAutoActionLimit: integer('daily_auto_action_limit').notNull().default(25),
+  collectionTone: text('collection_tone', {
+    enum: ['gentle', 'professional', 'firm'],
+  })
+    .notNull()
+    .default('professional'),
+  learnedRulesJson: jsonb('learned_rules_json')
+    .$type<AutopilotLearnedRule[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  weeklyDigestEnabled: boolean('weekly_digest_enabled').notNull().default(true),
+  weeklyDigestDay: integer('weekly_digest_day').notNull().default(1),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const autopilotJobs = pgTable(
+  'autopilot_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    jobType: text('job_type').notNull(),
+    status: text('status', {
+      enum: ['queued', 'running', 'completed', 'cancelled', 'dead_letter'],
+    })
+      .notNull()
+      .default('queued'),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    payloadJson: jsonb('payload_json')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull().defaultNow(),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(5),
+    lastError: text('last_error'),
+    qstashMessageId: text('qstash_message_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('autopilot_jobs_status_scheduled_idx').on(t.status, t.scheduledFor),
+    index('autopilot_jobs_org_created_idx').on(t.organizationId, t.createdAt),
+  ]
+);
+
+export const inboundDrafts = pgTable(
+  'inbound_drafts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    sourceChannel: text('source_channel', {
+      enum: ['email', 'paste', 'change_order'],
+    })
+      .notNull()
+      .default('email'),
+    sourceEmailId: text('source_email_id'),
+    fromAddress: text('from_address').notNull().default(''),
+    subject: text('subject').notNull().default(''),
+    senderAuthStatus: text('sender_auth_status', {
+      enum: ['pass', 'fail', 'unknown'],
+    })
+      .notNull()
+      .default('unknown'),
+    rawSanitizedText: text('raw_sanitized_text').notNull().default(''),
+    attachmentBlobKeysJson: jsonb('attachment_blob_keys_json')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    sourceInvoiceId: uuid('source_invoice_id').references(() => invoices.id, {
+      onDelete: 'set null',
+    }),
+    extractedJson: jsonb('extracted_json').$type<Record<string, unknown> | null>(),
+    computedPreviewJson: jsonb('computed_preview_json').$type<Record<string, unknown> | null>(),
+    statedVsComputedMismatch: boolean('stated_vs_computed_mismatch')
+      .notNull()
+      .default(false),
+    confidenceBps: integer('confidence_bps').notNull().default(0),
+    reviewStatus: text('review_status', {
+      enum: ['pending', 'approved', 'rejected', 'auto_queued', 'auto_sent', 'cancelled'],
+    })
+      .notNull()
+      .default('pending'),
+    createdInvoiceId: uuid('created_invoice_id').references(() => invoices.id, {
+      onDelete: 'set null',
+    }),
+    scheduledSendJobId: uuid('scheduled_send_job_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('inbound_drafts_org_status_created_idx').on(
+      t.organizationId,
+      t.reviewStatus,
+      t.createdAt
+    ),
+    index('inbound_drafts_org_email_idx').on(t.organizationId, t.sourceEmailId),
+  ]
+);
+
+export const arInboxThreads = pgTable(
+  'ar_inbox_threads',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    invoiceId: uuid('invoice_id').references(() => invoices.id, { onDelete: 'set null' }),
+    clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    clientEmail: text('client_email').notNull().default(''),
+    subject: text('subject').notNull().default(''),
+    status: text('status', {
+      enum: ['open', 'snoozed', 'disputed', 'resolved', 'ignored'],
+    })
+      .notNull()
+      .default('open'),
+    lastIntent: text('last_intent'),
+    snoozedUntil: date('snoozed_until', { mode: 'string' }),
+    autoRemindersPaused: boolean('auto_reminders_paused').notNull().default(false),
+    pauseReason: text('pause_reason'),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('ar_inbox_threads_org_status_msg_idx').on(
+      t.organizationId,
+      t.status,
+      t.lastMessageAt
+    ),
+    index('ar_inbox_threads_org_invoice_idx').on(t.organizationId, t.invoiceId),
+  ]
+);
+
+export const arThreadMessages = pgTable(
+  'ar_thread_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => arInboxThreads.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['inbound', 'outbound'] }).notNull(),
+    channel: text('channel', { enum: ['email', 'portal_action'] })
+      .notNull()
+      .default('email'),
+    providerMessageId: text('provider_message_id'),
+    fromAddress: text('from_address').notNull().default(''),
+    sanitizedText: text('sanitized_text').notNull().default(''),
+    intentClassification: text('intent_classification'),
+    confidenceBps: integer('confidence_bps'),
+    draftReplyText: text('draft_reply_text'),
+    replyStatus: text('reply_status', {
+      enum: ['none', 'drafted', 'approved', 'sent', 'dismissed'],
+    })
+      .notNull()
+      .default('none'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('ar_thread_messages_thread_created_idx').on(t.threadId, t.createdAt),
+    index('ar_thread_messages_org_created_idx').on(t.organizationId, t.createdAt),
+  ]
+);
+
+export const agentActions = pgTable(
+  'agent_actions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // Deliberately FK-less (matching audit_logs) so immutable action history survives org deletion.
+    organizationId: text('organization_id'),
+    actionType: text('action_type').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    trustMode: text('trust_mode', {
+      enum: ['deterministic', 'copilot', 'autopilot'],
+    })
+      .notNull()
+      .default('deterministic'),
+    confidenceBps: integer('confidence_bps'),
+    policyRuleId: text('policy_rule_id'),
+    reasoning: text('reasoning').notNull().default(''),
+    evidenceRefsJson: jsonb('evidence_refs_json'),
+    undoPayloadJson: jsonb('undo_payload_json'),
+    auditLogId: uuid('audit_log_id'),
+    status: text('status', {
+      enum: ['executed', 'queued', 'cancelled', 'undone', 'failed'],
+    })
+      .notNull()
+      .default('executed'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('agent_actions_org_created_idx').on(t.organizationId, t.createdAt),
+    index('agent_actions_org_type_created_idx').on(
+      t.organizationId,
+      t.actionType,
+      t.createdAt
+    ),
+    index('agent_actions_entity_idx').on(t.entityType, t.entityId),
   ]
 );

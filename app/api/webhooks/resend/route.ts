@@ -5,7 +5,15 @@ import {
   countRecentBounces,
   verifyResendWebhookSignature,
 } from '../../../../lib/server/delivery';
-import { forwardInboundSupportEmail } from '../../../../lib/server/email';
+import {
+  forwardInboundSupportEmail,
+  getResendClient,
+  withResendTimeout,
+} from '../../../../lib/server/email';
+import {
+  handleArInboundEmailReply,
+  parseInboundRoutingAddress,
+} from '../../../../lib/server/inboundRouting';
 import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import {
@@ -156,13 +164,76 @@ export async function POST(req: Request) {
     return jsonNoStore({ received: true, duplicate: true, status: 'ignored_dup' });
   }
 
-  // Forward inbound emails received at @egretbill.com to the founder's Gmail
+  // Route signed Autopilot inbound addresses (ar+{slug}.{hmac}@mail.egretbill.com)
+  // while leaving support@egretbill.com forwarding completely untouched.
   if (payload.type === 'email.received' && emailId) {
+    const recipients = Array.isArray(payload.data?.to) ? payload.data.to : [];
+    const routing = parseInboundRoutingAddress(recipients);
+
+    if (routing?.kind === 'ar') {
+      try {
+        const apiKey = process.env.RESEND_API_KEY?.trim();
+        if (!apiKey) {
+          await finalizeWebhookEvent(
+            claim.event.id,
+            'failed',
+            { lastError: 'resend_api_key_missing', processedAt: now },
+            db
+          );
+          return jsonNoStore({ error: 'resend_not_configured' }, 503);
+        }
+        const resend = getResendClient(apiKey);
+        const inbound = await withResendTimeout(
+          resend.emails.receiving.get(emailId),
+          'emails.receiving.get'
+        );
+        if (inbound.error || !inbound.data) {
+          throw new Error(
+            `Failed to fetch inbound AR reply ${emailId}: ${inbound.error?.message ?? 'empty response'}`
+          );
+        }
+        const emailData = inbound.data as {
+          from?: string;
+          subject?: string;
+          text?: string | null;
+          html?: string | null;
+          headers?: Record<string, string | string[] | undefined> | Array<{ name?: string; value?: string }> | null;
+        };
+        const handled = await handleArInboundEmailReply(db, {
+          routing,
+          emailId,
+          from: emailData.from || payload.data?.from || '',
+          subject: emailData.subject || payload.data?.subject || '',
+          text: emailData.text,
+          html: emailData.html,
+          headers: emailData.headers ?? null,
+          now,
+        });
+        await finalizeWebhookEvent(
+          claim.event.id,
+          'processed',
+          { organizationId: handled.organizationId ?? null, processedAt: now },
+          db
+        );
+        return jsonNoStore({ received: true, routed: 'ar_auto_pause', ...handled });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[resend-inbound][ar] processing failed:', msg);
+        await finalizeWebhookEvent(
+          claim.event.id,
+          'failed',
+          { lastError: msg, processedAt: now },
+          db
+        );
+        return jsonNoStore({ error: 'ar_reply_failed' }, 500);
+      }
+    }
+
     try {
       const result = await forwardInboundSupportEmail({
         emailId,
         from: payload.data?.from || '',
-        to: Array.isArray(payload.data?.to) ? payload.data.to : [],
+        to: recipients,
         subject: payload.data?.subject,
       });
       await finalizeWebhookEvent(claim.event.id, 'processed', { processedAt: now }, db);
