@@ -112,6 +112,8 @@ export async function GET(req: Request) {
         hasBillingCustomer: Boolean(ctx.organization.billingCustomerId),
         hasActiveSubscription,
         saveOfferCode: ctx.organization.saveOfferCode ?? null,
+        autopilotTier: ctx.organization.autopilotTier,
+        timezone: ctx.organization.timezone,
       },
       trialEligible: trialEligibility.eligible,
       trialIneligibleReason: trialEligibility.reason ?? null,

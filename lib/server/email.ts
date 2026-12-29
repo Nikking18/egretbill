@@ -1,4 +1,10 @@
 import { Resend } from 'resend';
+import {
+  buildClientActionLinks,
+  buildInteractiveEmailActionBlockHtml,
+  buildInteractiveEmailActionBlockText,
+  extractPublicTokenFromHostedUrl,
+} from './clientActions';
 import { sanitizeSafeUrl } from './schemas';
 
 export interface DevMagicLinkEntry {
@@ -419,7 +425,7 @@ function sanitizeHtmlTags(html: string): string {
   return out;
 }
 
-function sanitizeInboundEmailHtml(rawHtml: string): string {
+export function sanitizeInboundEmailHtml(rawHtml: string): string {
   let current = rawHtml;
   for (let pass = 0; pass < 8; pass += 1) {
     const next = sanitizeHtmlTags(
@@ -760,6 +766,7 @@ export async function sendInvoiceEmail(params: {
   amountFormatted: string;
   dueDateFormatted: string;
   hostedUrl: string;
+  publicToken?: string;
   paymentLink?: string;
   personalNote?: string;
   pdfFilename: string;
@@ -813,6 +820,10 @@ export async function sendInvoiceEmail(params: {
   const safePayButton = safePaymentLink
     ? `<a href="${escapeHtmlAttr(safePaymentLink)}" style="display: inline-block; background: #047857; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 4px; font-weight: 700; font-size: 14px; margin-right: 10px;">Pay Now</a>`
     : '';
+  const resolvedToken = params.publicToken?.trim() || extractPublicTokenFromHostedUrl(safeHostedUrl);
+  const actionLinks = resolvedToken ? buildClientActionLinks(safeHostedUrl, resolvedToken) : null;
+  const quickActionsHtml = actionLinks ? buildInteractiveEmailActionBlockHtml(actionLinks) : '';
+  const quickActionsText = actionLinks ? buildInteractiveEmailActionBlockText(actionLinks) : '';
 
   const safeAttachmentLinks = (params.attachmentLinks ?? [])
     .map((item) => {
@@ -854,6 +865,7 @@ export async function sendInvoiceEmail(params: {
     params.personalNote ? `\n${params.personalNote}\n` : '',
     `View & download invoice: ${safeHostedUrl}`,
     safePaymentLink ? `Pay online: ${safePaymentLink}` : '',
+    quickActionsText ? `\n${quickActionsText}\n` : '',
     ...(safeAttachmentLinks.length > 0
       ? [
           '',
@@ -908,6 +920,8 @@ export async function sendInvoiceEmail(params: {
             View &amp; Download Invoice
           </a>
         </div>
+
+        ${quickActionsHtml}
 
         <p style="margin: 24px 0 0; font-size: 12px; color: #6b7280; line-height: 1.5; border-top: 1px solid #e5e7eb; padding-top: 14px;">
           A PDF copy is attached to this email. Reply directly to this email to reach ${safeBizHtml} (${escapeHtmlAttr(params.replyTo)}).

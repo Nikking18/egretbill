@@ -2,9 +2,14 @@ import { and, count, desc, eq, gt, inArray, lt, sql, type SQL } from 'drizzle-or
 import { UUID_RE } from '../../types';
 import { getDb, type DbOrTx } from './index';
 import {
+  arInboxThreads,
+  arThreadMessages,
+  autopilotJobs,
+  autopilotPolicies,
   businessProfiles,
   clients,
   creditNotes,
+  inboundDrafts,
   invoiceAttachments,
   invoiceLineItems,
   invoices,
@@ -25,7 +30,12 @@ type OrgScopedTable =
   | typeof payments
   | typeof creditNotes
   | typeof recurringSchedules
-  | typeof notifications;
+  | typeof notifications
+  | typeof autopilotPolicies
+  | typeof autopilotJobs
+  | typeof inboundDrafts
+  | typeof arInboxThreads
+  | typeof arThreadMessages;
 
 export const DEFAULT_ORG_LIST_LIMIT = 1000;
 
