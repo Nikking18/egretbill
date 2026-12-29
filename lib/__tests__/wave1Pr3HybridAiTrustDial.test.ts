@@ -176,6 +176,7 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     });
     expect(capturedUrls[0]).toContain(DEFAULT_CLOUDFLARE_AI_MODEL);
     expect(capturedBodies[0]).not.toContain('123-45-6789');
+    expect(JSON.parse(capturedBodies[0]).max_tokens).toBe(2400);
 
     // Deterministic preview flags statedTotalRaw ($999) vs computed ($550) mismatch!
     const preview = buildDeterministicPreview(extracted, {
@@ -505,6 +506,14 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
         : new Response(JSON.stringify({ messageId: 'msg_co_1' }), { status: 201 })
     );
 
+    await dbHandle.db
+      .update(schema.businessProfiles)
+      .set({
+        defaultPaymentLink: 'https://pay.studio.test/invoice',
+        defaultTerms: 'Due on receipt. 1.5% monthly late fee.',
+      })
+      .where(eq(schema.businessProfiles.organizationId, ctx.organization.id));
+
     const approveRes = await APPROVE_DRAFT_POST(
       new Request(`http://localhost:3000/api/v1/autopilot/drafts/${coData.draft.id}/approve`, {
         method: 'POST',
@@ -515,9 +524,16 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     );
     expect(approveRes.status).toBe(201);
     const approveData = (await approveRes.json()) as {
+      invoice: { id: string; paymentLink: string; terms: string };
       scheduledSendJob: { id: string; qstashMessageId: string };
     };
     expect(approveData.scheduledSendJob.qstashMessageId).toBe('msg_co_1');
+    const [approvedInv] = await dbHandle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, approveData.invoice.id));
+    expect(approvedInv.paymentLink).toBe('https://pay.studio.test/invoice');
+    expect(approvedInv.terms).toBe('Due on receipt. 1.5% monthly late fee.');
 
     // Cancel before send stops QStash + Postgres row
     const cancelRes = await cancelQueuedAutopilotJob(dbHandle.db, {

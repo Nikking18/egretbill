@@ -384,7 +384,24 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     dbHandle = await createTestDb();
     const org = await seedWorkspace(dbHandle.db, { email: 'reply-org@test.local', plan: 'pro' });
     const slug = await ensureOrgInboundSlug(dbHandle.db, org.organization.id);
+    process.env.RESEND_EMAIL_DOMAIN = 'mail.egretbill.com';
+    const billAddress = buildOrgInboundAddress('bill', slug);
+    expect(billAddress).toMatch(new RegExp(`^bill\\+${slug}\\.[0-9a-f]{12}@egretbill\\.com$`));
+    expect(parseInboundRoutingAddress([billAddress])?.kind).toBe('bill');
+    expect(
+      parseInboundRoutingAddress([billAddress.replace('@egretbill.com', '@mail.egretbill.com')])?.kind
+    ).toBe('bill');
+    process.env.RESEND_INBOUND_DOMAIN = 'inbound.egretbill.com';
+    const overrideBillAddress = buildOrgInboundAddress('bill', slug);
+    expect(overrideBillAddress).toMatch(
+      new RegExp(`^bill\\+${slug}\\.[0-9a-f]{12}@inbound\\.egretbill\\.com$`)
+    );
+    expect(parseInboundRoutingAddress([overrideBillAddress])?.kind).toBe('bill');
+    delete process.env.RESEND_INBOUND_DOMAIN;
+    delete process.env.RESEND_EMAIL_DOMAIN;
+
     const arAddress = buildOrgInboundAddress('ar', slug);
+    expect(arAddress).toMatch(new RegExp(`^ar\\+${slug}\\.[0-9a-f]{12}@egretbill\\.com$`));
 
     expect(parseInboundRoutingAddress([arAddress])?.kind).toBe('ar');
     expect(parseInboundRoutingAddress([`ar+${slug}.000000000000@mail.egretbill.com`])).toBeNull();

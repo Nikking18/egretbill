@@ -35,6 +35,10 @@ function getInboundRoutingSecret(): string {
 
 function getAllowedInboundDomains(): string[] {
   const domains = new Set<string>(['egretbill.com', 'mail.egretbill.com']);
+  const explicitInbound = process.env.RESEND_INBOUND_DOMAIN?.trim().toLowerCase();
+  if (explicitInbound) {
+    domains.add(explicitInbound);
+  }
   const envDomain = process.env.RESEND_EMAIL_DOMAIN?.trim().toLowerCase();
   if (envDomain) {
     domains.add(envDomain);
@@ -64,7 +68,14 @@ export function buildOrgInboundAddress(
   kind: InboundAliasKind,
   slug: string
 ): string {
-  const domain = process.env.RESEND_EMAIL_DOMAIN?.trim().toLowerCase() || 'mail.egretbill.com';
+  // egretbill.com holds the live Resend inbound MX; mail.egretbill.com is outbound-only
+  const explicitInbound = process.env.RESEND_INBOUND_DOMAIN?.trim().toLowerCase();
+  const envDomain = process.env.RESEND_EMAIL_DOMAIN?.trim().toLowerCase();
+  const derivedDomain =
+    envDomain && envDomain.startsWith('mail.') && envDomain.length > 5
+      ? envDomain.slice(5)
+      : envDomain;
+  const domain = explicitInbound || derivedDomain || 'egretbill.com';
   const safeSlug = slug.trim().toLowerCase();
   const hmac = computeInboundAliasHmac(kind, safeSlug);
   return `${kind}+${safeSlug}.${hmac}@${domain}`;
@@ -735,6 +746,8 @@ export async function handleBillInboundEmail(
               documentType: 'invoice',
             },
             poNumber: preview.extracted.poNumber || '',
+            paymentLink: profile?.defaultPaymentLink || '',
+            terms: profile?.defaultTerms || '',
             taxRateBps,
             taxRatePpm,
             subtotalMu: preview.subtotalMu,
