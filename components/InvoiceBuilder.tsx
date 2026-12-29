@@ -249,33 +249,31 @@ function normalizeSmartPastePaymentTerms(rawTerm: string): string {
   return PAYMENT_TERMS_OPTIONS.some((opt) => opt.label === trimmed) ? trimmed : 'Custom Date';
 }
 
-function useScrollFade(dep?: unknown) {
-  const ref = useRef<HTMLDivElement | null>(null);
+function useScrollFade(el: HTMLDivElement | null, dep?: unknown) {
   const [fade, setFade] = useState<{ left: boolean; right: boolean }>({
     left: false,
     right: false,
   });
 
   const update = useCallback(() => {
-    const el = ref.current;
     if (!el) return;
     const left = el.scrollLeft > 8;
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 8;
     setFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
+  }, [el]);
 
   useEffect(() => {
-    update();
+    const rafId = window.requestAnimationFrame(update);
     window.addEventListener('resize', update);
-    const el = ref.current;
     const ro =
       el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
     if (el && ro) ro.observe(el);
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', update);
       ro?.disconnect();
     };
-  }, [update, dep]);
+  }, [update, el, dep]);
 
   const maskStyle = useMemo<React.CSSProperties | undefined>(() => {
     if (fade.left && fade.right) {
@@ -295,7 +293,7 @@ function useScrollFade(dep?: unknown) {
     return undefined;
   }, [fade.left, fade.right]);
 
-  return { ref, fade, onScroll: update, maskStyle };
+  return { fadeLeft: fade.left, fadeRight: fade.right, onScroll: update, maskStyle };
 }
 
 const INPUT_CLS =
@@ -567,8 +565,52 @@ export function InvoiceBuilder({
   const { code: currencyCode, symbol: currencySymbol } = getInvoiceCurrency(invoice, localProfile);
   const entitlements = getEntitlements(planInfo.effectivePlan);
   const isReadOnlyViewer = mode === 'cloud' && isReadOnlyRole(planInfo.role);
-  const toolbarFade = useScrollFade(`${invoice.status}:${showTourCue}:${isReadOnlyViewer}`);
-  const templatesFade = useScrollFade(invoice.templateStyle);
+  const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
+  const [templatesEl, setTemplatesEl] = useState<HTMLDivElement | null>(null);
+  const toolbarFade = useScrollFade(toolbarEl, `${invoice.status}:${showTourCue}:${isReadOnlyViewer}`);
+  const templatesFade = useScrollFade(templatesEl, invoice.templateStyle);
+
+  const handleInlineProfileChange = (
+    field: 'name' | 'ownerName' | 'email' | 'address',
+    value: string
+  ) => {
+    if (!canEditProfile) return;
+
+    const prev = localProfile;
+    const next: BusinessProfile = { ...prev, [field]: value };
+
+    // When a first-time visitor replaces the sample Acme name/email, clear hidden Acme placeholder fields
+    if (
+      (field === 'name' &&
+        prev.name === DEFAULT_BUSINESS_PROFILE.name &&
+        value.trim() !== DEFAULT_BUSINESS_PROFILE.name) ||
+      (field === 'email' &&
+        prev.email === DEFAULT_BUSINESS_PROFILE.email &&
+        value.trim() !== DEFAULT_BUSINESS_PROFILE.email)
+    ) {
+      if (next.phone === DEFAULT_BUSINESS_PROFILE.phone) next.phone = '';
+      if (next.website === DEFAULT_BUSINESS_PROFILE.website) next.website = '';
+      if (next.taxId === DEFAULT_BUSINESS_PROFILE.taxId) next.taxId = '';
+    }
+
+    profileEditSeqRef.current += 1;
+    pendingProfileRef.current = next;
+    setLocalProfile(next);
+    setIsProfileDirty(true);
+    setProfileSaveStatus('idle');
+
+    if (mode === 'guest') {
+      saveStoredBusinessProfile(next);
+    }
+
+    if (profileSaveTimerRef.current) {
+      clearTimeout(profileSaveTimerRef.current);
+    }
+    const delayMs = mode === 'cloud' ? 700 : 300;
+    profileSaveTimerRef.current = setTimeout(() => {
+      void flushProfileSave();
+    }, delayMs);
+  };
 
   const applySmartPaste = (result: SmartPasteResult, via: 'modal' | 'url' = 'modal') => {
     if (isReadOnlyViewer || result.matchedFieldCount === 0) return;
@@ -751,48 +793,6 @@ export function InvoiceBuilder({
     /^#[0-9a-fA-F]{6}$/.test(localProfile.brandAccentColor)
       ? localProfile.brandAccentColor
       : '#047857';
-
-  const handleInlineProfileChange = (
-    field: 'name' | 'ownerName' | 'email' | 'address',
-    value: string
-  ) => {
-    if (!canEditProfile) return;
-
-    const prev = localProfile;
-    const next: BusinessProfile = { ...prev, [field]: value };
-
-    // When a first-time visitor replaces the sample Acme name/email, clear hidden Acme placeholder fields
-    if (
-      (field === 'name' &&
-        prev.name === DEFAULT_BUSINESS_PROFILE.name &&
-        value.trim() !== DEFAULT_BUSINESS_PROFILE.name) ||
-      (field === 'email' &&
-        prev.email === DEFAULT_BUSINESS_PROFILE.email &&
-        value.trim() !== DEFAULT_BUSINESS_PROFILE.email)
-    ) {
-      if (next.phone === DEFAULT_BUSINESS_PROFILE.phone) next.phone = '';
-      if (next.website === DEFAULT_BUSINESS_PROFILE.website) next.website = '';
-      if (next.taxId === DEFAULT_BUSINESS_PROFILE.taxId) next.taxId = '';
-    }
-
-    profileEditSeqRef.current += 1;
-    pendingProfileRef.current = next;
-    setLocalProfile(next);
-    setIsProfileDirty(true);
-    setProfileSaveStatus('idle');
-
-    if (mode === 'guest') {
-      saveStoredBusinessProfile(next);
-    }
-
-    if (profileSaveTimerRef.current) {
-      clearTimeout(profileSaveTimerRef.current);
-    }
-    const delayMs = mode === 'cloud' ? 700 : 300;
-    profileSaveTimerRef.current = setTimeout(() => {
-      void flushProfileSave();
-    }, delayMs);
-  };
 
   const handleStyleChange = (style: PdfTemplateStyle) => {
     setInvoice((prev) => ({ ...prev, templateStyle: style }));
@@ -1620,10 +1620,10 @@ export function InvoiceBuilder({
       {/* Volt Ledger Studio Action Toolbar */}
       <div className="no-print bg-[#112A1F] text-white border border-[rgba(203,224,210,0.16)] rounded-2xl px-3 py-2 sm:px-5 sm:py-2.5 shadow-[0_10px_28px_rgba(11,31,22,0.18)]">
         <div
-          ref={toolbarFade.ref}
+          ref={setToolbarEl}
           onScroll={toolbarFade.onScroll}
-          data-fade-left={toolbarFade.fade.left ? 'true' : 'false'}
-          data-fade-right={toolbarFade.fade.right ? 'true' : 'false'}
+          data-fade-left={toolbarFade.fadeLeft ? 'true' : 'false'}
+          data-fade-right={toolbarFade.fadeRight ? 'true' : 'false'}
           style={toolbarFade.maskStyle}
           className="flex flex-row flex-nowrap overflow-x-auto scrollbar-none sm:flex-col sm:overflow-visible xl:flex-row xl:items-center justify-between gap-1.5 sm:gap-2.5 xl:gap-3"
         >
@@ -3607,10 +3607,10 @@ export function InvoiceBuilder({
 
             {/* 5 Visual Template Swatches (single scrollable row on mobile) */}
             <div
-              ref={templatesFade.ref}
+              ref={setTemplatesEl}
               onScroll={templatesFade.onScroll}
-              data-fade-left={templatesFade.fade.left ? 'true' : 'false'}
-              data-fade-right={templatesFade.fade.right ? 'true' : 'false'}
+              data-fade-left={templatesFade.fadeLeft ? 'true' : 'false'}
+              data-fade-right={templatesFade.fadeRight ? 'true' : 'false'}
               style={templatesFade.maskStyle}
               className="flex flex-nowrap overflow-x-auto scrollbar-none gap-1.5 pb-0.5 sm:pb-0 sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible"
             >

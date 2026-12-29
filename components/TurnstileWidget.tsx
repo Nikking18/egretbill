@@ -14,7 +14,12 @@ declare global {
 }
 
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+export function normalizeTurnstileSiteKey(raw: string | undefined): string {
+  return (raw ?? '').replace(/^\uFEFF+/, '').trim();
+}
+
+const SITE_KEY = normalizeTurnstileSiteKey(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
 let scriptPromise: Promise<void> | null = null;
 
