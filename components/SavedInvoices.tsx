@@ -673,7 +673,7 @@ export function SavedInvoices({
       case 'Sent':
         return 'bg-slate-100 text-slate-700 border-slate-200';
       case 'Viewed':
-        return 'bg-sky-50 text-sky-800 border-sky-200';
+        return 'bg-[#EBF9E1] text-[#1A6E35] border-[#B7E999]';
       case 'Cancelled':
         return 'bg-slate-100 text-slate-500 border-slate-200';
       case 'Draft':
@@ -1237,7 +1237,15 @@ export function SavedInvoices({
                       </td>
 
                       <td className="py-3.5 px-4 max-w-[240px]">
-                        <p className="font-semibold text-slate-900 truncate">{inv.clientName || 'No Client'}</p>
+                        <p
+                          className={`truncate ${
+                            inv.clientName
+                              ? 'font-semibold text-slate-900'
+                              : 'italic text-slate-500'
+                          }`}
+                        >
+                          {inv.clientName || 'No client added'}
+                        </p>
                         {inv.projectTitle && (
                           <p className="text-slate-500 text-[11px] mt-0.5 truncate">{inv.projectTitle}</p>
                         )}
@@ -1579,8 +1587,14 @@ export function SavedInvoices({
                         return null;
                       })()}
                     </div>
-                    <p className="text-xs font-semibold text-slate-800 mt-1 truncate">
-                      {inv.clientName || 'No Client'}
+                    <p
+                      className={`text-xs mt-1 truncate ${
+                        inv.clientName
+                          ? 'font-semibold text-slate-800'
+                          : 'italic text-slate-500'
+                      }`}
+                    >
+                      {inv.clientName || 'No client added'}
                     </p>
                     {inv.projectTitle && (
                       <p className="text-[11px] text-slate-500 truncate">{inv.projectTitle}</p>

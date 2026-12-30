@@ -51,7 +51,6 @@ import type {
   WorkspaceApiResponse,
   WorkspaceSummary,
 } from '../../../lib/repo/types';
-import { SiteFooter } from '../../../components/SiteFooter';
 import { VoltAppShell } from '../../../components/VoltAppNav';
 import { WorkspaceAuditLogPanel } from '../../../components/WorkspaceAuditLogPanel';
 
@@ -686,7 +685,11 @@ export default function TeamSettingsPage() {
   const extraSeatRate = team.organization.billingInterval === 'year' ? '$48/yr' : '$4.99/mo';
 
   return (
-    <VoltAppShell active="team" workspaceCount={workspaces.length} footer={<SiteFooter />}>
+    <VoltAppShell
+      active="team"
+      workspaceCount={workspaces.length}
+      initialPlan={team.effectivePlan}
+    >
       <main id="main-content" className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">

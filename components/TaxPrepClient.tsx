@@ -425,7 +425,7 @@ export function TaxPrepClient() {
             value={taxYear}
             onChange={(e) => setTaxYear(Number(e.target.value))}
             aria-label="Select tax year"
-            className="h-10 leading-normal py-0 rounded-full border border-[#D4DFD7] bg-white px-3.5 text-xs font-mono font-bold text-[#0D1912]"
+            className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-white px-3.5 text-xs font-mono font-bold text-[#0D1912]"
           >
             {listTaxYears(currentYear, 5).map((y) => (
               <option key={y} value={y}>
@@ -498,7 +498,7 @@ export function TaxPrepClient() {
             value={taxRegime}
             onChange={(e) => setTaxRegime(e.target.value as TaxYearRegime)}
             aria-label="Tax year calendar regime"
-            className="h-10 leading-normal py-0 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912]"
+            className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912]"
           >
             {TAX_YEAR_REGIMES.map((r) => (
               <option key={r.id} value={r.id}>
@@ -697,7 +697,7 @@ export function TaxPrepClient() {
               value={csvFormat}
               onChange={(e) => setCsvFormat(e.target.value as CsvExportFormat)}
               aria-label="Accounting CSV format"
-              className="h-10 leading-normal py-0 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3.5 text-xs font-semibold text-[#0D1912]"
+              className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3.5 text-xs font-semibold text-[#0D1912]"
             >
               <option value="standard">Standard CPA CSV</option>
               <option value="qbo">QuickBooks Online CSV</option>

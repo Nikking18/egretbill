@@ -34,7 +34,6 @@ import {
   subscribePromoChange,
 } from '../../../lib/billing/promo';
 import type { WorkspaceApiResponse } from '../../../lib/repo/types';
-import { SiteFooter } from '../../../components/SiteFooter';
 import { VoltAppShell } from '../../../components/VoltAppNav';
 import {
   trackBeginCheckout,
@@ -652,7 +651,7 @@ function BillingSettingsContent() {
     <VoltAppShell
       active="billing"
       workspaceCount={workspace.workspaces?.length ?? 0}
-      footer={<SiteFooter />}
+      initialPlan={workspace.effectivePlan}
     >
       <main id="main-content" className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -1010,9 +1009,11 @@ function BillingSettingsContent() {
             ) : (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-600">
-                  {workspace.trialEligible === false
-                    ? 'Upgrade your workspace anytime — cancel renewal in 1 click.'
-                    : 'Try Pro or Business free for 7 days — cancel before Day 7 to pay $0.'}
+                  {workspace.effectivePlan === 'pro'
+                    ? 'Upgrade to Business for 3 paid seats, 5 free Accountant & Approver seats, and Dual Approval.'
+                    : workspace.trialEligible === false
+                      ? 'Upgrade your workspace anytime — cancel renewal in 1 click.'
+                      : 'Try Pro or Business free for 7 days — cancel before Day 7 to pay $0.'}
                 </p>
                 <div className="flex flex-col sm:items-end gap-1.5">
                   {!showPromoInput ? (
