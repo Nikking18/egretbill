@@ -5,6 +5,7 @@ import { getEffectivePlan, getEntitlements } from '../../../../lib/entitlements'
 import { isAdminEmail } from '../../../../lib/server/admin';
 import { getDb } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
+import { parseDualApprovalPolicy } from '../../../../lib/server/dualApproval';
 import {
   assertSameOrigin,
   handleApiError,
@@ -137,6 +138,7 @@ export async function GET(req: Request) {
         items: itemCount,
       },
       cloudLimits: entitlements.cloudLimits,
+      dualApproval: parseDualApprovalPolicy(ctx.organization.metadata),
       pdfQuota,
     });
   } catch (err) {

@@ -28,7 +28,9 @@ import { useTranslation } from '../lib/i18n/LanguageContext';
 import { QuotaBanner } from './QuotaBanner';
 import { CloudCapAlert, CloudUsagePill, NearFreeLimitBanner } from './CloudCapBanner';
 import { PaymentsAndCreditsDrawer } from './PaymentsAndCreditsDrawer';
+import { ProgressDrawModal } from './ProgressDrawModal';
 import { RecurringScheduleModal } from './RecurringScheduleModal';
+import { fromMinorUnits } from '../lib/server/money';
 import { SendInvoiceModal } from './SendInvoiceModal';
 import { useTurnstile } from './TurnstileWidget';
 import {
@@ -104,6 +106,7 @@ export function SavedInvoices({
   const [sendTargetInvoice, setSendTargetInvoice] = useState<Invoice | null>(null);
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
   const [recurringInvoiceId, setRecurringInvoiceId] = useState<string | null>(null);
+  const [drawQuoteInvoice, setDrawQuoteInvoice] = useState<Invoice | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [approvalOverrides, setApprovalOverrides] = useState<
@@ -325,6 +328,17 @@ export function SavedInvoices({
       };
     }
     return null;
+  };
+
+  const needsDualApproval = (inv: Invoice): boolean => {
+    const da = planInfo.dualApproval;
+    if (!da?.enabled) return false;
+    if (inv.voidedAt || inv.status === 'Cancelled' || inv.status === 'Paid') return false;
+    if ((inv.documentType ?? 'invoice') !== 'invoice') return false;
+    if (getInvoiceApproval(inv)) return false;
+    const cur = getInvoiceCurrency(inv, businessProfile);
+    const thresholdMajor = fromMinorUnits(da.thresholdMu, cur.code);
+    return (inv.grandTotal || 0) > 0 && (inv.grandTotal || 0) >= thresholdMajor;
   };
 
   const canApproveRecord = (inv: Invoice) =>
@@ -1205,6 +1219,16 @@ export function SavedInvoices({
                             {inv.templateStyle}
                           </span>
                         )}
+                        {inv.progressDraw && (
+                          <span className="inline-flex items-center mt-1 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F]">
+                            Draw #{inv.progressDraw.drawIndex} (
+                            {(inv.progressDraw.percentBps / 100)
+                              .toFixed(2)
+                              .replace(/\.00$/, '')
+                              .replace(/(\.\d)0$/, '$1')}
+                            %)
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 max-w-[240px]">
@@ -1234,16 +1258,29 @@ export function SavedInvoices({
                           </span>
                           {(() => {
                             const approval = getInvoiceApproval(inv);
-                            if (!approval) return null;
-                            return (
-                              <span
-                                title={`Approved by ${approval.approvedBy} on ${formatSafeDate(approval.approvedAt, approval.approvedAt)}`}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full"
-                              >
-                                <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                <span>Approved</span>
-                              </span>
-                            );
+                            if (approval) {
+                              return (
+                                <span
+                                  title={`Approved by ${approval.approvedBy} on ${formatSafeDate(approval.approvedAt, approval.approvedAt)}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full"
+                                >
+                                  <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>Approved</span>
+                                </span>
+                              );
+                            }
+                            if (needsDualApproval(inv)) {
+                              return (
+                                <span
+                                  title="This invoice meets your workspace Dual Approval threshold and needs a teammate's approval before sending."
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 rounded-full"
+                                >
+                                  <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>Needs Approval</span>
+                                </span>
+                              );
+                            }
+                            return null;
                           })()}
                           {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso && (
                             <span
@@ -1328,16 +1365,27 @@ export function SavedInvoices({
                             (inv.documentType === 'quote' || inv.documentType === 'estimate') &&
                             inv.status !== 'Cancelled' &&
                             !inv.voidedAt && (
-                              <button
-                                type="button"
-                                disabled={convertingId === inv.id}
-                                onClick={() => void handleConvertToInvoice(inv)}
-                                className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-sky-700 hover:text-sky-900 rounded-lg hover:bg-sky-50 transition-colors cursor-pointer disabled:opacity-50"
-                                title="Convert to Invoice"
-                                aria-label={`Convert ${inv.invoiceNumber} to Invoice`}
-                              >
-                                <ArrowRightLeft className="w-3.5 h-3.5" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setDrawQuoteInvoice(inv)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#112A1F] bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] rounded-lg transition-colors cursor-pointer"
+                                  title="Create Progress Draw Invoice"
+                                  aria-label={`Progress Draw for ${inv.invoiceNumber}`}
+                                >
+                                  <span>Progress Draw</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={convertingId === inv.id}
+                                  onClick={() => void handleConvertToInvoice(inv)}
+                                  className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-sky-700 hover:text-sky-900 rounded-lg hover:bg-sky-50 transition-colors cursor-pointer disabled:opacity-50"
+                                  title="Convert to Invoice"
+                                  aria-label={`Convert ${inv.invoiceNumber} to Invoice`}
+                                >
+                                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                                </button>
+                              </>
                             )}
 
                           {mode === 'cloud' &&
@@ -1470,18 +1518,41 @@ export function SavedInvoices({
                       >
                         {inv.status}
                       </span>
+                      {inv.progressDraw && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F]">
+                          Draw #{inv.progressDraw.drawIndex} (
+                          {(inv.progressDraw.percentBps / 100)
+                            .toFixed(2)
+                            .replace(/\.00$/, '')
+                            .replace(/(\.\d)0$/, '$1')}
+                          %)
+                        </span>
+                      )}
                       {(() => {
                         const approval = getInvoiceApproval(inv);
-                        if (!approval) return null;
-                        return (
-                          <span
-                            title={`Approved by ${approval.approvedBy}`}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full"
-                          >
-                            <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span>Approved</span>
-                          </span>
-                        );
+                        if (approval) {
+                          return (
+                            <span
+                              title={`Approved by ${approval.approvedBy}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full"
+                            >
+                              <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>Approved</span>
+                            </span>
+                          );
+                        }
+                        if (needsDualApproval(inv)) {
+                          return (
+                            <span
+                              title="This invoice meets your workspace Dual Approval threshold and needs a teammate's approval before sending."
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 rounded-full"
+                            >
+                              <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>Needs Approval</span>
+                            </span>
+                          );
+                        }
+                        return null;
                       })()}
                     </div>
                     <p className="text-xs font-semibold text-slate-800 mt-1 truncate">
@@ -1574,15 +1645,24 @@ export function SavedInvoices({
                       (inv.documentType === 'quote' || inv.documentType === 'estimate') &&
                       inv.status !== 'Cancelled' &&
                       !inv.voidedAt && (
-                        <button
-                          type="button"
-                          disabled={convertingId === inv.id}
-                          onClick={() => void handleConvertToInvoice(inv)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-lg cursor-pointer disabled:opacity-50"
-                        >
-                          <ArrowRightLeft className="w-3.5 h-3.5" />
-                          <span>Convert to Invoice</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setDrawQuoteInvoice(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#112A1F] bg-[#EFF5F0] border border-[#D4DFD7] hover:bg-[#DCE9DF] rounded-lg cursor-pointer"
+                          >
+                            <span>Progress Draw</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={convertingId === inv.id}
+                            onClick={() => void handleConvertToInvoice(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                            <span>Convert to Invoice</span>
+                          </button>
+                        </>
                       )}
                     {canScheduleRecurring &&
                       UUID_RE.test(inv.id) &&
@@ -1737,6 +1817,20 @@ export function SavedInvoices({
           planInfo={planInfo}
           onCreated={() => {
             void onRefreshInvoices?.();
+          }}
+        />
+      )}
+
+      {drawQuoteInvoice && (
+        <ProgressDrawModal
+          open={Boolean(drawQuoteInvoice)}
+          onClose={() => setDrawQuoteInvoice(null)}
+          sourceQuote={drawQuoteInvoice}
+          onCreated={(created) => {
+            setDrawQuoteInvoice(null);
+            setCsvNotice(`Created progress draw invoice ${created.invoiceNumber}.`);
+            void onRefreshInvoices?.();
+            onOpenInvoice(created);
           }}
         />
       )}

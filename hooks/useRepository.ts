@@ -61,6 +61,7 @@ function workspaceToPlanInfo(ws: WorkspaceApiResponse): WorkspacePlanInfo {
     currentPeriodEnd: ws.organization.currentPeriodEnd ?? null,
     workspaces: ws.workspaces ?? [],
     cloudLimits: ws.cloudLimits,
+    dualApproval: ws.dualApproval,
     user: {
       id: ws.user.id,
       email: ws.user.email,

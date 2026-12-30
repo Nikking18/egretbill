@@ -51,6 +51,14 @@ export interface AutopilotLearnedRule {
   pausedAt?: string | null;
 }
 
+export interface ProgressDrawMeta {
+  sourceQuoteId: string;
+  sourceQuoteNumber: string;
+  drawIndex: number;
+  percentBps: number;
+  label?: string;
+}
+
 export interface IssuerSnapshot {
   name: string;
   ownerName: string;
@@ -66,6 +74,7 @@ export interface IssuerSnapshot {
   smallBusinessExempt?: boolean;
   secondaryTaxLabel?: string;
   secondaryTaxRate?: number;
+  progressDraw?: ProgressDrawMeta;
 }
 
 // ============================================================================

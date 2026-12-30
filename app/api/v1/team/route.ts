@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import { getDb } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
+import { parseDualApprovalPolicy } from '../../../../lib/server/dualApproval';
 import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
 import {
   assertPermission,
@@ -92,6 +93,7 @@ export async function GET(req: Request) {
       effectivePlan: ctx.effectivePlan,
       canManageTeam: hasPermission(ctx.role, 'team:manage'),
       canManageBilling: hasPermission(ctx.role, 'billing:manage'),
+      dualApproval: parseDualApprovalPolicy(ctx.organization.metadata),
       seats: {
         purchased,
         activeMembers: activePaidMembers,

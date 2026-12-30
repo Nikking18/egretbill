@@ -79,7 +79,11 @@ export async function POST(req: Request, context: RouteContext) {
       }
 
       const [existingConverted] = await tx
-        .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
+        .select({
+          id: schema.invoices.id,
+          invoiceNumber: schema.invoices.invoiceNumber,
+          issuerSnapshot: schema.invoices.issuerSnapshot,
+        })
         .from(schema.invoices)
         .where(
           scoped.whereOrg(schema.invoices, eq(schema.invoices.convertedFromId, source.id))
@@ -87,6 +91,14 @@ export async function POST(req: Request, context: RouteContext) {
         .limit(1);
 
       if (existingConverted) {
+        if (existingConverted.issuerSnapshot?.progressDraw) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'This quote already has progress draw invoice(s). Use Progress Draw to bill the remaining balance.',
+            { convertedInvoiceId: existingConverted.id }
+          );
+        }
         throw new ApiError(
           409,
           'conflict',

@@ -44,6 +44,12 @@ export interface WorkspaceSummary {
   seatsPurchased: number;
 }
 
+export interface DualApprovalPolicy {
+  enabled: boolean;
+  thresholdMu: number;
+  requireDifferentApprover: boolean;
+}
+
 export interface WorkspacePlanInfo {
   mode: WorkspaceMode;
   effectivePlan: Plan;
@@ -64,6 +70,7 @@ export interface WorkspacePlanInfo {
   currentPeriodEnd: string | null;
   workspaces: WorkspaceSummary[];
   cloudLimits: CloudLimits | null;
+  dualApproval?: DualApprovalPolicy;
   user: {
     id: string;
     email: string;
@@ -119,6 +126,7 @@ export interface WorkspaceApiResponse {
     items: number;
   };
   cloudLimits: CloudLimits | null;
+  dualApproval?: DualApprovalPolicy;
   pdfQuota: {
     limit: number;
     used: number;

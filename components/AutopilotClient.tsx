@@ -658,7 +658,7 @@ export function AutopilotClient() {
 
       {/* Segmented Control Pill Bar */}
       <div
-        className="inline-flex flex-wrap rounded-full bg-white border border-[#D4DFD7] p-1 shadow-[0_1px_2px_rgba(13,25,18,0.04)] gap-1"
+        className="inline-flex flex-wrap rounded-2xl sm:rounded-full bg-white border border-[#D4DFD7] p-1 shadow-[0_1px_2px_rgba(13,25,18,0.04)] gap-1"
         role="tablist"
         aria-label="Autopilot views"
       >

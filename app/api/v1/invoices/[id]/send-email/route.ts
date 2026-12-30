@@ -4,10 +4,16 @@ import { formatCurrency, formatDate, getInvoiceCurrency } from '../../../../../.
 import { getEntitlements } from '../../../../../../lib/entitlements';
 import { policyFor, renderInvoicePdf } from '../../../../../../lib/pdf/render';
 import { sanitizeAttachmentFileName } from '../../../../../../lib/server/attachments';
+import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../lib/server/db/schema';
+import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../../lib/server/dualApproval';
 import {
   countEmailsSentToday,
   getDailyEmailLimit,
@@ -105,6 +111,31 @@ export async function POST(
         'already_voided',
         'Voided invoices cannot be emailed to clients.'
       );
+    }
+
+    const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+    if (
+      requiresDualApproval(
+        dualPolicy,
+        record.invoice.grandTotalMu,
+        record.invoice.issuerSnapshot?.documentType
+      )
+    ) {
+      const approvalDb = getDb();
+      const latestApprovals = await getLatestInvoiceApprovals(
+        approvalDb,
+        ctx.organization.id,
+        [record.invoice.id]
+      );
+      const check = checkDualApprovalForSend({
+        policy: dualPolicy,
+        invoice: record.invoice,
+        lineItems: record.lineItems,
+        latestApproval: latestApprovals.get(record.invoice.id),
+      });
+      if (!check.ok) {
+        throw new ApiError(403, 'forbidden', check.reason);
+      }
     }
 
     // Verified Reply-To guardrail:

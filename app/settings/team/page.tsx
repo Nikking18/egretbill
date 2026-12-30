@@ -46,7 +46,11 @@ import {
   type InvitableRole,
   type OrgRole,
 } from '../../../lib/roles';
-import type { WorkspaceApiResponse, WorkspaceSummary } from '../../../lib/repo/types';
+import type {
+  DualApprovalPolicy,
+  WorkspaceApiResponse,
+  WorkspaceSummary,
+} from '../../../lib/repo/types';
 import { SiteFooter } from '../../../components/SiteFooter';
 import { VoltAppNav } from '../../../components/VoltAppNav';
 import { WorkspaceAuditLogPanel } from '../../../components/WorkspaceAuditLogPanel';
@@ -87,6 +91,7 @@ interface TeamResponse {
   effectivePlan: 'free' | 'pro' | 'business';
   canManageTeam: boolean;
   canManageBilling: boolean;
+  dualApproval?: DualApprovalPolicy;
   seats: {
     purchased: number;
     activeMembers: number;
@@ -153,6 +158,11 @@ export default function TeamSettingsPage() {
   const [updatingSeats, setUpdatingSeats] = useState<boolean>(false);
   const [upgradeInterval, setUpgradeInterval] = useState<BillingInterval>('year');
   const [upgrading, setUpgrading] = useState<boolean>(false);
+
+  const [daEnabled, setDaEnabled] = useState<boolean>(false);
+  const [daThresholdDollars, setDaThresholdDollars] = useState<string>('5000');
+  const [daRequireDiff, setDaRequireDiff] = useState<boolean>(true);
+  const [savingDa, setSavingDa] = useState<boolean>(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -221,6 +231,11 @@ export default function TeamSettingsPage() {
         setTeam(data);
         setOrgName(data.organization.name);
         setTargetSeats(Math.max(BUSINESS_INCLUDED_SEATS, data.seats.purchased));
+        if (data.dualApproval) {
+          setDaEnabled(data.dualApproval.enabled);
+          setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
+          setDaRequireDiff(data.dualApproval.requireDifferentApprover);
+        }
       }
       if (wsRes && wsRes.ok) {
         const wsData = (await wsRes.json().catch(() => null)) as WorkspaceApiResponse | null;
@@ -261,6 +276,11 @@ export default function TeamSettingsPage() {
           setTeam(data);
           setOrgName(data.organization.name);
           setTargetSeats(Math.max(BUSINESS_INCLUDED_SEATS, data.seats.purchased));
+          if (data.dualApproval) {
+            setDaEnabled(data.dualApproval.enabled);
+            setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
+            setDaRequireDiff(data.dualApproval.requireDifferentApprover);
+          }
           setLoadError(null);
         }
         if (wsRes && wsRes.ok) {
@@ -335,6 +355,53 @@ export default function TeamSettingsPage() {
       setFeedback({ kind: 'err', text: 'Network error while saving workspace name. Please try again.' });
     } finally {
       setSavingName(false);
+    }
+  };
+
+  const handleSaveDualApproval = async () => {
+    setSavingDa(true);
+    setFeedback(null);
+    const parsedDollars = Math.max(0, Number(daThresholdDollars) || 0);
+    try {
+      const res = await fetch('/api/v1/team/approval-policy', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          enabled: daEnabled,
+          thresholdDollars: parsedDollars,
+          requireDifferentApprover: daRequireDiff,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        dualApproval?: DualApprovalPolicy;
+        message?: string;
+      };
+      if (!res.ok) {
+        setFeedback({
+          kind: 'err',
+          text: data.message || 'Could not update Dual Approval guardrail.',
+        });
+      } else {
+        if (data.dualApproval) {
+          setDaEnabled(data.dualApproval.enabled);
+          setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
+          setDaRequireDiff(data.dualApproval.requireDifferentApprover);
+        }
+        setFeedback({
+          kind: 'ok',
+          text: daEnabled
+            ? `Dual Approval guardrail enabled for invoices >= $${parsedDollars.toLocaleString('en-US')}.`
+            : 'Dual Approval guardrail paused.',
+        });
+      }
+    } catch {
+      setFeedback({
+        kind: 'err',
+        text: 'Network error while saving Dual Approval guardrail.',
+      });
+    } finally {
+      setSavingDa(false);
     }
   };
 
@@ -1199,6 +1266,132 @@ export default function TeamSettingsPage() {
             </div>
           </section>
         )}
+
+        {/* Dual Approval Guardrail — optional team segregation of duties over $X */}
+        <section className="bg-white border border-[#D4DFD7] rounded-2xl p-6 space-y-4 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#112A1F]" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-[#0D1912]">Dual Approval Guardrail</h2>
+                <span
+                  className={`font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                    daEnabled
+                      ? 'bg-[#EBF9E1] text-[#1A6E35] border border-[#B7E999]'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {daEnabled ? 'Active' : 'Off'}
+                </span>
+              </div>
+              <p className="text-xs text-[#4A5D52]">
+                Require an approved review before high-value invoices can be sent by email or
+                Autopilot. Off by default.
+              </p>
+            </div>
+          </div>
+
+          {team.members.length < 2 && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+              <span>
+                You are currently the only member in this workspace. Invite a teammate (free
+                Approver or Accountant seat on Business) before enabling &ldquo;Approver must be
+                different from creator&rdquo; so invoices are not blocked from sending.
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-[#E4ECE6] bg-[#FBFDFB] p-3.5">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-[#0D1912]">
+                  Require teammate approval over threshold
+                </p>
+                <p className="text-[11px] text-[#4A5D52]">
+                  Blocks unapproved email &amp; Autopilot sends at or above the dollar threshold.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={daEnabled}
+                aria-label="Require teammate approval over threshold"
+                disabled={!team.canManageTeam || savingDa}
+                onClick={() => setDaEnabled((v) => !v)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9FE870] focus-visible:ring-offset-2 ${
+                  daEnabled
+                    ? 'bg-[#112A1F] border-[#112A1F]'
+                    : 'bg-[#DCE5DF] border-[#C5D2C9]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-4 w-4 transform rounded-full transition-transform shadow-xs ${
+                    daEnabled ? 'translate-x-5.5 bg-[#9FE870]' : 'translate-x-1 bg-white'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-[#E4ECE6] bg-[#FBFDFB] p-3.5">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-[#0D1912]">
+                  Approver must be different from creator
+                </p>
+                <p className="text-[11px] text-[#4A5D52]">
+                  Prevents self-approval on invoices at or above the threshold.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={daRequireDiff}
+                aria-label="Approver must be different from creator"
+                disabled={!team.canManageTeam || savingDa}
+                onClick={() => setDaRequireDiff((v) => !v)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9FE870] focus-visible:ring-offset-2 ${
+                  daRequireDiff
+                    ? 'bg-[#112A1F] border-[#112A1F]'
+                    : 'bg-[#DCE5DF] border-[#C5D2C9]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-4 w-4 transform rounded-full transition-transform shadow-xs ${
+                    daRequireDiff ? 'translate-x-5.5 bg-[#9FE870]' : 'translate-x-1 bg-white'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <label className="block text-xs font-semibold text-[#0D1912]">
+              Approval Threshold ($ equivalent)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={daThresholdDollars}
+                disabled={!team.canManageTeam || savingDa}
+                onChange={(e) => setDaThresholdDollars(e.target.value)}
+                className="mt-1 block w-44 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870] disabled:opacity-60"
+              />
+            </label>
+            {team.canManageTeam && (
+              <button
+                type="button"
+                disabled={savingDa}
+                onClick={() => void handleSaveDualApproval()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {savingDa && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                Save Rule
+              </button>
+            )}
+          </div>
+        </section>
 
         {/* Workspace Audit Log — visible to Owner, Admin, and Accountant roles */}
         {hasPermission(team.role, 'audit:read') && (
