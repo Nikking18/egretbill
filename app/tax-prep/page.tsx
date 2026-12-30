@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { SiteFooter } from '../../components/SiteFooter';
 import { TaxPrepClient } from '../../components/TaxPrepClient';
 import { VoltAppShell } from '../../components/VoltAppNav';
 
@@ -12,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function TaxPrepPage() {
   return (
-    <VoltAppShell active="tax-prep" newInvoiceHref="/builder" footer={<SiteFooter />}>
+    <VoltAppShell active="tax-prep" newInvoiceHref="/builder">
       <main id="main-content" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         <TaxPrepClient />
       </main>

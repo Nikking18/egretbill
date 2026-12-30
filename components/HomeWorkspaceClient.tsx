@@ -24,7 +24,7 @@ import { BusinessSettings } from './BusinessSettings';
 import { BackupRestore } from './BackupRestore';
 import { FeedbackWidget } from './FeedbackWidget';
 import { SiteFooter } from './SiteFooter';
-import { VoltAppSidebar } from './VoltAppNav';
+import { VoltAppSidebar, WorkspaceMiniFooter } from './VoltAppNav';
 import { useAutoBackupScheduler } from '../hooks/useAutoBackupScheduler';
 import { useRepository } from '../hooks/useRepository';
 import { useTranslation } from '../lib/i18n/LanguageContext';
@@ -326,6 +326,7 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         onShowPrivacyModal={() => setShowPrivacyModal(true)}
         onStartTour={handleStartTour}
         hideDesktopTabs={isCloud}
+        compactCloudDesktop={isCloud}
       />
 
       {/* Main Container */}
@@ -569,11 +570,15 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         )}
       </main>
 
-      {seoOverview}
+      {!isCloud && seoOverview}
 
-      <div className={activeTab === 'builder' ? 'pb-24 lg:pb-0 bg-white' : undefined}>
-        <SiteFooter onShowPrivacy={() => setShowPrivacyModal(true)} />
-      </div>
+      {isCloud ? (
+        <WorkspaceMiniFooter />
+      ) : (
+        <div className={activeTab === 'builder' ? 'pb-24 lg:pb-0 bg-white' : undefined}>
+          <SiteFooter onShowPrivacy={() => setShowPrivacyModal(true)} />
+        </div>
+      )}
 
       {/* Feedback & Suggestion Widget on bottom-right */}
       <FeedbackWidget />
@@ -607,6 +612,13 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         active={activeTab}
         newInvoiceHref="/builder"
         workspaceCount={ws.planInfo.workspaces.length}
+        initialPlan={
+          ws.planInfo.effectivePlan === 'free' ||
+          ws.planInfo.effectivePlan === 'pro' ||
+          ws.planInfo.effectivePlan === 'business'
+            ? ws.planInfo.effectivePlan
+            : undefined
+        }
         collapsible={true}
         showBuilderExtras={true}
         hideMobileBar={true}

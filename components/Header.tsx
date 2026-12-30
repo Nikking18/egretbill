@@ -47,7 +47,17 @@ export interface HeaderProps {
   onShowPrivacyModal?: () => void;
   onStartTour?: () => void;
   hideDesktopTabs?: boolean;
+  compactCloudDesktop?: boolean;
 }
+
+const COMPACT_SECTION_TITLES: Record<TabType, string> = {
+  builder: 'New Invoice',
+  saved: 'Invoices',
+  clients: 'Clients',
+  items: 'Saved Items',
+  settings: 'Business Settings',
+  backup: 'Backup & Restore',
+};
 
 export function Header({
   activeTab,
@@ -65,6 +75,7 @@ export function Header({
   onShowPrivacyModal,
   onStartTour,
   hideDesktopTabs = false,
+  compactCloudDesktop = false,
 }: HeaderProps) {
   const { t } = useTranslation();
   const guideA11y = GUIDE_BUTTON_A11Y.en;
@@ -118,7 +129,76 @@ export function Header({
   };
 
   return (
-    <header className="no-print bg-[#112A1F] text-white border-b border-[rgba(203,224,210,0.14)] sticky top-0 z-30">
+    <>
+    {compactCloudDesktop && (
+      <div className="hidden lg:flex no-print sticky top-0 z-20 h-13 bg-white/95 backdrop-blur-xs border-b border-[#E3ECE6] text-[#0D1912] px-6 lg:px-8 items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-[#0D1912] truncate">
+            {COMPACT_SECTION_TITLES[activeTab]}
+          </span>
+          {onShowPrivacyModal ? (
+            <button
+              type="button"
+              onClick={onShowPrivacyModal}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F5F8F5] border border-[#DCE6DF] hover:bg-[#EFF5F0] text-[11px] font-medium text-[#2F4338] cursor-pointer whitespace-nowrap"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1A6E35]" aria-hidden="true" />
+              <span>Cloud synced</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F5F8F5] border border-[#DCE6DF] text-[11px] font-medium text-[#2F4338] whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1A6E35]" aria-hidden="true" />
+              <span>Cloud synced</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {planInfo.workspaces.length > 1 && onSwitchWorkspace && (
+            <select
+              aria-label="Switch active workspace"
+              value={planInfo.orgId ?? ''}
+              onChange={(e) => {
+                if (e.target.value) void onSwitchWorkspace(e.target.value);
+              }}
+              className="h-8 rounded-lg border border-[#D4DFD7] bg-[#F5F8F5] px-2.5 text-xs font-semibold text-[#112A1F] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+            >
+              {planInfo.workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {hasPendingLocalMigration && onOpenMigrationWizard && (
+            <button
+              type="button"
+              onClick={onOpenMigrationWizard}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#EBF9E1] border border-[#CBE8BA] hover:bg-[#DCF3CE] text-xs font-semibold text-[#14532D] cursor-pointer whitespace-nowrap"
+            >
+              <span>Import local{pendingLocalCount ? ` (${pendingLocalCount})` : ''}</span>
+            </button>
+          )}
+          {onStartTour && (
+            <button
+              type="button"
+              onClick={onStartTour}
+              aria-label={guideA11y.ariaLabel}
+              title={guideA11y.title}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#D4DFD7] bg-[#F5F8F5] hover:bg-[#EFF5F0] text-xs font-semibold text-[#112A1F] cursor-pointer whitespace-nowrap"
+            >
+              <Compass className="w-3.5 h-3.5 text-[#1A6E35] shrink-0" aria-hidden="true" />
+              <span>{t('btnGuide')}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    )}
+    <header
+      className={`no-print bg-[#112A1F] text-white border-b border-[rgba(203,224,210,0.14)] sticky top-0 z-30 ${
+        compactCloudDesktop ? 'lg:hidden' : ''
+      }`}
+    >
       <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
         {/* Top Utility & Brand Bar */}
         <div className="flex items-center justify-between gap-2 h-13 sm:h-14">
@@ -292,5 +372,6 @@ export function Header({
         </div>
       </div>
     </header>
+    </>
   );
 }

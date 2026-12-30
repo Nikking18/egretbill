@@ -55,8 +55,33 @@ export interface VoltAppNavProps {
   collapsible?: boolean;
   showBuilderExtras?: boolean;
   hideMobileBar?: boolean;
+  initialPlan?: 'free' | 'pro' | 'business';
   onSelectBuilderTab?: (tab: BuilderNavTab) => void;
   onNewInvoiceClick?: () => void;
+}
+
+export function WorkspaceMiniFooter() {
+  return (
+    <footer className="no-print border-t border-[#E3ECE6] bg-[#F5F8F5] text-[11.5px] text-[#5A6C61] px-4 sm:px-6 lg:px-8 py-3.5 mt-auto">
+      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <p>© 2026 EgretBill · 0% platform fee</p>
+        <nav aria-label="Workspace links" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <a href="mailto:support@egretbill.com" className="hover:text-[#0D1912] transition-colors">
+            Support
+          </a>
+          <Link href="/privacy" className="hover:text-[#0D1912] transition-colors">
+            Privacy
+          </Link>
+          <Link href="/terms" className="hover:text-[#0D1912] transition-colors">
+            Terms
+          </Link>
+          <Link href="/security" className="hover:text-[#0D1912] transition-colors">
+            Security
+          </Link>
+        </nav>
+      </div>
+    </footer>
+  );
 }
 
 interface SidebarItem {
@@ -148,6 +173,7 @@ export function VoltAppSidebar({
   collapsible = false,
   showBuilderExtras = false,
   hideMobileBar = false,
+  initialPlan,
   onSelectBuilderTab,
   onNewInvoiceClick,
 }: VoltAppNavProps) {
@@ -169,20 +195,65 @@ export function VoltAppSidebar({
   const moreLinks = buildMoreLinks(showBuilderExtras, resolvedWorkspaceCount);
 
   useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        if (window.localStorage.getItem('egretbill_sidebar_collapsed') === 'true') {
+          setCollapsed(true);
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('egretbill_sidebar_collapsed', next ? 'true' : 'false');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
     if (authPending || !authData?.user) return;
+    const cacheKey = `egretbill_ws_meta_${authData.user.id}`;
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        const raw = window.sessionStorage.getItem(cacheKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { count?: unknown; plan?: unknown };
+        if (typeof parsed.count === 'number' && typeof parsed.plan === 'string') {
+          setWsMeta({ count: parsed.count, plan: parsed.plan });
+        }
+      } catch {
+        // ignore storage restrictions / corrupt cache
+      }
+    });
     let alive = true;
     fetch('/api/v1/workspace', { cache: 'no-store', credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { effectivePlan?: string; workspaces?: unknown[] } | null) => {
         if (!alive || !data) return;
-        setWsMeta({
+        const nextMeta = {
           count: Array.isArray(data.workspaces) ? data.workspaces.length : 0,
           plan: typeof data.effectivePlan === 'string' ? data.effectivePlan : 'free',
-        });
+        };
+        setWsMeta(nextMeta);
+        try {
+          window.sessionStorage.setItem(cacheKey, JSON.stringify(nextMeta));
+        } catch {
+          // ignore storage restrictions
+        }
       })
       .catch(() => {});
     return () => {
       alive = false;
+      window.cancelAnimationFrame(raf);
     };
   }, [authPending, authData?.user]);
 
@@ -237,12 +308,13 @@ export function VoltAppSidebar({
         .slice(0, 2)
         .toUpperCase() || 'EB'
     : 'EB';
+  const resolvedPlan = wsMeta?.plan ?? initialPlan ?? null;
   const planBadgeLabel =
-    wsMeta?.plan === 'business'
+    resolvedPlan === 'business'
       ? 'Business'
-      : wsMeta?.plan === 'pro'
+      : resolvedPlan === 'pro'
         ? 'Pro'
-        : wsMeta?.plan === 'free'
+        : resolvedPlan === 'free'
           ? 'Free'
           : null;
 
@@ -432,7 +504,7 @@ export function VoltAppSidebar({
                 type="button"
                 aria-label={isRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 title={isRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                onClick={() => setCollapsed((prev) => !prev)}
+                onClick={toggleCollapsed}
                 className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#8EB29C] hover:text-white hover:bg-white/10 cursor-pointer transition-colors shrink-0 focus-visible:outline-[#9FE870]"
               >
                 {isRailCollapsed ? (
@@ -679,13 +751,15 @@ export function VoltAppShell({
   active,
   newInvoiceHref = '/builder',
   workspaceCount,
+  initialPlan,
   children,
   footer,
 }: {
   active: VoltAppNavSection;
   newInvoiceHref?: string;
   workspaceCount?: number;
-  children: React.ReactNode;
+  initialPlan?: 'free' | 'pro' | 'business';
+  children?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   return (
@@ -694,10 +768,12 @@ export function VoltAppShell({
         active={active}
         newInvoiceHref={newInvoiceHref}
         workspaceCount={workspaceCount}
+        collapsible={true}
+        initialPlan={initialPlan}
       />
       <div className="flex-1 min-w-0 flex flex-col">
         {children}
-        {footer}
+        {footer === undefined ? <WorkspaceMiniFooter /> : footer}
       </div>
     </div>
   );

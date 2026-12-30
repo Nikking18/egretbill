@@ -232,6 +232,7 @@ export function PricingPageClient() {
   const [requestedPlan, setRequestedPlan] = useState<'pro' | 'business' | null>(null);
   const [checkoutCanceled, setCheckoutCanceled] = useState<boolean>(false);
   const [workspace, setWorkspace] = useState<WorkspaceApiResponse | null>(null);
+  const [workspaceLoaded, setWorkspaceLoaded] = useState<boolean>(false);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showPromoInput, setShowPromoInput] = useState<boolean>(false);
@@ -295,13 +296,17 @@ export function PricingPageClient() {
             trackSignUpIfPending(data.organization.id);
           }
         }
+        if (alive) setWorkspaceLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setWorkspaceLoaded(true);
+      });
     return () => {
       alive = false;
     };
   }, [session?.user]);
 
+  const workspaceLoading = Boolean(session?.user) && !workspaceLoaded;
   const effectivePlan = workspace?.effectivePlan ?? (session?.user ? 'free' : 'guest');
   const hasActivePaidSub = Boolean(workspace?.organization.hasActiveSubscription);
   const isOwner = !workspace || workspace.role === 'owner';
@@ -815,7 +820,15 @@ export function PricingPageClient() {
               </ul>
             </div>
 
-            {effectivePlan === 'pro' ? (
+            {workspaceLoading ? (
+              <button
+                type="button"
+                disabled
+                className="w-full py-2.5 px-4 bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold rounded-xl inline-flex items-center justify-center min-h-[44px] cursor-wait"
+              >
+                Checking plan...
+              </button>
+            ) : effectivePlan === 'pro' ? (
               hasActivePaidSub ? (
                 <button
                   type="button"
@@ -983,7 +996,15 @@ export function PricingPageClient() {
               </ul>
             </div>
 
-            {effectivePlan === 'business' ? (
+            {workspaceLoading ? (
+              <button
+                type="button"
+                disabled
+                className="w-full py-2.5 px-4 bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold rounded-xl inline-flex items-center justify-center min-h-[44px] cursor-wait"
+              >
+                Checking plan...
+              </button>
+            ) : effectivePlan === 'business' ? (
               hasActivePaidSub ? (
                 <Link
                   href="/settings/team"

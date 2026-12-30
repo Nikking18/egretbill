@@ -197,7 +197,7 @@ export const FTU_TASK_LIST = [
   {
     id: 'hasSentOrPaid',
     title: 'Send an invoice or record a payment',
-    description: 'Share a hosted invoice link, send by email, or log a manual payment to track AR.',
+    description: "Share a hosted invoice link, send by email, or log a manual payment to track what's paid.",
     href: '/builder?tab=saved',
     cta: 'Manage Invoices',
   },
@@ -470,7 +470,7 @@ export function ArDashboardPanel() {
       segments: [
         { key: 'current', label: 'Current', amount: current, pct: pcts[0], className: 'bg-[#112A1F]' },
         { key: '1-30', label: '1–30d Overdue', amount: d1_30, pct: pcts[1], className: 'bg-[#D97706]' },
-        { key: '31+', label: '31–90+ Overdue', amount: severe, pct: pcts[2], className: 'aging-hatch-overdue' },
+        { key: '31+', label: '31–90+ Overdue', amount: severe, pct: pcts[2], className: 'bg-[#DC2626]' },
       ],
     };
   }, [activeEntry]);
@@ -679,8 +679,10 @@ export function ArDashboardPanel() {
     (activeEntry?.buckets?.['31-60']?.amount ?? 0) +
     (activeEntry?.buckets?.['61-90']?.amount ?? 0) +
     (activeEntry?.buckets?.['90+']?.amount ?? 0);
+  const openCount = activeEntry?.openInvoicesCount ?? 0;
   const overdueCount = activeEntry?.overdueCount ?? 0;
   const monthlySeries = activeEntry?.monthlySettled ?? [];
+  const hasVelocityData = monthlySeries.some((pt) => pt.amount > 0);
   const maxMonthly = Math.max(1, ...monthlySeries.map((m) => m.amount));
 
   return (
@@ -688,17 +690,17 @@ export function ArDashboardPanel() {
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-3xl font-extrabold tracking-[-0.035em] text-[#0D1912] leading-none">
+          <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-[-0.03em] text-[#0D1912] leading-tight">
             Overview
           </h1>
-          <p className="text-sm text-[#4A5D52]">
-            See what&apos;s unpaid, what&apos;s overdue, and what you&apos;ve been paid.
+          <p className="text-sm text-[#5A6C61]">
+            Track unpaid balances, upcoming due dates, and recent payments.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {currencyRows.length > 1 && (
-            <div className="inline-flex items-center gap-1.5 bg-white border border-[#D4DFD7] rounded-full px-3 h-10">
+            <div className="inline-flex items-center gap-1.5 bg-white border border-[#DCE6DF] rounded-lg px-3 h-9">
               <span className="w-2 h-2 rounded-full bg-[#1A6E35]" aria-hidden="true" />
               <label htmlFor="dashboard-currency" className="sr-only">
                 Active currency
@@ -718,22 +720,17 @@ export function ArDashboardPanel() {
             </div>
           )}
 
-          {/* Reconciled Fee Savings Pill */}
-          <div className="inline-flex items-center gap-2.5 bg-[#112A1F] text-white pl-2.5 pr-4 py-2 rounded-full shadow-[0_6px_16px_rgba(17,42,31,0.14)]">
-            <span className="w-6 h-6 rounded-full bg-[#9FE870] text-[#0B1F16] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-3.5 h-3.5 stroke-[2.25]" aria-hidden="true" />
-            </span>
-            <span className="text-sm font-extrabold text-[#9FE870] tabular-nums">
-              +{formatCurrency(feeSavings, activeCode, activeSym)} saved
-            </span>
-            <span className="hidden sm:inline w-px h-3.5 bg-[rgba(203,224,210,0.28)]" aria-hidden="true" />
-            <span className="hidden sm:inline text-xs text-[#CBE0D2]">$0 fee savings</span>
-          </div>
+          {feeSavings > 0 && (
+            <div className="inline-flex items-center gap-2 bg-[#EBF9E1] border border-[#CBE8BA] text-[#14532D] px-3 h-9 rounded-lg text-xs font-semibold tabular-nums">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>+{formatCurrency(feeSavings, activeCode, activeSym)} saved in fees</span>
+            </div>
+          )}
 
           <button
             type="button"
             onClick={() => void loadDashboard()}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 text-xs font-semibold text-[#0D1912] bg-white border border-[#D4DFD7] rounded-full hover:bg-[#EFF5F0] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#DCE6DF] bg-white hover:bg-[#F3F7F4] text-xs font-semibold text-[#2F4338] transition-colors cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh</span>
@@ -780,37 +777,42 @@ export function ArDashboardPanel() {
         </div>
       )}
 
-      {/* 3 Plain-English Money Cards */}
+      {/* Unified 3-Card KPI Strip */}
       <section aria-label="Money summary" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-2xl bg-white border border-[#D4DFD7] p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
+        <div className="rounded-2xl bg-white border border-[#DCE6DF] p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.03)]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#4A5D52]">Unpaid</span>
-            <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912] tabular-nums">
-              {activeEntry?.openInvoicesCount ?? 0} open
+            <span className="text-xs font-semibold text-[#5A6C61]">Unpaid</span>
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EFF5F0] text-[#2F4338] tabular-nums">
+              {openCount} open
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums">
+          <p className="font-display text-[30px] sm:text-[32px] font-bold tracking-[-0.03em] text-[#0D1912] tabular-nums leading-none">
             {formatCurrency(activeEntry?.totalOutstanding ?? 0, activeCode, activeSym)}
+          </p>
+          <p className="text-xs text-[#5A6C61]">
+            {openCount === 0
+              ? 'All caught up — no open balances'
+              : openCount === 1
+                ? '1 invoice awaiting payment'
+                : `${openCount} invoices awaiting payment`}
           </p>
         </div>
 
         <div
-          className={`rounded-2xl border p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.04)] ${
-            overdueCount > 0
-              ? 'bg-[#FDF4F3] border-[#F2C6C2]'
-              : 'bg-white border-[#D4DFD7]'
+          className={`rounded-2xl border p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.03)] ${
+            overdueCount > 0 ? 'bg-[#FFF8F7] border-[#F2C6C2]' : 'bg-white border-[#DCE6DF]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span
-              className={`text-xs font-bold ${
-                overdueCount > 0 ? 'text-[#991B1B]' : 'text-[#4A5D52]'
+              className={`text-xs font-semibold ${
+                overdueCount > 0 ? 'text-[#991B1B]' : 'text-[#5A6C61]'
               }`}
             >
               Overdue
             </span>
             <span
-              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full tabular-nums ${
+              className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums ${
                 overdueCount > 0
                   ? 'bg-[#FDECE9] text-[#B91C1C]'
                   : 'bg-[#EBF9E1] text-[#1A6E35]'
@@ -820,149 +822,40 @@ export function ArDashboardPanel() {
             </span>
           </div>
           <p
-            className={`font-display text-3xl font-extrabold tracking-[-0.03em] tabular-nums ${
+            className={`font-display text-[30px] sm:text-[32px] font-bold tracking-[-0.03em] tabular-nums leading-none ${
               overdueCount > 0 ? 'text-[#991B1B]' : 'text-[#0D1912]'
             }`}
           >
             {formatCurrency(overdueTotal, activeCode, activeSym)}
           </p>
+          <p className="text-xs text-[#5A6C61]">
+            {overdueCount > 0
+              ? 'Follow up first to keep cash moving'
+              : 'Every open invoice is within due date'}
+          </p>
         </div>
 
-        <div className="rounded-2xl bg-[#112A1F] border border-[#112A1F] text-white p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.06)]">
+        <div className="rounded-2xl bg-white border border-[#DCE6DF] p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.03)]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#CBE0D2]">Paid (Last 30 Days)</span>
-            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#9FE870] text-[#0B1F16]">
-              0% platform fee
+            <span className="text-xs font-semibold text-[#5A6C61]">Paid (Last 30 Days)</span>
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EBF9E1] text-[#1A6E35]">
+              0% fee
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-[-0.03em] text-white tabular-nums">
+          <p className="font-display text-[30px] sm:text-[32px] font-bold tracking-[-0.03em] text-[#0D1912] tabular-nums leading-none">
             {formatCurrency(activeEntry?.paidLast30Days ?? 0, activeCode, activeSym)}
+          </p>
+          <p className="text-xs text-[#5A6C61]">
+            {feeSavings > 0
+              ? `${formatCurrency(feeSavings, activeCode, activeSym)} saved vs card fees`
+              : 'Paid straight to your bank'}
           </p>
         </div>
       </section>
 
-      {/* 3 Beginner Quick-Action Buttons */}
-      <section aria-label="Quick actions" className="space-y-2.5">
-        <h2 className="text-sm font-bold text-[#0D1912]">What would you like to do?</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <Link
-            href="/builder"
-            className="group rounded-2xl bg-white border border-[#D4DFD7] hover:border-[#112A1F] p-4 flex items-start gap-3 transition-colors shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
-          >
-            <span className="w-9 h-9 rounded-xl bg-[#9FE870] text-[#0B1F16] flex items-center justify-center shrink-0">
-              <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-[#0D1912] group-hover:text-[#1A6E35]">
-                Create an Invoice
-              </span>
-              <span className="block text-xs text-[#4A5D52] mt-0.5 leading-relaxed">
-                Build and download a clean PDF in 60 seconds
-              </span>
-            </span>
-          </Link>
-
-          <Link
-            href="/autopilot"
-            className="group rounded-2xl bg-white border border-[#D4DFD7] hover:border-[#112A1F] p-4 flex items-start gap-3 transition-colors shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
-          >
-            <span className="w-9 h-9 rounded-xl bg-[#EFF5F0] text-[#112A1F] flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4" aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-[#0D1912] group-hover:text-[#1A6E35]">
-                Draft from Email or Notes
-              </span>
-              <span className="block text-xs text-[#4A5D52] mt-0.5 leading-relaxed">
-                Paste rough job notes and let Autopilot draft it
-              </span>
-            </span>
-          </Link>
-
-          <Link
-            href="/autopilot?tab=match"
-            className="group rounded-2xl bg-white border border-[#D4DFD7] hover:border-[#112A1F] p-4 flex items-start gap-3 transition-colors shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
-          >
-            <span className="w-9 h-9 rounded-xl bg-[#EFF5F0] text-[#112A1F] flex items-center justify-center shrink-0">
-              <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-[#0D1912] group-hover:text-[#1A6E35]">
-                Match a Bank Payment
-              </span>
-              <span className="block text-xs text-[#4A5D52] mt-0.5 leading-relaxed">
-                Drop a bank CSV or Interac/Zelle email to mark paid
-              </span>
-            </span>
-          </Link>
-        </div>
-      </section>
-
-      {/* Dismissible 3-item First-Time Setup Checklist */}
-      {showFtu && (
-        <section
-          aria-label="Workspace setup checklist"
-          className="bg-white border border-[#D4DFD7] rounded-2xl p-5"
-        >
-          <div className="flex items-start justify-between gap-4 mb-4">
-            <div>
-              <h2 className="font-display text-base font-bold text-[#0D1912]">
-                Get started ({completedCount} of {FTU_TASK_LIST.length} complete)
-              </h2>
-              <p className="text-xs text-[#4A5D52] mt-0.5">
-                Three quick steps to streamline invoicing and automated reminders.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleDismissFtu()}
-              disabled={dismissingFtu}
-              aria-label="Dismiss setup checklist"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#4A5D52] hover:text-[#0D1912] px-2.5 py-1.5 rounded-lg hover:bg-[#EFF5F0] cursor-pointer disabled:opacity-50"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-              Dismiss
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {FTU_TASK_LIST.map((task) => {
-              const done = isFtuTaskDone(ftu, task.id);
-              return (
-                <div
-                  key={task.id}
-                  className={`border rounded-xl p-4 flex flex-col justify-between gap-3 ${
-                    done ? 'border-[#B7E999] bg-[#EBF9E1]/40' : 'border-[#D4DFD7] bg-[#F5F8F5]'
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5">
-                    {done ? (
-                      <CheckCircle2 className="w-4 h-4 text-[#1A6E35] shrink-0 mt-0.5" aria-hidden="true" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-[#8EA396] shrink-0 mt-0.5" aria-hidden="true" />
-                    )}
-                    <div>
-                      <p className="text-xs font-bold text-[#0D1912]">{task.title}</p>
-                      <p className="text-xs text-[#4A5D52] mt-1 leading-relaxed">{task.description}</p>
-                    </div>
-                  </div>
-                  {!done && (
-                    <Link
-                      href={task.href}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#112A1F] hover:text-[#1A6E35] self-start"
-                    >
-                      {task.cta}
-                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Open & Recent Invoices + Signed Estimates */}
-      <section className="space-y-5">
+      {/* 2-Column Main Workspace Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <section className="xl:col-span-8 space-y-4">
           {activeEntry?.signedEstimates && activeEntry.signedEstimates.length > 0 && (
             <div className="bg-[#EBF9E1] border border-[#B7E999] rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -1009,18 +902,22 @@ export function ArDashboardPanel() {
 
           <div
             ref={openInvoicesRef}
-            className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden scroll-mt-6"
+            className="bg-white border border-[#DCE6DF] rounded-2xl overflow-hidden scroll-mt-6 shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
           >
             <div className="px-5 py-4 border-b border-[#E7EEE9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
                   Open &amp; Recent Invoices
                 </h2>
-                <p className="text-xs text-[#4A5D52] mt-0.5">
+                <p className="text-xs text-[#5A6C61] mt-0.5">
                   Overdue invoices show first so you know what to follow up on.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Filter invoices">
+              <div
+                className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 bg-[#F3F7F4] p-1 rounded-xl border border-[#E3ECE6]"
+                role="group"
+                aria-label="Filter invoices"
+              >
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -1035,10 +932,10 @@ export function ArDashboardPanel() {
                     type="button"
                     aria-pressed={stageFilter === f.id}
                     onClick={() => setStageFilter(f.id)}
-                    className={`px-2.5 h-7 rounded-full font-mono text-[10px] font-semibold transition-colors cursor-pointer ${
+                    className={`px-2.5 h-7 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                       stageFilter === f.id
-                        ? 'bg-[#112A1F] text-[#9FE870]'
-                        : 'bg-[#EFF5F0] text-[#4A5D52] hover:text-[#0D1912]'
+                        ? 'bg-white text-[#0D1912] shadow-2xs border border-[#DCE6DF]'
+                        : 'text-[#5A6C61] hover:text-[#0D1912] border border-transparent'
                     }`}
                   >
                     {f.label}
@@ -1051,7 +948,7 @@ export function ArDashboardPanel() {
               <div className="p-8 text-center">
                 <FileText className="w-6 h-6 text-[#8EA396] mx-auto mb-2" aria-hidden="true" />
                 <p className="text-sm font-semibold text-[#0D1912]">No invoices in this stage</p>
-                <p className="text-xs text-[#4A5D52] mt-1 mb-4">
+                <p className="text-xs text-[#5A6C61] mt-1 mb-4">
                   Create or send an invoice from the builder to see live tracking here.
                 </p>
                 <Link
@@ -1068,6 +965,9 @@ export function ArDashboardPanel() {
               <div className="sm:hidden divide-y divide-[#EFF5F0]">
                 {filteredOpenInvoices.map((inv) => {
                   const isOverdue = inv.agingBucket !== 'current';
+                  const hasClientName = Boolean(
+                    inv.clientName && inv.clientName.trim() && inv.clientName !== 'Unnamed client'
+                  );
                   return (
                     <div key={inv.id} className="p-4 space-y-2.5 text-xs">
                       <div className="flex items-start justify-between gap-2">
@@ -1075,7 +975,13 @@ export function ArDashboardPanel() {
                           <p className="font-mono font-semibold text-[#0D1912]">
                             {inv.invoiceNumber}
                           </p>
-                          <p className="text-[#4A5D52] truncate">{inv.clientName}</p>
+                          <p
+                            className={`truncate ${
+                              hasClientName ? 'text-[#5A6C61]' : 'italic text-[#7A8E82]'
+                            }`}
+                          >
+                            {hasClientName ? inv.clientName : 'No client added'}
+                          </p>
                         </div>
                         <p className="font-mono font-bold tabular-nums text-[#0D1912] shrink-0">
                           {formatCurrency(inv.balanceDue, activeCode, activeSym)}
@@ -1084,7 +990,7 @@ export function ArDashboardPanel() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                               isOverdue
                                 ? 'bg-[#FDECE9] text-[#B91C1C]'
                                 : inv.lastViewedAt
@@ -1096,14 +1002,14 @@ export function ArDashboardPanel() {
                           >
                             {isOverdue ? `${inv.agingBucket}d` : inv.lastViewedAt ? 'Viewed' : inv.status}
                           </span>
-                          <span className="font-mono text-[10px] text-[#4A5D52]">
+                          <span className="font-mono text-[10px] text-[#5A6C61]">
                             Due {inv.dueDate}
                           </span>
                         </div>
                         <div className="inline-flex items-center gap-1.5">
                           <Link
                             href={`/builder?edit=${encodeURIComponent(inv.id)}`}
-                            className="inline-flex items-center px-3 h-8 rounded-full border border-[#D4DFD7] bg-white hover:border-[#112A1F] text-[#0D1912] font-semibold transition-colors"
+                            className="inline-flex items-center px-3 h-8 rounded-lg border border-[#DCE6DF] bg-white hover:border-[#112A1F] text-[#0D1912] font-semibold transition-colors"
                           >
                             Edit
                           </Link>
@@ -1112,7 +1018,7 @@ export function ArDashboardPanel() {
                               href={`/i/${encodeURIComponent(inv.publicToken)}`}
                               target="_blank"
                               aria-label={`View hosted invoice ${inv.invoiceNumber}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#4A5D52] hover:text-[#0D1912] transition-colors"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#DCE6DF] bg-white hover:bg-[#EFF5F0] text-[#4A5D52] hover:text-[#0D1912] transition-colors"
                             >
                               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                             </Link>
@@ -1126,7 +1032,7 @@ export function ArDashboardPanel() {
 
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F5F8F5] border-b border-[#E7EEE9] font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                  <thead className="bg-[#F5F8F5] border-b border-[#E7EEE9] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#5A6C61]">
                     <tr>
                       <th className="py-2.5 px-4 font-semibold">Invoice</th>
                       <th className="py-2.5 px-3 font-semibold">Status</th>
@@ -1137,19 +1043,28 @@ export function ArDashboardPanel() {
                   <tbody className="divide-y divide-[#EFF5F0]">
                     {filteredOpenInvoices.map((inv) => {
                       const isOverdue = inv.agingBucket !== 'current';
+                      const hasClientName = Boolean(
+                        inv.clientName &&
+                          inv.clientName.trim() &&
+                          inv.clientName !== 'Unnamed client'
+                      );
                       return (
                         <tr key={inv.id} className="hover:bg-[#F5F8F5] transition-colors">
                           <td className="py-3 px-4">
                             <p className="font-mono font-semibold text-[#0D1912]">
                               {inv.invoiceNumber}
                             </p>
-                            <p className="text-[#4A5D52] truncate max-w-[200px]">
-                              {inv.clientName}
+                            <p
+                              className={`truncate max-w-[200px] ${
+                                hasClientName ? 'text-[#5A6C61]' : 'italic text-[#7A8E82]'
+                              }`}
+                            >
+                              {hasClientName ? inv.clientName : 'No client added'}
                             </p>
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                 isOverdue
                                   ? 'bg-[#FDECE9] text-[#B91C1C]'
                                   : inv.lastViewedAt
@@ -1161,7 +1076,7 @@ export function ArDashboardPanel() {
                             >
                               {isOverdue ? `${inv.agingBucket}d` : inv.lastViewedAt ? 'Viewed' : inv.status}
                             </span>
-                            <p className="font-mono text-[10px] text-[#4A5D52] mt-0.5">
+                            <p className="font-mono text-[10px] text-[#5A6C61] mt-0.5">
                               Due {inv.dueDate}
                             </p>
                           </td>
@@ -1169,10 +1084,10 @@ export function ArDashboardPanel() {
                             {formatCurrency(inv.balanceDue, activeCode, activeSym)}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <Link
                                 href={`/builder?edit=${encodeURIComponent(inv.id)}`}
-                                className="inline-flex items-center px-2.5 h-7 rounded-full border border-[#D4DFD7] bg-white hover:border-[#112A1F] text-[#0D1912] font-semibold transition-colors"
+                                className="inline-flex items-center px-3 h-8 rounded-lg border border-[#DCE6DF] bg-white hover:border-[#112A1F] text-[#0D1912] font-semibold transition-colors"
                               >
                                 Edit
                               </Link>
@@ -1181,7 +1096,7 @@ export function ArDashboardPanel() {
                                   href={`/i/${encodeURIComponent(inv.publicToken)}`}
                                   target="_blank"
                                   aria-label={`View hosted invoice ${inv.invoiceNumber}`}
-                                  className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#4A5D52] hover:text-[#0D1912] transition-colors"
+                                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#DCE6DF] bg-white hover:bg-[#EFF5F0] text-[#4A5D52] hover:text-[#0D1912] transition-colors"
                                 >
                                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                                 </Link>
@@ -1197,7 +1112,7 @@ export function ArDashboardPanel() {
               </>
             )}
             {(activeEntry?.openInvoicesTotal ?? 0) > (activeEntry?.openInvoices?.length ?? 0) && (
-              <div className="px-5 py-2.5 bg-[#F5F8F5] border-t border-[#E7EEE9] flex items-center justify-between gap-2 text-[11px] text-[#4A5D52]">
+              <div className="px-5 py-2.5 bg-[#F5F8F5] border-t border-[#E7EEE9] flex items-center justify-between gap-2 text-[11px] text-[#5A6C61]">
                 <span>
                   Showing top {activeEntry?.openInvoices?.length} of {activeEntry?.openInvoicesTotal} open items (highest urgency first).
                 </span>
@@ -1210,7 +1125,160 @@ export function ArDashboardPanel() {
               </div>
             )}
           </div>
-      </section>
+        </section>
+
+        {/* Right Rail: Quick Actions + Compact Setup Checklist */}
+        <aside className="xl:col-span-4 space-y-4">
+          <div className="rounded-2xl bg-white border border-[#DCE6DF] p-4 shadow-[0_1px_2px_rgba(13,25,18,0.03)]">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5A6C61] px-1.5 mb-2">
+              Quick actions
+            </h2>
+            <div className="space-y-1">
+              <Link
+                href="/builder"
+                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F3F7F4] transition-colors group"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#EBF9E1] text-[#112A1F] flex items-center justify-center shrink-0">
+                  <Plus className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold text-[#0D1912]">
+                    Create an invoice
+                  </span>
+                  <span className="block text-[11.5px] text-[#5A6C61] truncate">
+                    Build and download a clean PDF in 60s
+                  </span>
+                </span>
+                <ArrowRight
+                  className="w-4 h-4 text-[#8EA396] group-hover:text-[#112A1F] shrink-0 transition-colors"
+                  aria-hidden="true"
+                />
+              </Link>
+
+              <Link
+                href="/autopilot"
+                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F3F7F4] transition-colors group"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#EFF5F0] text-[#112A1F] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold text-[#0D1912]">
+                    Draft from email or notes
+                  </span>
+                  <span className="block text-[11.5px] text-[#5A6C61] truncate">
+                    Paste rough notes to create a draft
+                  </span>
+                </span>
+                <ArrowRight
+                  className="w-4 h-4 text-[#8EA396] group-hover:text-[#112A1F] shrink-0 transition-colors"
+                  aria-hidden="true"
+                />
+              </Link>
+
+              <Link
+                href="/autopilot?tab=match"
+                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F3F7F4] transition-colors group"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#EFF5F0] text-[#112A1F] flex items-center justify-center shrink-0">
+                  <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold text-[#0D1912]">
+                    Match a bank payment
+                  </span>
+                  <span className="block text-[11.5px] text-[#5A6C61] truncate">
+                    Drop a CSV or deposit email to mark paid
+                  </span>
+                </span>
+                <ArrowRight
+                  className="w-4 h-4 text-[#8EA396] group-hover:text-[#112A1F] shrink-0 transition-colors"
+                  aria-hidden="true"
+                />
+              </Link>
+            </div>
+          </div>
+
+          {showFtu && (
+            <section
+              aria-label="Workspace setup checklist"
+              className="rounded-2xl bg-white border border-[#DCE6DF] p-4 space-y-3 shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-[#0D1912]">Get started</h2>
+                  <p className="text-[11.5px] text-[#5A6C61] mt-0.5 tabular-nums">
+                    {completedCount} of {FTU_TASK_LIST.length} complete
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDismissFtu()}
+                  disabled={dismissingFtu}
+                  aria-label="Dismiss setup checklist"
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#5A6C61] hover:text-[#0D1912] px-2 py-1 rounded-lg hover:bg-[#EFF5F0] cursor-pointer disabled:opacity-50"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  Dismiss
+                </button>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#E7EEE9] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#1A6E35] transition-all"
+                  style={{ width: `${Math.round((completedCount / FTU_TASK_LIST.length) * 100)}%` }}
+                />
+              </div>
+              <div className="space-y-2">
+                {FTU_TASK_LIST.map((task) => {
+                  const done = isFtuTaskDone(ftu, task.id);
+                  if (done) {
+                    return (
+                      <div
+                        key={task.id}
+                        className="flex items-center gap-2.5 rounded-xl border border-[#CBE8BA] bg-[#EBF9E1]/50 py-2 px-3"
+                      >
+                        <CheckCircle2
+                          className="w-4 h-4 text-[#1A6E35] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-medium text-[#2F4338] line-through decoration-[#8EA396]">
+                          {task.title}
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={task.id}
+                      className="rounded-xl border border-[#DCE6DF] bg-[#F5F8F5] p-3 space-y-2"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <Circle
+                          className="w-4 h-4 text-[#8EA396] shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#0D1912]">{task.title}</p>
+                          <p className="text-[11.5px] text-[#5A6C61] mt-0.5 leading-relaxed">
+                            {task.description}
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        href={task.href}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#112A1F] hover:text-[#1A6E35] pl-6"
+                      >
+                        {task.cta}
+                        <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
 
       {/* Collapsible More Reports & Automation Section */}
       <section
@@ -1245,7 +1313,7 @@ export function ArDashboardPanel() {
             {/* 4-Stage Interactive Horizontal Pipeline */}
             <div
               aria-label="Invoice cash pipeline"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_20px_1fr_20px_1fr_20px_1.08fr] gap-3 lg:gap-0 items-stretch pt-2"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2"
             >
               <button
                 type="button"
@@ -1256,11 +1324,11 @@ export function ArDashboardPanel() {
                 className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
                   stageFilter === 'drafting'
                     ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
-                    : 'border-[#D4DFD7] hover:border-[#112A1F]'
+                    : 'border-[#DCE6DF] hover:border-[#112A1F]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4A5D52]">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#5A6C61]">
                     01 · Drafting
                   </span>
                   <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912]">
@@ -1272,10 +1340,6 @@ export function ArDashboardPanel() {
                 </p>
               </button>
 
-              <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
-                <ArrowRight className="w-4 h-4" />
-              </div>
-
               <button
                 type="button"
                 onClick={() => {
@@ -1285,11 +1349,11 @@ export function ArDashboardPanel() {
                 className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
                   stageFilter === 'sent'
                     ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
-                    : 'border-[#D4DFD7] hover:border-[#112A1F]'
+                    : 'border-[#DCE6DF] hover:border-[#112A1F]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4A5D52]">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#5A6C61]">
                     02 · Sent
                   </span>
                   <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912]">
@@ -1301,10 +1365,6 @@ export function ArDashboardPanel() {
                 </p>
               </button>
 
-              <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
-                <ArrowRight className="w-4 h-4" />
-              </div>
-
               <button
                 type="button"
                 onClick={() => {
@@ -1314,7 +1374,7 @@ export function ArDashboardPanel() {
                 className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
                   stageFilter === 'viewed'
                     ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
-                    : 'border-[#D4DFD7] hover:border-[#112A1F]'
+                    : 'border-[#DCE6DF] hover:border-[#112A1F]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1331,27 +1391,23 @@ export function ArDashboardPanel() {
                 </p>
               </button>
 
-              <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
-                <ArrowRight className="w-4 h-4" />
-              </div>
-
               <Link
                 href="/builder?tab=saved"
-                className="text-left rounded-xl p-4 bg-[#112A1F] border-[1.5px] border-[#112A1F] text-white flex flex-col justify-between min-h-[104px] cursor-pointer hover:bg-[#163628] transition-colors"
+                className="text-left rounded-xl p-4 bg-[#F2FBF0] border-[1.5px] border-[#B7E999] text-[#0D1912] flex flex-col justify-between min-h-[104px] cursor-pointer hover:bg-[#EBF9E1] transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#9FE870]">
-                    04 · Settled (6M)
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#1A6E35]">
+                    04 · Paid (6M)
                   </span>
-                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded bg-[#9FE870] text-[#0B1F16]">
-                    $0 FEE
+                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EBF9E1] border border-[#B7E999] text-[#14532D]">
+                    0% FEE
                   </span>
                 </div>
                 <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className="text-2xl font-extrabold tracking-[-0.03em] text-white tabular-nums">
+                  <span className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums">
                     {formatCurrency(settledStage.amount, activeCode, activeSym)}
                   </span>
-                  <span className="font-mono text-[10px] text-[#CBE0D2]">
+                  <span className="font-mono text-[10px] text-[#5A6C61]">
                     {settledStage.count} paid
                   </span>
                 </div>
@@ -1430,9 +1486,12 @@ export function ArDashboardPanel() {
               </span>
             </div>
 
-            {monthlySeries.length > 0 ? (
+            {hasVelocityData ? (
               <div className="w-full" role="img" aria-label={`Monthly settled cash in ${activeCode} for the last 6 months`}>
                 <svg viewBox="0 0 360 150" className="w-full h-auto">
+                  <line x1="0" y1="26" x2="360" y2="26" stroke="#E7EEE9" strokeWidth="1" />
+                  <line x1="0" y1="58" x2="360" y2="58" stroke="#E7EEE9" strokeWidth="1" />
+                  <line x1="0" y1="90" x2="360" y2="90" stroke="#E7EEE9" strokeWidth="1" />
                   <line x1="0" y1="122" x2="360" y2="122" stroke="#D4DFD7" strokeWidth="1" />
                   {monthlySeries.map((pt, idx) => {
                     const barHeight = pt.amount > 0 ? Math.max(8, Math.round((pt.amount / maxMonthly) * 96)) : 3;
@@ -1484,9 +1543,12 @@ export function ArDashboardPanel() {
                 </svg>
               </div>
             ) : (
-              <p className="text-xs text-[#4A5D52] py-6 text-center">
-                Record a payment to populate your 6-month velocity chart.
-              </p>
+              <div className="rounded-xl border border-dashed border-[#C7D6CC] bg-[#FBFDFB] px-4 py-8 text-center">
+                <p className="text-xs text-[#5A6C61] max-w-xs mx-auto leading-relaxed">
+                  No payments recorded in the last 6 months yet. Mark an invoice paid to see your
+                  monthly cash trend.
+                </p>
+              </div>
             )}
           </div>
         </div>
@@ -1726,37 +1788,61 @@ export function ArDashboardPanel() {
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
                     <div className="bg-white rounded-lg border border-[#E7EEE9] p-2.5">
                       <p className="font-mono text-[9.5px] font-semibold uppercase text-[#4A5D52]">Taxable Sales</p>
-                      <p className="font-mono font-bold tabular-nums text-[#0D1912] mt-0.5">
+                      <p
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          item.taxableSales > 0 ? 'text-[#0D1912]' : 'text-[#64756B]'
+                        }`}
+                      >
                         {formatCurrency(item.taxableSales, item.currencyCode, item.currencyCode)}
                       </p>
                     </div>
                     <div className="bg-white rounded-lg border border-[#E7EEE9] p-2.5">
                       <p className="font-mono text-[9.5px] font-semibold uppercase text-[#4A5D52]">Primary Tax</p>
-                      <p className="font-mono font-bold tabular-nums text-[#1A6E35] mt-0.5">
+                      <p
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          item.primaryTaxCollected > 0 ? 'text-[#1A6E35]' : 'text-[#64756B]'
+                        }`}
+                      >
                         {formatCurrency(item.primaryTaxCollected, item.currencyCode, item.currencyCode)}
                       </p>
                     </div>
                     <div className="bg-white rounded-lg border border-[#E7EEE9] p-2.5">
                       <p className="font-mono text-[9.5px] font-semibold uppercase text-[#4A5D52]">Secondary Tax</p>
-                      <p className="font-mono font-bold tabular-nums text-[#1A6E35] mt-0.5">
+                      <p
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          item.secondaryTaxCollected > 0 ? 'text-[#1A6E35]' : 'text-[#64756B]'
+                        }`}
+                      >
                         {formatCurrency(item.secondaryTaxCollected, item.currencyCode, item.currencyCode)}
                       </p>
                     </div>
                     <div className="bg-white rounded-lg border border-[#E7EEE9] p-2.5">
                       <p className="font-mono text-[9.5px] font-semibold uppercase text-[#4A5D52]">Withholding</p>
-                      <p className="font-mono font-bold tabular-nums text-[#8E4B05] mt-0.5">
+                      <p
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          item.withholdingTaxTotal > 0 ? 'text-[#8E4B05]' : 'text-[#64756B]'
+                        }`}
+                      >
                         {formatCurrency(item.withholdingTaxTotal, item.currencyCode, item.currencyCode)}
                       </p>
                     </div>
                     <div className="bg-white rounded-lg border border-[#E7EEE9] p-2.5">
                       <p className="font-mono text-[9.5px] font-semibold uppercase text-[#4A5D52]">Exempt Sales</p>
-                      <p className="font-mono font-bold tabular-nums text-[#0D1912] mt-0.5">
+                      <p
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          item.exemptSales > 0 ? 'text-[#0D1912]' : 'text-[#64756B]'
+                        }`}
+                      >
                         {formatCurrency(item.exemptSales, item.currencyCode, item.currencyCode)}
                       </p>
                     </div>
                     <div className="bg-white rounded-lg border border-[#E7EEE9] p-2.5">
                       <p className="font-mono text-[9.5px] font-semibold uppercase text-[#4A5D52]">Reverse Charge</p>
-                      <p className="font-mono font-bold tabular-nums text-[#0D1912] mt-0.5">
+                      <p
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          item.reverseChargeSales > 0 ? 'text-[#0D1912]' : 'text-[#64756B]'
+                        }`}
+                      >
                         {formatCurrency(item.reverseChargeSales, item.currencyCode, item.currencyCode)}
                       </p>
                     </div>
@@ -1791,7 +1877,7 @@ export function ArDashboardPanel() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div>
             <label htmlFor="reminder-offsets" className="block font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[#4A5D52] mb-1">
               Reminder Day Offsets
@@ -1824,7 +1910,7 @@ export function ArDashboardPanel() {
             />
           </div>
 
-          <div>
+          <div className="md:col-span-2">
             <label htmlFor="reminder-body" className="block font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[#4A5D52] mb-1">
               Custom Intro Copy (Optional)
             </label>
