@@ -4,6 +4,7 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as APPROVE_DRAFT_POST } from '../../app/api/v1/autopilot/drafts/[id]/approve/route';
+import { POST as RESOLVE_THREAD_POST } from '../../app/api/v1/autopilot/inbox/[id]/resolve/route';
 import { POST as UNDO_ACTION_POST } from '../../app/api/v1/autopilot/actions/[id]/undo/route';
 import { POST as CHANGE_ORDER_POST } from '../../app/api/v1/invoices/[id]/change-order/route';
 import { POST as RECORD_PAYMENT_POST } from '../../app/api/v1/invoices/[id]/payments/route';
@@ -22,6 +23,7 @@ import {
   cancelQueuedAutopilotJob,
   claimNextAutopilotJobs,
   enqueueAutopilotJob,
+  executeAutopilotJob,
 } from '../server/autopilotJobs';
 import * as schema from '../server/db/schema';
 import { setResendClientForTests } from '../server/email';
@@ -351,6 +353,39 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
         moduleName: 'ar_replies',
         actionCategory: 'routine_reply_or_reminder',
         isDispute: true,
+        confidenceBps: 9900,
+        statedVsComputedMismatch: false,
+        validEntityFk: true,
+        amountMu: 0,
+        autoActionsToday: 0,
+        emailSendingPaused: false,
+      }).failedGates
+    ).toContain('gate_6_no_switch_or_approved_rule');
+
+    // Regression: even an approved learned rule must NEVER allow disputes
+    expect(
+      evaluateAutopilotGates({
+        policy: {
+          ...basePolicy,
+          learnedRulesJson: [
+            {
+              id: 'rule_dispute_guard',
+              kind: 'routine_reply_or_reminder',
+              pattern: 'acme.test',
+              actionSummary: 'Reply',
+              overrideCount: 3,
+              distinctDocCount: 2,
+              undoCount: 0,
+              approved: true,
+              paused: false,
+              proposedAt: '2026-12-01T00:00:00.000Z',
+            },
+          ],
+        },
+        moduleName: 'ar_replies',
+        actionCategory: 'routine_reply_or_reminder',
+        isDispute: true,
+        matchedRuleId: 'rule_dispute_guard',
         confidenceBps: 9900,
         statedVsComputedMismatch: false,
         validEntityFk: true,
@@ -787,5 +822,271 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     const swCode = fs.readFileSync(swPath, 'utf8');
     expect(swCode).toContain("url.pathname.startsWith('/api/')");
     expect(swCode).toContain("req.method !== 'GET'");
+  });
+
+  it('guards Wave 1 Ponytail audit bugs: decimal comma, taxableSubtotalMu, approve pre-tx checks, non-Draft skip, double-undo, dispute undo, and worker UUID', async () => {
+    // 1. European decimal comma & exact taxableSubtotalMu for mixed line items
+    const mixedPreview = buildDeterministicPreview(
+      {
+        clientName: 'Euro Client',
+        clientEmail: 'euro@client.test',
+        clientCompany: null,
+        poNumber: null,
+        currencyCode: 'EUR',
+        dueDate: null,
+        paymentTerms: null,
+        taxRatePercent: 10,
+        notes: null,
+        statedTotalRaw: '310,00',
+        lineItems: [
+          { description: 'Taxable work', quantity: 1, unitType: 'item', unitPrice: 100, taxable: true },
+          { description: 'Exempt expense', quantity: 1, unitType: 'item', unitPrice: 200, taxable: false },
+        ],
+        fieldConfidenceBps: {},
+        overallConfidenceBps: 9800,
+        isChangeOrder: false,
+      },
+      { extractionMode: 'llm', modelName: DEFAULT_CLOUDFLARE_AI_MODEL }
+    );
+    expect(mixedPreview.taxableSubtotalMu).toBe(10_000);
+    expect(mixedPreview.taxTotalMu).toBe(1_000);
+    expect(mixedPreview.grandTotalMu).toBe(31_000);
+    expect(mixedPreview.statedVsComputedMismatch).toBe(false);
+
+    dbHandle = await createTestDb();
+    const ctx = await seedWorkspace(dbHandle.db, { email: 'audit@test.local', plan: 'pro' });
+    vi.spyOn(sessionModule, 'requireOrgContext').mockResolvedValue(ctx);
+
+    const [draft] = await dbHandle.db
+      .insert(schema.inboundDrafts)
+      .values({
+        organizationId: ctx.organization.id,
+        sourceChannel: 'paste',
+        fromAddress: ctx.user.email,
+        subject: 'Mixed Tax Draft',
+        senderAuthStatus: 'pass',
+        rawSanitizedText: 'Mixed taxable/exempt',
+        extractedJson: { clientName: 'Mixed Client', clientEmail: null },
+        computedPreviewJson: {
+          currencyCode: 'USD',
+          taxRatePercent: 10,
+          lineItems: [
+            { id: '1', description: 'Taxable', quantity: 1, unitType: 'item', unitPrice: 100, discount: 0, taxable: true },
+            { id: '2', description: 'Exempt', quantity: 1, unitType: 'item', unitPrice: 200, discount: 0, taxable: false },
+          ],
+          subtotalMu: 30_000,
+          taxTotalMu: 1_000,
+          grandTotalMu: 31_000,
+        },
+        reviewStatus: 'pending',
+      })
+      .returning();
+
+    // 2. Malformed JSON on approve & resolve returns 400 (never swallows error)
+    const badApprove = await APPROVE_DRAFT_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/drafts/${draft.id}/approve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+        body: '{invalid-json',
+      }),
+      { params: Promise.resolve({ id: draft.id }) }
+    );
+    expect(badApprove.status).toBe(400);
+
+    // 3. queueSendWithCancelWindow without recipient fails 400 BEFORE creating invoice / sticking draft
+    const noEmailRes = await APPROVE_DRAFT_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/drafts/${draft.id}/approve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+        body: JSON.stringify({ queueSendWithCancelWindow: true }),
+      }),
+      { params: Promise.resolve({ id: draft.id }) }
+    );
+    expect(noEmailRes.status).toBe(400);
+    const [stillPending] = await dbHandle.db
+      .select()
+      .from(schema.inboundDrafts)
+      .where(eq(schema.inboundDrafts.id, draft.id));
+    expect(stillPending.reviewStatus).toBe('pending');
+    expect(stillPending.createdInvoiceId).toBeNull();
+
+    // 4. paused workspace fails 403 BEFORE creating invoice
+    vi.spyOn(sessionModule, 'requireOrgContext').mockResolvedValueOnce({
+      ...ctx,
+      organization: { ...ctx.organization, emailSendingPaused: true, emailPauseReason: 'Paused' },
+    });
+    const pausedRes = await APPROVE_DRAFT_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/drafts/${draft.id}/approve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+        body: JSON.stringify({ queueSendWithCancelWindow: true, recipientEmail: 'ok@client.test' }),
+      }),
+      { params: Promise.resolve({ id: draft.id }) }
+    );
+    expect(pausedRes.status).toBe(403);
+    const [stillPending2] = await dbHandle.db
+      .select()
+      .from(schema.inboundDrafts)
+      .where(eq(schema.inboundDrafts.id, draft.id));
+    expect(stillPending2.reviewStatus).toBe('pending');
+
+    // 5. Legacy draft without taxableSubtotalMu computes exact taxableSubtotalMu on approve
+    const okApprove = await APPROVE_DRAFT_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/drafts/${draft.id}/approve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+        body: JSON.stringify({ queueSendWithCancelWindow: false }),
+      }),
+      { params: Promise.resolve({ id: draft.id }) }
+    );
+    expect(okApprove.status).toBe(201);
+    const okData = (await okApprove.json()) as { invoice: { id: string } };
+    const [createdInv] = await dbHandle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, okData.invoice.id));
+    expect(createdInv.taxableSubtotalMu).toBe(10_000);
+
+    // 6. delayed_invoice_send skips cleanly if invoice is no longer Draft
+    await dbHandle.db
+      .update(schema.invoices)
+      .set({ status: 'Sent' })
+      .where(eq(schema.invoices.id, createdInv.id));
+    const sendSpy = vi.fn(async () => ({ data: { id: 'dup' }, error: null, headers: null }));
+    setResendClientForTests({ emails: { send: sendSpy } } as never);
+    const enqSent = await enqueueAutopilotJob(dbHandle.db, {
+      organizationId: ctx.organization.id,
+      jobType: 'delayed_invoice_send',
+      idempotencyKey: 'skip_already_sent_1',
+      payloadJson: { invoiceId: createdInv.id, to: 'ok@client.test' },
+      delaySeconds: 0,
+    });
+    const execRes = await executeAutopilotJob(dbHandle.db, enqSent.job);
+    expect(execRes.status).toBe('skipped');
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    // 7. Double-undo does not inflate undoCount / falsely pause learned rule
+    await dbHandle.db.insert(schema.autopilotPolicies).values({
+      organizationId: ctx.organization.id,
+      learnedRulesJson: [
+        {
+          id: 'rule_double_undo',
+          kind: 'routine_reply_or_reminder',
+          pattern: 'client.test',
+          actionSummary: 'Reminder',
+          overrideCount: 3,
+          distinctDocCount: 2,
+          undoCount: 0,
+          approved: true,
+          paused: false,
+          proposedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+    });
+    const [ruleAction] = await dbHandle.db
+      .insert(schema.agentActions)
+      .values({
+        organizationId: ctx.organization.id,
+        actionType: 'ar.note_logged',
+        entityType: 'invoice',
+        entityId: createdInv.id,
+        trustMode: 'autopilot',
+        policyRuleId: 'rule_double_undo',
+        reasoning: 'Test undo',
+        status: 'executed',
+      })
+      .returning();
+    const u1 = await UNDO_ACTION_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/actions/${ruleAction.id}/undo`, {
+        method: 'POST',
+        headers: { origin: 'http://localhost:3000' },
+      }),
+      { params: Promise.resolve({ id: ruleAction.id }) }
+    );
+    expect(await u1.json()).toMatchObject({ undone: true, autoPausedRule: false });
+    const u2 = await UNDO_ACTION_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/actions/${ruleAction.id}/undo`, {
+        method: 'POST',
+        headers: { origin: 'http://localhost:3000' },
+      }),
+      { params: Promise.resolve({ id: ruleAction.id }) }
+    );
+    expect(await u2.json()).toMatchObject({ undone: false, autoPausedRule: false });
+    const [policyAfter] = await dbHandle.db
+      .select()
+      .from(schema.autopilotPolicies)
+      .where(eq(schema.autopilotPolicies.organizationId, ctx.organization.id));
+    expect(policyAfter.learnedRulesJson[0].undoCount).toBe(1);
+    expect(policyAfter.learnedRulesJson[0].paused).toBe(false);
+
+    // 8. Undo ar.auto_pause_on_reply refuses to re-enable reminders when thread is disputed
+    const [dispThread] = await dbHandle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ctx.organization.id,
+        invoiceId: createdInv.id,
+        clientEmail: 'ok@client.test',
+        subject: 'Disputed',
+        status: 'disputed',
+        autoRemindersPaused: true,
+      })
+      .returning();
+    await dbHandle.db
+      .update(schema.invoices)
+      .set({ reminderEnabled: false })
+      .where(eq(schema.invoices.id, createdInv.id));
+    const [autoPauseAction] = await dbHandle.db
+      .insert(schema.agentActions)
+      .values({
+        organizationId: ctx.organization.id,
+        actionType: 'ar.auto_pause_on_reply',
+        entityType: 'ar_inbox_thread',
+        entityId: dispThread.id,
+        trustMode: 'deterministic',
+        reasoning: 'Auto-paused',
+        undoPayloadJson: { resumeInvoiceIds: [createdInv.id], threadId: dispThread.id },
+        status: 'executed',
+      })
+      .returning();
+    const uDisp = await UNDO_ACTION_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/actions/${autoPauseAction.id}/undo`, {
+        method: 'POST',
+        headers: { origin: 'http://localhost:3000' },
+      }),
+      { params: Promise.resolve({ id: autoPauseAction.id }) }
+    );
+    expect(await uDisp.json()).toMatchObject({ undone: false });
+    const [stillPausedInv] = await dbHandle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, createdInv.id));
+    expect(stillPausedInv.reminderEnabled).toBe(false);
+
+    // 9. Resolve thread rejects malformed JSON with 400
+    const badResolve = await RESOLVE_THREAD_POST(
+      new Request(`http://localhost:3000/api/v1/autopilot/inbox/${dispThread.id}/resolve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+        body: '{bad',
+      }),
+      { params: Promise.resolve({ id: dispThread.id }) }
+    );
+    expect(badResolve.status).toBe(400);
+
+    // 10. QStash worker rejects non-UUID jobId with 400 instead of 500
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.BETTER_AUTH_URL;
+    delete process.env.VERCEL_URL;
+    const badUuidBody = JSON.stringify({ jobId: 'not-a-uuid' });
+    const dest = 'http://localhost:3000/api/webhooks/qstash/autopilot-worker';
+    const validJwt = makeQStashJwt({ secret: 'sig_current_secret_key', sub: dest, rawBody: badUuidBody });
+    const badUuidRes = await QSTASH_WORKER_POST(
+      new Request(dest, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'upstash-signature': validJwt },
+        body: badUuidBody,
+      })
+    );
+    expect(badUuidRes.status).toBe(400);
   });
 });

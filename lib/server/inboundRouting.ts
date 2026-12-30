@@ -344,12 +344,15 @@ export async function handleArInboundEmailReply(
 
     let thread = existingThreads[0] ?? null;
     if (thread) {
+      const keepDisputed = thread.status === 'disputed';
       [thread] = await tx
         .update(schema.arInboxThreads)
         .set({
-          status: 'open',
+          status: keepDisputed ? 'disputed' : 'open',
           autoRemindersPaused: true,
-          pauseReason: 'Auto-paused on client email reply',
+          pauseReason: keepDisputed
+            ? thread.pauseReason || 'Auto-paused on client email reply'
+            : 'Auto-paused on client email reply',
           lastIntent: thread.lastIntent || 'client_reply',
           lastMessageAt: now,
           updatedAt: now,
@@ -631,6 +634,7 @@ export async function handleBillInboundEmail(
         taxRatePercent: preview.taxRatePercent,
         lineItems: preview.lineItems,
         subtotalMu: preview.subtotalMu,
+        taxableSubtotalMu: preview.taxableSubtotalMu,
         taxTotalMu: preview.taxTotalMu,
         grandTotalMu: preview.grandTotalMu,
         statedTotalMu: preview.statedTotalMu,
@@ -751,7 +755,7 @@ export async function handleBillInboundEmail(
             taxRateBps,
             taxRatePpm,
             subtotalMu: preview.subtotalMu,
-            taxableSubtotalMu: preview.subtotalMu,
+            taxableSubtotalMu: preview.taxableSubtotalMu,
             taxTotalMu: preview.taxTotalMu,
             grandTotalMu: preview.grandTotalMu,
             amountPaidMu: 0,

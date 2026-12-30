@@ -16,6 +16,7 @@ import {
   Undo2,
   XCircle,
 } from 'lucide-react';
+import { fromMinorUnits } from '../lib/server/money';
 
 interface LearnedRule {
   id: string;
@@ -124,8 +125,8 @@ interface AdaptersStatus {
 type ActiveTab = 'drafts' | 'inbox' | 'actions' | 'settings';
 
 function formatMu(mu: number | undefined, currencyCode = 'USD'): string {
-  const safe = Number(mu ?? 0);
-  const val = safe / 100;
+  const safe = Math.round(Number(mu ?? 0));
+  const val = Number.isSafeInteger(safe) ? fromMinorUnits(safe, currencyCode) : safe / 100;
   try {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',

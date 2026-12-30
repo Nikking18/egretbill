@@ -128,13 +128,14 @@ export async function POST(
 
         let thread = existingThread ?? null;
         if (thread) {
+          const keepDisputed = thread.status === 'disputed';
           [thread] = await tx
             .update(schema.arInboxThreads)
             .set({
-              status: 'snoozed',
-              lastIntent: 'promise_to_pay',
+              status: keepDisputed ? 'disputed' : 'snoozed',
+              lastIntent: keepDisputed ? thread.lastIntent || 'dispute' : 'promise_to_pay',
               snoozedUntil: input.payDate,
-              autoRemindersPaused: false,
+              autoRemindersPaused: keepDisputed ? true : thread.autoRemindersPaused,
               lastMessageAt: now,
               updatedAt: now,
             })
@@ -252,7 +253,7 @@ export async function POST(
           [thread] = await tx
             .update(schema.arInboxThreads)
             .set({
-              status: 'open',
+              status: thread.status === 'disputed' ? 'disputed' : 'open',
               lastIntent: 'request_w9_or_statement',
               lastMessageAt: now,
               updatedAt: now,

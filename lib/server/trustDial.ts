@@ -148,17 +148,18 @@ export function evaluateAutopilotGates(
   }
 
   // Gate 6: Explicit progressive switch A/B/C opt-in OR approved learned rule (never disputes!)
-  const approvedRule = input.matchedRuleId
-    ? (input.policy.learnedRulesJson ?? []).find(
-        (r) =>
-          r.id === input.matchedRuleId &&
-          r.approved &&
-          !r.paused &&
-          r.overrideCount >= 3 &&
-          r.distinctDocCount >= 2 &&
-          r.undoCount === 0
-      )
-    : undefined;
+  const approvedRule =
+    !input.isDispute && input.matchedRuleId
+      ? (input.policy.learnedRulesJson ?? []).find(
+          (r) =>
+            r.id === input.matchedRuleId &&
+            r.approved &&
+            !r.paused &&
+            r.overrideCount >= 3 &&
+            r.distinctDocCount >= 2 &&
+            r.undoCount === 0
+        )
+      : undefined;
 
   let switchAllows = false;
   if (!input.isDispute) {

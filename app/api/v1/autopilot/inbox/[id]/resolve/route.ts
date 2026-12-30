@@ -8,7 +8,6 @@ import {
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
-  parseJsonBody,
   parseUuidParam,
 } from '../../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
@@ -34,12 +33,25 @@ export async function POST(
     assertPermission(ctx, 'invoice:write_draft');
     const { id } = await context.params;
     const threadId = parseUuidParam(id);
-    const input = await parseJsonBody(req, ResolveThreadSchema, 4_000).catch(() => ({
-      status: 'resolved' as const,
+    const rawBody = await req.text();
+    let input: z.infer<typeof ResolveThreadSchema> = {
+      status: 'resolved',
       resumeReminders: false,
-      replyAction: 'none' as const,
+      replyAction: 'none',
       messageId: undefined,
-    }));
+    };
+    if (rawBody.trim().length > 0) {
+      if (Buffer.byteLength(rawBody, 'utf8') > 4_000) {
+        throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
+      }
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawBody);
+      } catch {
+        throw new ApiError(400, 'validation_error', 'Request body must be valid JSON.');
+      }
+      input = ResolveThreadSchema.parse(parsedJson);
+    }
 
     const db = getDb();
     const now = new Date();

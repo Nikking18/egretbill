@@ -52,6 +52,14 @@ export async function POST(
     if (!action) {
       throw new ApiError(404, 'not_found', 'Agent action not found.');
     }
+    if (action.status === 'undone' || action.status === 'cancelled') {
+      return jsonNoStore({
+        undone: false,
+        irreversible: false,
+        autoPausedRule: false,
+        message: 'Action was already undone or cancelled.',
+      });
+    }
 
     let autoPausedRule = false;
     if (action.policyRuleId) {
@@ -110,6 +118,9 @@ export async function POST(
               'Email already delivered — future automated reminders paused / rule flagged instead.',
           });
         }
+        if (!cancelRes.job) {
+          throw new ApiError(404, 'not_found', 'Scheduled autopilot job not found.');
+        }
       }
     }
 
@@ -146,7 +157,22 @@ export async function POST(
       Array.isArray(undoPayload.resumeInvoiceIds) &&
       undoPayload.resumeInvoiceIds.length > 0
     ) {
-      await db.transaction(async (tx) => {
+      const skippedDispute = await db.transaction(async (tx) => {
+        if (undoPayload.threadId) {
+          const [thread] = await tx
+            .select({ status: schema.arInboxThreads.status })
+            .from(schema.arInboxThreads)
+            .where(
+              and(
+                eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                eq(schema.arInboxThreads.id, undoPayload.threadId)
+              )
+            )
+            .limit(1);
+          if (thread?.status === 'disputed') {
+            return true;
+          }
+        }
         await tx
           .update(schema.invoices)
           .set({ reminderEnabled: true, updatedAt: now })
@@ -185,7 +211,18 @@ export async function POST(
           },
           tx
         );
+        return false;
       });
+
+      if (skippedDispute) {
+        return jsonNoStore({
+          undone: false,
+          irreversible: false,
+          autoPausedRule,
+          message:
+            'Reminders remain paused because this thread is disputed. Resolve it from AR Inbox to resume.',
+        });
+      }
 
       return jsonNoStore({
         undone: true,

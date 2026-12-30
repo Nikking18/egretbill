@@ -5,7 +5,7 @@ import {
 } from '../../../../../lib/server/autopilotJobs';
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
-import { jsonNoStore, resolveAppOrigin } from '../../../../../lib/server/http';
+import { isUuid, jsonNoStore, resolveAppOrigin } from '../../../../../lib/server/http';
 import {
   isQStashConfigured,
   verifyQStashSignature,
@@ -57,6 +57,9 @@ export async function POST(req: Request) {
   const jobId = typeof parsed.jobId === 'string' ? parsed.jobId.trim() : '';
   if (!jobId) {
     return jsonNoStore({ error: 'missing_job_id' }, 400);
+  }
+  if (!isUuid(jobId)) {
+    return jsonNoStore({ error: 'invalid_job_id' }, 400);
   }
 
   const db = await ensureDbReady();
