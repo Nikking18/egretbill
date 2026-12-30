@@ -275,7 +275,7 @@ export async function executeAutopilotJob(
         scoped.getInvoiceWithItems(invoiceId),
         scoped.getDefaultProfile(),
       ]);
-      if (!record || record.invoice.voidedAt || record.invoice.status === 'Paid') {
+      if (!record || record.invoice.voidedAt || record.invoice.status !== 'Draft') {
         await db
           .update(schema.autopilotJobs)
           .set({ status: 'cancelled', completedAt: now, updatedAt: now })

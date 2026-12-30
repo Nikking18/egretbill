@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { calculateInvoiceTotals } from '../../../../../../../lib/calculations';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { enqueueAutopilotJob } from '../../../../../../../lib/server/autopilotJobs';
 import { getDb } from '../../../../../../../lib/server/db';
@@ -10,7 +11,6 @@ import {
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
-  parseJsonBody,
   parseUuidParam,
   resolveAppOrigin,
 } from '../../../../../../../lib/server/http';
@@ -43,10 +43,36 @@ export async function POST(
     assertPermission(ctx, 'invoice:write_draft');
     const { id } = await context.params;
     const draftId = parseUuidParam(id);
-    const input = await parseJsonBody(req, ApproveDraftSchema, 4_000).catch(() => ({
+    const rawBody = await req.text();
+    let input: { queueSendWithCancelWindow: boolean; recipientEmail?: string } = {
       queueSendWithCancelWindow: false,
       recipientEmail: undefined,
-    }));
+    };
+    if (rawBody.trim().length > 0) {
+      if (Buffer.byteLength(rawBody, 'utf8') > 4_000) {
+        throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
+      }
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawBody);
+      } catch {
+        throw new ApiError(400, 'validation_error', 'Request body must be valid JSON.');
+      }
+      const parsed = ApproveDraftSchema.parse(parsedJson);
+      if (parsed) input = parsed;
+    }
+
+    if (input.queueSendWithCancelWindow) {
+      assertPermission(ctx, 'invoice:send');
+      if (ctx.organization.emailSendingPaused) {
+        throw new ApiError(
+          403,
+          'sending_paused',
+          ctx.organization.emailPauseReason ||
+            'Email sending is currently paused for this workspace.'
+        );
+      }
+    }
 
     const db = getDb();
     const now = new Date();
@@ -78,6 +104,7 @@ export async function POST(
         taxRatePercent?: number;
         lineItems?: LineItem[];
         subtotalMu?: number;
+        taxableSubtotalMu?: number;
         taxTotalMu?: number;
         grandTotalMu?: number;
       };
@@ -91,6 +118,15 @@ export async function POST(
         notes?: string | null;
       };
 
+      const recipient = (input.recipientEmail || extracted.clientEmail || '').trim();
+      if (input.queueSendWithCancelWindow && !recipient) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'A client email address is required to queue a delayed send.'
+        );
+      }
+
       const currencyCode = (preview.currencyCode || 'USD').trim().toUpperCase();
       const taxRatePercent = Number(preview.taxRatePercent ?? 0);
       const taxRateBps = Math.round(taxRatePercent * 100);
@@ -98,6 +134,25 @@ export async function POST(
       const subtotalMu = Math.max(0, Math.round(preview.subtotalMu ?? 0));
       const taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
       const grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
+      const lineItemsInput = Array.isArray(preview.lineItems) ? preview.lineItems : [];
+      const taxableSubtotalMu =
+        typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
+          ? Math.max(0, Math.round(preview.taxableSubtotalMu))
+          : lineItemsInput.length > 0
+            ? toMinorUnits(
+                calculateInvoiceTotals(
+                  lineItemsInput,
+                  'flat',
+                  0,
+                  taxRatePercent,
+                  0,
+                  0,
+                  'Draft',
+                  currencyCode
+                ).taxableSubtotal,
+                currencyCode
+              )
+            : subtotalMu;
       const profile = await scoped.getDefaultProfile();
       const nextNum = await scoped.computeNextInvoiceNumber();
 
@@ -137,7 +192,7 @@ export async function POST(
           taxRateBps,
           taxRatePpm,
           subtotalMu,
-          taxableSubtotalMu: subtotalMu,
+          taxableSubtotalMu,
           taxTotalMu,
           grandTotalMu,
           amountPaidMu: 0,
@@ -147,7 +202,6 @@ export async function POST(
         })
         .returning();
 
-      const lineItemsInput = Array.isArray(preview.lineItems) ? preview.lineItems : [];
       const insertedLines =
         lineItemsInput.length > 0
           ? await tx
@@ -192,20 +246,11 @@ export async function POST(
         tx
       );
 
-      return { draft, newInvoice, insertedLines, auditId: auditRow.id, recipient: input?.recipientEmail || extracted.clientEmail || '' };
+      return { draft, newInvoice, insertedLines, auditId: auditRow.id, recipient };
     });
 
     let scheduledJob: typeof schema.autopilotJobs.$inferSelect | null = null;
-    if (input?.queueSendWithCancelWindow && outcome.recipient) {
-      assertPermission(ctx, 'invoice:send');
-      if (ctx.organization.emailSendingPaused) {
-        throw new ApiError(
-          403,
-          'sending_paused',
-          ctx.organization.emailPauseReason ||
-            'Email sending is currently paused for this workspace.'
-        );
-      }
+    if (input.queueSendWithCancelWindow && outcome.recipient) {
 
       const origin = resolveAppOrigin(req);
       const enq = await enqueueAutopilotJob(db, {

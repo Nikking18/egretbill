@@ -14,6 +14,7 @@ export interface DeterministicDraftPreview {
   taxRatePercent: number;
   lineItems: LineItem[];
   subtotalMu: number;
+  taxableSubtotalMu: number;
   taxTotalMu: number;
   grandTotalMu: number;
   statedTotalMu: number | null;
@@ -32,10 +33,20 @@ function parseStatedTotalToMu(
   }
   const cleaned = String(raw).replace(/[^0-9.,-]/g, '').trim();
   if (!cleaned) return null;
-  // Normalize comma thousands (e.g. "1,234.56")
-  const normalized = cleaned.includes(',') && cleaned.includes('.')
-    ? cleaned.replaceAll(',', '')
-    : cleaned.replaceAll(',', '');
+  // Handle US/UK ("1,234.56") and European ("1.234,56" or "1234,56") decimal marks
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  let normalized: string;
+  if (lastComma > -1 && lastDot > -1) {
+    normalized =
+      lastComma > lastDot
+        ? cleaned.replaceAll('.', '').replace(',', '.')
+        : cleaned.replaceAll(',', '');
+  } else if (/^-?\d+,\d{1,2}$/.test(cleaned)) {
+    normalized = cleaned.replace(',', '.');
+  } else {
+    normalized = cleaned.replaceAll(',', '');
+  }
   const num = Number(normalized);
   if (!Number.isFinite(num) || num < 0) return null;
   return toMinorUnits(num, currencyCode);
@@ -88,6 +99,7 @@ export function buildDeterministicPreview(
   );
 
   const subtotalMu = toMinorUnits(totals.subtotal, currencyCode);
+  const taxableSubtotalMu = toMinorUnits(totals.taxableSubtotal, currencyCode);
   const taxTotalMu = toMinorUnits(totals.taxTotal, currencyCode);
   const grandTotalMu = toMinorUnits(totals.grandTotal, currencyCode);
   const statedTotalMu = parseStatedTotalToMu(extracted.statedTotalRaw, currencyCode);
@@ -107,6 +119,7 @@ export function buildDeterministicPreview(
     taxRatePercent,
     lineItems,
     subtotalMu,
+    taxableSubtotalMu,
     taxTotalMu,
     grandTotalMu,
     statedTotalMu,

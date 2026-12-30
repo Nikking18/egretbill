@@ -21,6 +21,7 @@ import {
   buildOrgInboundAddress,
   ensureOrgInboundSlug,
   extractSenderAuthStatus,
+  handleArInboundEmailReply,
   parseInboundRoutingAddress,
 } from '../server/inboundRouting';
 import { resetRateLimitStoreForTests } from '../server/rateLimit';
@@ -378,6 +379,49 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
       'ar.request_w9_or_statement',
       'ar.snooze_by_client',
     ]);
+
+    // Regression: snooze, request_w9, and follow-up AR email reply must preserve disputed status & autoRemindersPaused
+    const snoozeOnDispute = await CLIENT_ACTION_POST(
+      new Request(`http://localhost:3000/api/i/${invDispute.publicToken}/client-action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'snooze', payDate: nextWeekIso }),
+      }),
+      { params: Promise.resolve({ token: invDispute.publicToken }) }
+    );
+    expect(snoozeOnDispute.status).toBe(200);
+    const w9OnDispute = await CLIENT_ACTION_POST(
+      new Request(`http://localhost:3000/api/i/${invDispute.publicToken}/client-action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'request_w9', note: 'Need W-9 while disputing' }),
+      }),
+      { params: Promise.resolve({ token: invDispute.publicToken }) }
+    );
+    expect(w9OnDispute.status).toBe(200);
+    const [disputeThreadAfter] = await dbHandle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.invoiceId, invDispute.id));
+    expect(disputeThreadAfter.status).toBe('disputed');
+    expect(disputeThreadAfter.autoRemindersPaused).toBe(true);
+
+    const dispSlug = await ensureOrgInboundSlug(dbHandle.db, org.organization.id);
+    const dispRouting = parseInboundRoutingAddress([buildOrgInboundAddress('ar', dispSlug)])!;
+    await handleArInboundEmailReply(dbHandle.db, {
+      routing: dispRouting,
+      emailId: 'em_followup_dispute',
+      from: 'portal@client.test',
+      subject: 'Re: Invoice INV-ACT-2',
+      text: 'Following up on my dispute.',
+    });
+    const [disputeThreadAfterReply] = await dbHandle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.invoiceId, invDispute.id));
+    expect(disputeThreadAfterReply.status).toBe('disputed');
+    expect(disputeThreadAfterReply.autoRemindersPaused).toBe(true);
+    expect(disputeThreadAfterReply.pauseReason).toContain('dispute');
   });
 
   it('auto-pauses reminders deterministically on signed ar+{slug}.{hmac}@mail.egretbill.com replies and keeps support@ forwarding intact', async () => {
