@@ -2079,6 +2079,132 @@ export const BLOG_POSTS: BlogPost[] = [
       conclusion: 'Canadian GST/HST invoicing boils down to four habits: register within 29 days once gross taxable sales cross $30,000, charge the client\'s province rate (remembering Nova Scotia\'s 14% HST and non-compound Quebec QST), include all 9 CRA fields on every $500+ B2B invoice so buyers never stall payment over missing ITC details, and retain PDFs plus CSV exports for 6 years. This article is general educational information, not tax or legal advice; confirm edge cases like exported services, real-property work, or provincial PST registration with a Canadian CPA or the CRA.',
     },
   },
+  {
+    id: 'post-25',
+    title: 'US Contractor Invoicing & Form 1099-NEC (2026–2027): W-9 & $2,000 Rules',
+    slug: 'us-1099-nec-w9-contractor-invoicing-checklist',
+    metaTitle: 'US 1099-NEC & W-9 Invoicing Rules (2026–2027) | EgretBill',
+    metaDescription:
+      '2026–2027 Form 1099-NEC rules: $2,000 threshold ($2,100 in 2027), Feb. 1, 2027 deadline, W-9 vs. SSN on invoices, 1099-K rules, and 24% backup withholding.',
+    category: 'Invoicing 101',
+    readTime: '8 min read',
+    date: 'December 30, 2026',
+    summary: 'For tax year 2026, US businesses only issue Form 1099-NEC when paying an unincorporated contractor $2,000 or more (rising to $2,100 in 2027), due February 1, 2027. Never put your SSN on an invoice; send a signed Form W-9 separately. Card payments follow Form 1099-K rules instead.',
+    content: {
+      intro: 'If you invoice US clients as a contractor or hire subcontractors yourself, keep your tax IDs off invoice PDFs and match every tax form to cash that actually settled. This guide walks through Form W-9 privacy, the $2,000 (2026) and $2,100 (2027) Form 1099-NEC thresholds, 1099-K card exclusions, backup withholding, and the February 1, 2027 deadline. One example runs straight through: Devon Brooks (Redwood Signal Design, a Portland, Oregon sole proprietor, sample EIN 12-3456789). In 2026, Devon collected $58,000.00 across four clients: $1,850.00 ACH from Cascade Roasters LLC (plus a $450.00 December 22, 2026 bill settled January 4, 2027), $6,400.00 ACH from Alder Street Media, $3,600.00 credit card from Summit Field Gear, and $46,150.00 ACH from Kestrel Instruments Inc. Devon also paid three US vendors by ACH: $2,600.00 to copywriter Samira Diaz, $5,000.00 to Brightframe Studio Inc. (S-Corp), and $2,200.00 to Pinecone Legal P.C. (law firm).',
+      sections: [
+        {
+          heading: '1. Should You Put Your SSN on a Client Invoice? (No. Send Form W-9 Separately)',
+          body: 'Should you type your Social Security number on a client invoice PDF? No. Invoices get forwarded across accounts payable inboxes, shared drives, and bookkeepers, so stamping an SSN on every bill turns routine billing into an identity-theft exposure. Clients need a signed IRS Form W-9 before paying you, not a tax ID printed next to your hourly rate.',
+          bullets: [
+            'Keep invoices clean: List your legal or business name, mailing address, email, invoice number, issue and due dates, line items, total in USD, and payment instructions. Leave your SSN off the PDF.',
+            'Apply for a free EIN instead: Sole proprietors can request an Employer Identification Number directly at irs.gov in minutes at $0 cost. Skip third-party sites that charge a fee.',
+            'Sole proprietor Form W-9 lines: Enter your legal name on Line 1, Redwood Signal Design on Line 2, check Individual/sole proprietor on Line 3a, and enter your SSN or your own EIN in Part I.',
+            'Single-member LLC (disregarded entity) trap: Put the owner\'s legal name on Line 1, the LLC name on Line 2, and check the owner\'s tax classification (for an individual owner, Individual/sole proprietor, not LLC). Enter the owner\'s SSN or the owner\'s EIN in Part I. Do not use a separate EIN issued only to the LLC for payroll or banking, or the payer can receive an IRS name/TIN mismatch notice.',
+            'If a client asks for your SSN on the invoice itself: Tell them plainly that you do not put SSNs on emailed invoices and send a signed Form W-9 through a secure upload link or portal instead.',
+          ],
+          proTip: 'Collect a signed Form W-9 from every US subcontractor before you send their first dollar, not in late January when deadlines are three days away and emails go unanswered.',
+        },
+        {
+          heading: '2. The $2,000 (2026) and $2,100 (2027) Form 1099-NEC Thresholds & Deadline',
+          body: 'Federal law replaced the $600 Form 1099-NEC reporting threshold starting with payments made in calendar year 2026. The threshold rose to $2,000 for 2026 and adjusts for inflation starting in 2027, hitting $2,100. Smaller one-off gigs generate less paperwork, but your tax bill itself stays unchanged.',
+          table: {
+            headers: ['Tax Year (When Paid)', '1099-NEC Threshold', 'IRS & Recipient Deadline', 'Why It Matters'],
+            rows: [
+              ['2025 and earlier', '$600', 'Feb. 2, 2026 (Jan. 31 fell on Saturday)', 'Legacy flat limit'],
+              ['2026', '$2,000', 'Monday, Feb. 1, 2027 (Jan. 31 falls on Sunday)', 'First year under $2,000 rule'],
+              ['2027', '$2,100', 'Monday, Jan. 31, 2028', 'Inflation-indexed threshold'],
+            ],
+          },
+          bullets: [
+            'Payment date beats invoice date: Cascade Roasters LLC paid Devon $1,850.00 in 2026, plus a $450.00 invoice dated December 22, 2026 that settled January 4, 2027. Combined, those bills read $2,300.00 on an invoice list, yet Cascade Roasters files no 2026 Form 1099-NEC because only $1,850.00 cleared in 2026 (under the old $600 rule, it would have). The $450.00 counts toward 2027, where the threshold is $2,100.',
+            'Corporate clients still file when paying you: Kestrel Instruments Inc. is a C-Corp, yet because Kestrel paid an unincorporated sole proprietor $46,150.00 by ACH in 2026, Kestrel must issue Devon a Form 1099-NEC by February 1, 2027. Alder Street Media ($6,400.00 ACH) must send one too.',
+            'Do you still owe tax if no 1099-NEC arrives? Yes. Cascade Roasters\' $1,850.00 is still taxable business income on Devon\'s Schedule C.',
+            'Check gross cash settled, not invoice dates: If a client\'s 1099-NEC shows the wrong figure, email them right away for a corrected form and save your bank deposit records.',
+          ],
+          proTip: 'Check state filing thresholds separately. Federal reporting starts at $2,000 for 2026, yet states choose whether to match that limit or keep a lower bar such as $600 or $1,000.',
+        },
+        {
+          heading: '3. Form 1099-NEC vs. Form 1099-K: Why Payment Method Matters (And Saves $1,688/Year)',
+          body: 'When a client pays your invoice by credit card or through a third-party payment network, they must leave those dollars off Form 1099-NEC. Double-reporting creates phantom income in IRS matching records, so keep ACH, check, and wire totals separate from card payments.',
+          table: {
+            headers: ['How Client Paid', 'Form Used', '2026 Federal Trigger', 'Who Files'],
+            rows: [
+              ['ACH, direct deposit, check, wire, cash', 'Form 1099-NEC', '$2,000 or more', 'The client (payer)'],
+              ['Credit or debit card', 'Form 1099-K', 'Any reportable card settlement', 'The card processor'],
+              ['Third-party payment network (app / marketplace)', 'Form 1099-K', 'Over $20,000 AND over 200 transactions', 'The payment platform'],
+            ],
+          },
+          bullets: [
+            'Summit Field Gear ($3,600.00 by credit card): Summit Field Gear owes Devon no Form 1099-NEC for that bill. If Summit later pays $1,000.00 by ACH, only the $1,000.00 ACH payment counts toward the $2,000 1099-NEC test.',
+            'Third-party network threshold reset: Federal law reverted the 2026 Form 1099-K limit for third-party payment networks back to more than $20,000 and more than 200 transactions. Some states still enforce lower 1099-K limits.',
+            'Card fees drain margin fast: At a typical 2.9% + $0.30 rate, Summit\'s $3,600.00 card payment costs $104.70. Taking all $58,000.00 across 20 invoices by card would cost $1,688.00 a year, versus $0 platform fees on ACH or bank wire transfers.',
+            'Tag payment method on every paid invoice: Marking ACH versus card takes two seconds and explains immediately in January why a client\'s 1099-NEC excludes card receipts.',
+          ],
+        },
+        {
+          heading: '4. Paying Subcontractors: Corporations, Legal Fees & 24% Backup Withholding',
+          body: 'Once you hire subcontractors, you sit on the payer side of Form 1099-NEC. Most payments to C-Corps and S-Corps are exempt, legal services override that exemption, and paying a vendor without a W-9 triggers mandatory 24% backup withholding.',
+          table: {
+            headers: ['Devon\'s 2026 Vendor', 'Entity Type', '2026 ACH Paid', '1099-NEC Due Feb. 1, 2027?'],
+            rows: [
+              ['Samira Diaz', 'Sole proprietor', '$2,600.00', 'Yes ($2,000+ unincorporated)'],
+              ['Brightframe Studio Inc.', 'S-Corporation', '$5,000.00', 'No (exempt corp.; keep W-9 on file)'],
+              ['Pinecone Legal P.C.', 'Incorporated law firm', '$2,200.00', 'Yes (legal fees override corp. exemption)'],
+            ],
+          },
+          bullets: [
+            'Still collect a W-9 from corporations: Never assume \'Inc.\' or \'LLC\' guarantees an exemption. A signed Form W-9 proves whether a vendor is taxed as a corporation, partnership, or individual.',
+            '24% backup withholding in real dollars: If Samira Diaz refused or failed to supply a valid TIN before Devon paid her $2,600.00, federal law requires Devon to withhold 24% ($624.00), pay Samira $1,976.00, deposit $624.00 with the IRS, and report the withheld tax on Form 1099-NEC.',
+            '10-return e-file rule and IRIS: If you must file 10 or more information returns combined across all covered forms in a year (for example, six 1099-NECs, two 1099-MISCs, and two W-2s), electronic filing is mandatory. The old IRS FIRE system is retired; direct filers use the free Information Returns Intake System (IRIS), which accepts manual entry or CSV uploads of up to 100 returns per batch. Apply for an IRIS Transmitter Control Code, since old FIRE codes do not work.',
+          ],
+          proTip: 'Require a signed Form W-9 before approving a new vendor\'s first invoice. Trying to recover 24% after you already wired the full balance leaves you chasing tax money out of pocket.',
+        },
+        {
+          heading: '5. Late-Filing Penalties Due in 2027 (And Why Missing Both Copies Doubles the Bill)',
+          body: 'Missing the February 1, 2027 deadline hits twice when both filings are late: the IRS can charge one penalty for failing to file with the IRS and a second separate penalty for failing to send the contractor\'s copy.',
+          table: {
+            headers: ['How Late (Returns Due in 2027)', 'Per Form Penalty', 'Both IRS & Payee Missed (Devon\'s 2 Vendors)'],
+            rows: [
+              ['Up to 30 days late', '$60', '$240.00 (2 vendors x 2 copies)'],
+              ['31 days late through Aug. 1', '$130', '$520.00'],
+              ['After Aug. 1 or not filed', '$340', '$1,360.00'],
+              ['Intentional disregard', '$690 (or 10% if greater)', '$2,760.00 (no annual cap)'],
+            ],
+          },
+          bullets: [
+            'Real exposure on two missed forms: Skipping both Samira Diaz and Pinecone Legal P.C. past August 1 turns routine reporting into $1,360.00 in federal penalties.',
+            'Paper filing over 10 returns counts as unfiled: Mailing paper forms when required to e-file (without an approved hardship waiver) can trigger late/incorrect filing penalties.',
+            'Typos cost $60+ per form: A mismatched legal name or wrong TIN triggers a notice if you fail to fix it within 30 days.',
+          ],
+        },
+        {
+          heading: '6. Organizing Invoices, Exports & 3-to-7-Year IRS Records',
+          body: 'Does an invoicing tool file Form 1099-NEC with the IRS for you? No. You still submit 1099-NECs through the free IRS IRIS portal, a payroll provider, or your CPA. Clean cash-basis invoicing records just cut January reconciliation from a lost weekend down to ten minutes.',
+          bullets: [
+            'Example workflow: In EgretBill (egretbill.com/builder), you can issue USD invoices with ACH bank instructions or paste your own checkout URL into the Payment Link field with 0% platform fees. A freelance preset lives at egretbill.com/tools/invoice-generator-freelancer, and the CSV export steps are at egretbill.com/answers/export-invoices-csv-for-accountant.',
+            'Free vs. paid limits: Guest Mode ($0, no account) allows 2 watermarked PDFs/day saved in your browser. A $0 Free Cloud Account includes 10 watermark-free PDFs/month (up to 25 invoices, 5 clients, and 10 items) plus US Tax Prep (egretbill.com/tax-prep) with Schedule C Line 1 totals, Q1 to Q4 breakdowns, 2026 $2,000 1099-NEC tracking (cash collected from clients and outbound vendor payments you log), a CPA summary PDF, 20-column standard / QuickBooks Online / Xero CSV exports, and a CPA ZIP pack. Unlimited PDFs and custom logos on exported PDFs cost money (Pro is $10/month or $96/year).',
+            'Practical caveats: Keep signed Form W-9 PDFs stored securely outside your invoice PDFs. Also note that the Tax ID box prints on PDFs under \'Tax ID / VAT / GST/HST\', so enter a business EIN there, never your personal SSN.',
+            'How long to keep IRS records: Save invoices, bank statements, 1099s, and W-9s for at least 3 years after filing your original return (or 2 years after paying the tax, whichever is later, if claiming a refund). Keep employment tax records for 4 years, 6 years if over 25% of gross income went unreported, and 7 years for bad-debt or worthless-securities claims. Hold equipment or property purchase invoices until the limit expires after the year you sell or dispose of the asset.',
+          ],
+        },
+        {
+          heading: '7. Pre-Send & January 2027 Contractor Checklist',
+          body: 'Work through these seven steps on your next invoice and before February 1, 2027:',
+          bullets: [
+            '1. Remove SSNs from every invoice PDF; send a signed Form W-9 (with your sole-prop EIN if you have one) over a secure portal or encrypted link.',
+            '2. Check single-member LLC Form W-9 lines: owner legal name on Line 1, LLC name on Line 2, owner tax classification on Line 3a, owner SSN or EIN in Part I.',
+            '3. Put ACH or bank transfer details beside the USD total to skip 2.9% + $0.30 card fees ($1,688/year saved on $58,000).',
+            '4. Log the bank settled date and payment method (ACH/check vs. card) on every paid invoice so late-December bills paid in January land in the right year.',
+            '5. Filter 2026 outbound vendor payments by cash settled: flag every unincorporated US vendor and every law firm paid $2,000.00 or more via ACH, check, or wire.',
+            '6. File and furnish 2026 Form 1099-NECs by Monday, February 1, 2027 (use IRS IRIS if you have 10+ combined information returns or want free direct e-filing).',
+            '7. Export your 2026 PDFs and CSV ledger into one dated backup folder off your laptop and hold it for at least 3 years (longer if an exception above applies).',
+          ],
+        },
+      ],
+      conclusion: 'US contractor invoicing comes down to four habits: keep SSNs off invoice PDFs, trade properly filled Form W-9s before money changes hands, measure cash settled against the $2,000 Form 1099-NEC bar for 2026 ($2,100 in 2027) ahead of the February 1, 2027 deadline, and keep card receipts out of 1099-NEC totals. This guide is general educational information, not tax or legal advice; confirm state 1099 thresholds, worker classification, and multi-state filing questions with a US CPA.',
+    },
+  },
 ];
 
 // Multilingual Post Translations Map

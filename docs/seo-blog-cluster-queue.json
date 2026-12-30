@@ -102,8 +102,9 @@
       "category": "Invoicing 101",
       "customerPainSource": "US freelancers putting SSNs directly on PDFs instead of separate W-9s + updated $2,000 1099-NEC threshold and Feb 1 2027 filing deadline.",
       "internalLinks": ["/builder", "/tools/invoice-generator-freelancer", "/answers/export-invoices-csv-for-accountant"],
-      "status": "queued",
-      "publishedDate": null
+      "status": "published",
+      "publishedDate": "2026-12-30",
+      "publishedUrl": "https://www.egretbill.com/blog/us-1099-nec-w9-contractor-invoicing-checklist"
     },
     {
       "id": "cluster-05",
