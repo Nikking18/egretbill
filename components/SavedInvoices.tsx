@@ -842,9 +842,9 @@ export function SavedInvoices({
       </div>
 
       {/* Filter Pills, Search & Primary CTA */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3.5">
         {/* Status Filter Pills with Live Counts */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 xl:pb-0 min-w-0 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 text-xs">
           {FILTER_STATUSES.map((status) => {
             const isActive = statusFilter === status;
             const count = statusCounts[status] ?? 0;
@@ -873,7 +873,7 @@ export function SavedInvoices({
         </div>
 
         {/* Search, Usage Pill, Export CSV & New Invoice */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0 w-full 2xl:w-auto">
           {planInfo.effectivePlan === 'free' && (
             <CloudUsagePill
               resource="invoices"
