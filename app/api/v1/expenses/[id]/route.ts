@@ -1,0 +1,206 @@
+import { and, eq } from 'drizzle-orm';
+import { getEntitlements } from '../../../../../lib/entitlements';
+import { writeAuditLog } from '../../../../../lib/server/audit';
+import { ensureDbReady } from '../../../../../lib/server/db';
+import * as schema from '../../../../../lib/server/db/schema';
+import {
+  encodeExpenseAmounts,
+  ExpenseUpdateSchema,
+  serializeExpense,
+} from '../../../../../lib/server/expenses';
+import {
+  ApiError,
+  assertSameOrigin,
+  handleApiError,
+  jsonNoStore,
+  parseJsonBody,
+  parseUuidParam,
+} from '../../../../../lib/server/http';
+import { fromMinorUnits } from '../../../../../lib/server/money';
+import { assertPermission } from '../../../../../lib/server/permissions';
+import { requireOrgContext } from '../../../../../lib/server/session';
+import { getObjectStorage } from '../../../../../lib/server/storage';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function PATCH(req: Request, context: RouteContext) {
+  try {
+    assertSameOrigin(req);
+    const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'invoice:write_draft');
+
+    if (!getEntitlements(ctx.effectivePlan).expenses) {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Simple Expense & Receipt Log requires a Pro or Business plan.'
+      );
+    }
+
+    const { id } = await context.params;
+    const validId = parseUuidParam(id);
+    const input = await parseJsonBody(req, ExpenseUpdateSchema, 16_000);
+    const db = await ensureDbReady();
+
+    const updated = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(schema.expenses)
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.id, validId)
+          )
+        )
+        .for('update')
+        .limit(1);
+
+      if (!existing) {
+        throw new ApiError(404, 'not_found', 'Expense not found.');
+      }
+
+      const existingCur = existing.currencyCode.trim().toUpperCase() || 'USD';
+      const nextCur = input.currencyCode ?? existingCur;
+
+      if (existing.rebilledInvoiceId) {
+        if (input.currencyCode && input.currencyCode !== existingCur) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'Cannot change currency on an expense that has already been rebilled.'
+          );
+        }
+        if (input.clientId !== undefined && input.clientId !== existing.clientId) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'Cannot change client on an expense that has already been rebilled.'
+          );
+        }
+      }
+
+      let verifiedClientId = existing.clientId;
+      if (input.clientId !== undefined) {
+        verifiedClientId = await ctx.scoped.assertClientBelongsToOrg(input.clientId);
+      }
+
+      const currentAmt = fromMinorUnits(existing.amountMu, existingCur);
+      const currentTax = fromMinorUnits(existing.taxMu, existingCur);
+      const nextAmt = input.amount ?? currentAmt;
+      const nextTax = input.tax ?? currentTax;
+      if (nextTax > nextAmt) {
+        throw new ApiError(400, 'validation_error', 'Tax paid cannot exceed total expense amount.');
+      }
+      const { amountMu, taxMu } = encodeExpenseAmounts(nextAmt, nextTax, nextCur);
+
+      const [saved] = await tx
+        .update(schema.expenses)
+        .set({
+          ...(input.expenseDate !== undefined ? { expenseDate: input.expenseDate } : {}),
+          ...(input.vendor !== undefined ? { vendor: input.vendor } : {}),
+          ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          currencyCode: nextCur,
+          amountMu,
+          taxMu,
+          ...(input.isBillable !== undefined ? { isBillable: input.isBillable } : {}),
+          clientId: verifiedClientId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.id, validId)
+          )
+        )
+        .returning();
+
+      await writeAuditLog(
+        {
+          organizationId: ctx.organization.id,
+          actorUserId: ctx.user.id,
+          actorType: 'user',
+          actorRole: ctx.role,
+          action: 'expense.updated',
+          entityType: 'expense',
+          entityId: validId,
+          diff: { vendor: saved.vendor, amountMu: saved.amountMu, currencyCode: nextCur },
+          req,
+        },
+        tx
+      );
+
+      return saved;
+    });
+
+    return jsonNoStore({ expense: serializeExpense(updated) });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+export async function DELETE(req: Request, context: RouteContext) {
+  try {
+    assertSameOrigin(req);
+    const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'invoice:write_draft');
+
+    if (!getEntitlements(ctx.effectivePlan).expenses) {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Simple Expense & Receipt Log requires a Pro or Business plan.'
+      );
+    }
+
+    const { id } = await context.params;
+    const validId = parseUuidParam(id);
+    const db = await ensureDbReady();
+
+    const deleted = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .delete(schema.expenses)
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.id, validId)
+          )
+        )
+        .returning();
+
+      if (!row) {
+        throw new ApiError(404, 'not_found', 'Expense not found.');
+      }
+
+      await writeAuditLog(
+        {
+          organizationId: ctx.organization.id,
+          actorUserId: ctx.user.id,
+          actorType: 'user',
+          actorRole: ctx.role,
+          action: 'expense.deleted',
+          entityType: 'expense',
+          entityId: validId,
+          diff: { vendor: row.vendor, amountMu: row.amountMu },
+          req,
+        },
+        tx
+      );
+
+      return row;
+    });
+
+    if (deleted.receiptStorageKey) {
+      await getObjectStorage()
+        .delete(deleted.receiptStorageKey)
+        .catch(() => {});
+    }
+
+    return jsonNoStore({ ok: true });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

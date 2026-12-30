@@ -1,0 +1,944 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  Check,
+  ExternalLink,
+  Loader2,
+  Lock,
+  Paperclip,
+  Plus,
+  Receipt,
+  Search,
+  Trash2,
+  Upload,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { formatCurrency } from '../lib/calculations';
+import { CURRENCIES } from '../lib/types';
+import { useAuthBridge } from './AuthBridgeProvider';
+
+const CATEGORIES = [
+  'Software & Subscriptions',
+  'Travel & Meals',
+  'Office & Equipment',
+  'Contractors & Freelancers',
+  'Marketing & Ads',
+  'Professional Services',
+  'Utilities & Internet',
+  'Materials & Supplies',
+  'Other',
+] as const;
+
+interface ExpenseItem {
+  id: string;
+  expenseDate: string;
+  vendor: string;
+  category: string;
+  description: string;
+  currencyCode: string;
+  amount: number;
+  tax: number;
+  isBillable: boolean;
+  clientId: string | null;
+  clientName: string | null;
+  rebilledInvoiceId: string | null;
+  rebilledInvoiceNumber: string | null;
+  hasReceipt: boolean;
+  receiptFileName: string | null;
+}
+
+interface ExpenseSummary {
+  currencyCode: string;
+  count: number;
+  total: number;
+  tax: number;
+  billableUnbilledCount: number;
+  billableUnbilled: number;
+  receiptCount: number;
+}
+
+interface ClientOption {
+  id: string;
+  name: string;
+}
+
+function symFor(code: string): string {
+  return CURRENCIES.find((c) => c.code === code)?.symbol || '$';
+}
+
+export function ExpensesClient() {
+  const { data: authData, isPending: authPending } = useAuthBridge();
+  const [taxYear, setTaxYear] = useState<number>(() => new Date().getFullYear());
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [billableOnly, setBillableOnly] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const [loading, setLoading] = useState(true);
+  const [planLocked, setPlanLocked] = useState(false);
+  const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
+  const [summaryByCurrency, setSummaryByCurrency] = useState<Record<string, ExpenseSummary>>({});
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [rebilling, setRebilling] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; invoiceId?: string } | null>(null);
+
+  // Add/Edit Modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ExpenseItem | null>(null);
+  const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [formVendor, setFormVendor] = useState('');
+  const [formAmount, setFormAmount] = useState('');
+  const [formTax, setFormTax] = useState('0');
+  const [formCurrency, setFormCurrency] = useState('USD');
+  const [formCategory, setFormCategory] = useState<string>('Software & Subscriptions');
+  const [formDescription, setFormDescription] = useState('');
+  const [formBillable, setFormBillable] = useState(false);
+  const [formClientId, setFormClientId] = useState('');
+  const [formReceiptFile, setFormReceiptFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [modalOpen]);
+
+  const loadData = useCallback(async () => {
+    if (!authData?.user) return;
+    setLoading(true);
+    setError(null);
+    setPlanLocked(false);
+    try {
+      const qs = new URLSearchParams({ taxYear: String(taxYear), regime: 'calendar' });
+      if (categoryFilter !== 'all') qs.set('category', categoryFilter);
+      if (billableOnly) qs.set('billableOnly', 'true');
+      if (search.trim()) qs.set('q', search.trim());
+
+      const [expRes, cliRes] = await Promise.all([
+        fetch(`/api/v1/expenses?${qs.toString()}`, { cache: 'no-store', credentials: 'same-origin' }),
+        fetch('/api/v1/clients', { cache: 'no-store', credentials: 'same-origin' }),
+      ]);
+
+      if (expRes.status === 403) {
+        setPlanLocked(true);
+        return;
+      }
+      if (!expRes.ok) {
+        const j = (await expRes.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message || 'Could not load expenses.');
+      }
+      const expJson = (await expRes.json()) as {
+        expenses?: ExpenseItem[];
+        summaryByCurrency?: Record<string, ExpenseSummary>;
+      };
+      setExpenses(expJson.expenses ?? []);
+      setSummaryByCurrency(expJson.summaryByCurrency ?? {});
+      if (cliRes.ok) {
+        const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
+        setClients(cJson.clients ?? []);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load expenses.');
+    } finally {
+      setLoading(false);
+    }
+  }, [authData?.user, taxYear, categoryFilter, billableOnly, search]);
+
+  useEffect(() => {
+    if (authPending || !authData?.user) return;
+    let active = true;
+    const qs = new URLSearchParams({ taxYear: String(taxYear), regime: 'calendar' });
+    if (categoryFilter !== 'all') qs.set('category', categoryFilter);
+    if (billableOnly) qs.set('billableOnly', 'true');
+    if (search.trim()) qs.set('q', search.trim());
+
+    Promise.all([
+      fetch(`/api/v1/expenses?${qs.toString()}`, { cache: 'no-store', credentials: 'same-origin' }),
+      fetch('/api/v1/clients', { cache: 'no-store', credentials: 'same-origin' }),
+    ])
+      .then(async ([expRes, cliRes]) => {
+        if (!active) return;
+        if (expRes.status === 403) {
+          setPlanLocked(true);
+          return;
+        }
+        if (!expRes.ok) {
+          const j = (await expRes.json().catch(() => ({}))) as { message?: string };
+          throw new Error(j.message || 'Could not load expenses.');
+        }
+        const expJson = (await expRes.json()) as {
+          expenses?: ExpenseItem[];
+          summaryByCurrency?: Record<string, ExpenseSummary>;
+        };
+        if (!active) return;
+        setPlanLocked(false);
+        setError(null);
+        setExpenses(expJson.expenses ?? []);
+        setSummaryByCurrency(expJson.summaryByCurrency ?? {});
+        if (cliRes.ok) {
+          const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
+          if (active) setClients(cJson.clients ?? []);
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Could not load expenses.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authPending, authData?.user, taxYear, categoryFilter, billableOnly, search]);
+
+  const primarySummary = useMemo(() => {
+    const entries = Object.values(summaryByCurrency);
+    if (entries.length === 0) {
+      return { currencyCode: 'USD', count: 0, total: 0, tax: 0, billableUnbilledCount: 0, billableUnbilled: 0, receiptCount: 0 };
+    }
+    return entries.sort((a, b) => b.total - a.total)[0];
+  }, [summaryByCurrency]);
+
+  const openAddModal = () => {
+    setEditing(null);
+    setFormDate(new Date().toISOString().slice(0, 10));
+    setFormVendor('');
+    setFormAmount('');
+    setFormTax('0');
+    setFormCurrency(primarySummary.currencyCode || 'USD');
+    setFormCategory('Software & Subscriptions');
+    setFormDescription('');
+    setFormBillable(false);
+    setFormClientId('');
+    setFormReceiptFile(null);
+    setError(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (exp: ExpenseItem) => {
+    setEditing(exp);
+    setFormDate(exp.expenseDate);
+    setFormVendor(exp.vendor);
+    setFormAmount(String(exp.amount));
+    setFormTax(String(exp.tax));
+    setFormCurrency(exp.currencyCode);
+    setFormCategory(exp.category);
+    setFormDescription(exp.description);
+    setFormBillable(exp.isBillable);
+    setFormClientId(exp.clientId || '');
+    setFormReceiptFile(null);
+    setError(null);
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const amountNum = Number(formAmount);
+    const taxNum = Number(formTax || '0');
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      setError('Enter a valid expense amount greater than 0.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        expenseDate: formDate,
+        vendor: formVendor.trim(),
+        category: formCategory,
+        description: formDescription.trim(),
+        currencyCode: formCurrency,
+        amount: amountNum,
+        tax: Number.isFinite(taxNum) ? taxNum : 0,
+        isBillable: formBillable,
+        clientId: formBillable && formClientId ? formClientId : null,
+      };
+      const url = editing ? `/api/v1/expenses/${encodeURIComponent(editing.id)}` : '/api/v1/expenses';
+      const res = await fetch(url, {
+        method: editing ? 'PATCH' : 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => ({}))) as { expense?: ExpenseItem; message?: string };
+      if (!res.ok || !json.expense) {
+        throw new Error(json.message || 'Could not save expense.');
+      }
+
+      if (formReceiptFile) {
+        const fd = new FormData();
+        fd.append('file', formReceiptFile);
+        const recRes = await fetch(`/api/v1/expenses/${encodeURIComponent(json.expense.id)}/receipt`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          body: fd,
+        });
+        if (!recRes.ok) {
+          const rj = (await recRes.json().catch(() => ({}))) as { message?: string };
+          throw new Error(rj.message || 'Expense saved, but receipt upload failed.');
+        }
+      }
+
+      setModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save expense.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    setDeletingId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/expenses/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message || 'Could not delete expense.');
+      }
+      setConfirmDeleteId(null);
+      setSelectedIds((prev) => prev.filter((x) => x !== id));
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete expense.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleRebill = async () => {
+    if (selectedIds.length === 0) return;
+    setRebilling(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/v1/expenses/rebill', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expenseIds: selectedIds }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        invoiceId?: string;
+        invoiceNumber?: string;
+        message?: string;
+      };
+      if (!res.ok || !json.invoiceId) {
+        throw new Error(json.message || 'Could not rebill selected expenses.');
+      }
+      setSelectedIds([]);
+      setNotice({
+        text: `Created Draft invoice ${json.invoiceNumber || ''} from selected expenses.`,
+        invoiceId: json.invoiceId,
+      });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not rebill selected expenses.');
+    } finally {
+      setRebilling(false);
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  if (authPending) {
+    return (
+      <div className="py-20 text-center text-xs text-[#4C6255] flex items-center justify-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+        <span>Loading workspace...</span>
+      </div>
+    );
+  }
+
+  if (!authData?.user) {
+    return (
+      <div className="max-w-md mx-auto my-12 bg-white border border-[#D4DFD7] rounded-2xl p-8 text-center space-y-4">
+        <div className="w-11 h-11 mx-auto rounded-2xl bg-[#EFF5F0] border border-[#D4DFD7] flex items-center justify-center">
+          <Wallet className="w-5 h-5 text-[#112A1F]" aria-hidden="true" />
+        </div>
+        <h1 className="text-lg font-bold text-[#0D1912]">Sign in to track Expenses</h1>
+        <p className="text-xs text-[#4C6255] leading-relaxed">
+          Log deductible costs, attach PDF/image receipts, and bundle everything straight into your CPA ZIP Pack.
+        </p>
+        <Link
+          href="/login?next=/expenses"
+          className="inline-flex items-center justify-center px-5 h-10 rounded-full bg-[#112A1F] text-[#9FE870] text-xs font-bold hover:bg-[#1B3E2E]"
+        >
+          Sign in
+        </Link>
+      </div>
+    );
+  }
+
+  if (planLocked) {
+    return (
+      <div className="max-w-lg mx-auto my-12 bg-white border border-[#D4DFD7] rounded-2xl p-8 text-center space-y-4">
+        <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center">
+          <Lock className="w-5 h-5 text-amber-800" aria-hidden="true" />
+        </div>
+        <h1 className="text-lg font-bold text-[#0D1912]">Simple Expense &amp; Receipt Log</h1>
+        <p className="text-xs text-[#4C6255] leading-relaxed">
+          Available on Pro ($15/mo or $12/mo yearly) and Business plans. Log expenses, upload PDF/photo receipts, rebill clients in 1 click, and export everything automatically inside your Tax Prep CPA ZIP Pack.
+        </p>
+        <Link
+          href="/pricing?plan=pro"
+          className="inline-flex items-center justify-center px-5 h-10 rounded-full bg-[#112A1F] text-[#9FE870] text-xs font-bold hover:bg-[#1B3E2E]"
+        >
+          Upgrade to Pro
+        </Link>
+      </div>
+    );
+  }
+
+  const years = [new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-[#0D1912]">
+            Expenses &amp; Receipts
+          </h1>
+          <p className="text-xs text-[#4C6255] mt-1">
+            Track deductible costs and attach receipts — bundled automatically inside your Tax Prep CPA ZIP Pack.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <select
+            aria-label="Tax year"
+            value={taxYear}
+            onChange={(e) => setTaxYear(Number(e.target.value))}
+            className="h-10 rounded-full border border-[#D4DFD7] bg-white px-4 text-xs font-semibold text-[#0D1912]"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-1.5 px-5 h-10 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Add Expense</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3 Volt Ledger KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            Total Expenses ({primarySummary.currencyCode})
+          </p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#0D1912] mt-1">
+            {formatCurrency(primarySummary.total, primarySummary.currencyCode, symFor(primarySummary.currencyCode))}
+          </p>
+          <p className="text-[11px] text-[#4A5D52] mt-0.5">
+            {primarySummary.count} {primarySummary.count === 1 ? 'expense' : 'expenses'} logged
+          </p>
+        </div>
+        <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            Rebillable Unbilled
+          </p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#1A6E35] mt-1">
+            {formatCurrency(
+              primarySummary.billableUnbilled,
+              primarySummary.currencyCode,
+              symFor(primarySummary.currencyCode)
+            )}
+          </p>
+          <p className="text-[11px] text-[#4A5D52] mt-0.5">
+            {primarySummary.billableUnbilledCount} ready to invoice
+          </p>
+        </div>
+        <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            Receipts Attached
+          </p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#0D1912] mt-1">
+            {primarySummary.receiptCount}
+          </p>
+          <p className="text-[11px] text-[#4A5D52] mt-0.5">PDF, PNG, JPG &amp; WebP</p>
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+          {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <Check className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+            {notice.text}
+          </span>
+          {notice.invoiceId && (
+            <Link
+              href={`/builder?edit=${encodeURIComponent(notice.invoiceId)}`}
+              className="font-bold underline text-[#112A1F] whitespace-nowrap"
+            >
+              Open Draft Invoice →
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <div className="bg-white border border-[#D4DFD7] rounded-2xl p-3.5 flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search vendor or notes..."
+            className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#D4DFD7] text-xs text-[#0D1912]"
+          />
+        </div>
+        <select
+          aria-label="Filter by category"
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+        >
+          <option value="all">All Categories</option>
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <label className="inline-flex items-center gap-2 px-2 py-1 font-semibold text-[#0D1912] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={billableOnly}
+            onChange={(e) => setBillableOnly(e.target.checked)}
+            className="rounded border-[#D4DFD7]"
+          />
+          <span>Billable only</span>
+        </label>
+      </div>
+
+      {/* Contextual Rebill Bar */}
+      {selectedIds.length > 0 && (
+        <div className="bg-[#112A1F] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="font-semibold">
+            {selectedIds.length} {selectedIds.length === 1 ? 'expense' : 'expenses'} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="px-3 py-1.5 rounded-full text-white/80 hover:text-white cursor-pointer"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              disabled={rebilling}
+              onClick={() => void handleRebill()}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#9FE870] text-[#0B1F16] font-bold hover:bg-[#B1F087] cursor-pointer disabled:opacity-50"
+            >
+              {rebilling ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Receipt className="w-3.5 h-3.5" aria-hidden="true" />}
+              <span>Rebill Selected to Invoice</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* List */}
+      <div className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden">
+        {loading ? (
+          <div className="p-10 text-center text-xs text-[#4C6255]">Loading expenses...</div>
+        ) : expenses.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <p className="text-sm font-bold text-[#0D1912]">No expenses logged for {taxYear}</p>
+            <p className="text-xs text-[#4C6255]">
+              Add your first receipt to track deductions and bundle into your CPA ZIP Pack.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Cards */}
+            <div className="sm:hidden divide-y divide-[#E7EEE9]">
+              {expenses.map((exp) => (
+                <div key={exp.id} className="p-4 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      {exp.isBillable && !exp.rebilledInvoiceId && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(exp.id)}
+                          onChange={() => toggleSelect(exp.id)}
+                          aria-label={`Select ${exp.vendor}`}
+                          className="mt-0.5 rounded"
+                        />
+                      )}
+                      <div>
+                        <p className="font-bold text-[#0D1912]">{exp.vendor}</p>
+                        <p className="text-[11px] text-[#4C6255]">{exp.expenseDate} · {exp.category}</p>
+                      </div>
+                    </div>
+                    <p className="font-mono font-bold tabular-nums text-[#0D1912]">
+                      {formatCurrency(exp.amount, exp.currencyCode, symFor(exp.currencyCode))}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {exp.hasReceipt && (
+                      <a
+                        href={`/api/v1/expenses/${encodeURIComponent(exp.id)}/receipt`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#1A6E35] font-semibold"
+                      >
+                        <Paperclip className="w-3 h-3" aria-hidden="true" />
+                        <span>Receipt</span>
+                      </a>
+                    )}
+                    {exp.rebilledInvoiceId && (
+                      <Link
+                        href={`/builder?edit=${encodeURIComponent(exp.rebilledInvoiceId)}`}
+                        className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
+                      >
+                        Rebilled {exp.rebilledInvoiceNumber || ''}
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(exp)}
+                      className="text-slate-700 font-semibold ml-auto cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-[#F5F8F5] border-b border-[#E7EEE9] font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                  <tr>
+                    <th className="py-3 px-4 w-8" />
+                    <th className="py-3 px-3">Date</th>
+                    <th className="py-3 px-3">Vendor</th>
+                    <th className="py-3 px-3">Category</th>
+                    <th className="py-3 px-3">Client / Status</th>
+                    <th className="py-3 px-3 text-right">Amount</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFF5F0]">
+                  {expenses.map((exp) => (
+                    <tr key={exp.id} className="hover:bg-[#F5F8F5]">
+                      <td className="py-3 px-4">
+                        {exp.isBillable && !exp.rebilledInvoiceId ? (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(exp.id)}
+                            onChange={() => toggleSelect(exp.id)}
+                            aria-label={`Select ${exp.vendor}`}
+                            className="rounded border-[#D4DFD7]"
+                          />
+                        ) : null}
+                      </td>
+                      <td className="py-3 px-3 font-mono tabular-nums text-[#4C6255] whitespace-nowrap">
+                        {exp.expenseDate}
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-[#0D1912]">
+                        <div>{exp.vendor}</div>
+                        {exp.description && (
+                          <div className="text-[11px] font-normal text-[#4C6255] truncate max-w-[220px]">
+                            {exp.description}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-[#4C6255] whitespace-nowrap">{exp.category}</td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {exp.rebilledInvoiceId ? (
+                          <Link
+                            href={`/builder?edit=${encodeURIComponent(exp.rebilledInvoiceId)}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
+                          >
+                            <span>Rebilled {exp.rebilledInvoiceNumber || ''}</span>
+                            <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                          </Link>
+                        ) : exp.isBillable ? (
+                          <span className="inline-flex px-2 py-0.5 rounded-full bg-[#E8F8DC] border border-[#DCE6DF] text-[#112A1F] text-[10px] font-semibold">
+                            Billable{exp.clientName ? ` · ${exp.clientName}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[#0D1912] whitespace-nowrap">
+                        {formatCurrency(exp.amount, exp.currencyCode, symFor(exp.currencyCode))}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          {exp.hasReceipt && (
+                            <a
+                              href={`/api/v1/expenses/${encodeURIComponent(exp.id)}/receipt`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={exp.receiptFileName || 'View receipt'}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#D4DFD7] bg-white text-[#1A6E35] hover:bg-[#F5F8F5] text-[11px] font-semibold"
+                            >
+                              <Paperclip className="w-3 h-3" aria-hidden="true" />
+                              <span>Receipt</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(exp)}
+                            className="px-2 py-1 rounded-lg text-slate-700 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          {confirmDeleteId === exp.id ? (
+                            <button
+                              type="button"
+                              disabled={deletingId === exp.id}
+                              onClick={() => void handleDelete(exp.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              {deletingId === exp.id ? 'Deleting...' : 'Confirm'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${exp.vendor}`}
+                              onClick={() => setConfirmDeleteId(exp.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Add / Edit Expense Modal */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#112A1F]/40 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="expense-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-lg bg-white border border-[#DCE6DF] rounded-2xl shadow-xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#F5F8F5] border-b border-[#DCE6DF] flex items-center justify-between">
+              <h2 id="expense-modal-title" className="text-sm font-bold text-[#112A1F]">
+                {editing ? 'Edit Expense' : 'Add Expense'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setModalOpen(false)}
+                className="p-1 rounded-lg text-slate-500 hover:text-[#112A1F] cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="exp-date" className="block font-semibold text-[#0D1912]">Date</label>
+                  <input
+                    id="exp-date"
+                    type="date"
+                    required
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="exp-vendor" className="block font-semibold text-[#0D1912]">Vendor</label>
+                  <input
+                    id="exp-vendor"
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={formVendor}
+                    onChange={(e) => setFormVendor(e.target.value)}
+                    placeholder="Figma, AWS, Delta..."
+                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="exp-amount" className="block font-semibold text-[#0D1912]">Amount</label>
+                  <input
+                    id="exp-amount"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={formAmount}
+                    onChange={(e) => setFormAmount(e.target.value)}
+                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="exp-tax" className="block font-semibold text-[#0D1912]">Tax Paid</label>
+                  <input
+                    id="exp-tax"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formTax}
+                    onChange={(e) => setFormTax(e.target.value)}
+                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="exp-currency" className="block font-semibold text-[#0D1912]">Currency</label>
+                  <select
+                    id="exp-currency"
+                    value={formCurrency}
+                    onChange={(e) => setFormCurrency(e.target.value)}
+                    className="w-full rounded-lg border border-[#D4DFD7] bg-white px-2 py-2"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="exp-category" className="block font-semibold text-[#0D1912]">Category</label>
+                <select
+                  id="exp-category"
+                  value={formCategory}
+                  onChange={(e) => setFormCategory(e.target.value)}
+                  className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="exp-desc" className="block font-semibold text-[#0D1912]">Notes (optional)</label>
+                <input
+                  id="exp-desc"
+                  type="text"
+                  maxLength={1000}
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  placeholder="Project reference or tax note"
+                  className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] space-y-2.5">
+                <label className="flex items-center gap-2 font-semibold text-[#112A1F] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formBillable}
+                    onChange={(e) => setFormBillable(e.target.checked)}
+                    className="rounded border-[#D4DFD7]"
+                  />
+                  <span>Billable to a client?</span>
+                </label>
+                {formBillable && (
+                  <select
+                    aria-label="Assign client"
+                    value={formClientId}
+                    onChange={(e) => setFormClientId(e.target.value)}
+                    className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2"
+                  >
+                    <option value="">Choose a client...</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] cursor-pointer">
+                <Upload className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
+                <span className="truncate text-[#0D1912]">
+                  {formReceiptFile
+                    ? formReceiptFile.name
+                    : editing?.hasReceipt
+                      ? `Replace receipt (${editing.receiptFileName || 'attached'})`
+                      : 'Attach receipt (PDF, PNG, JPG, WebP · max 5 MB)'}
+                </span>
+                <input
+                  type="file"
+                  accept="application/pdf,image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={(e) => setFormReceiptFile(e.target.files?.[0] ?? null)}
+                />
+              </label>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 h-9 rounded-full border border-[#D4DFD7] text-[#0D1912] font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  <span>{editing ? 'Save Changes' : 'Save Expense'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -78,6 +78,13 @@
       "when": 1798538083009,
       "tag": "0010_wave1_autopilot_core",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798634788886,
+      "tag": "0011_wave3_expenses",
+      "breakpoints": true
     }
   ]
 }

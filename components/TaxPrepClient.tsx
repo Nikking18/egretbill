@@ -127,6 +127,16 @@ interface TaxSummaryResponse {
     label: string;
   };
   byCurrency: Record<string, CurrencyTaxSummary>;
+  expensesByCurrency?: Record<
+    string,
+    {
+      currencyCode: string;
+      count: number;
+      total: number;
+      tax: number;
+      receiptCount: number;
+    }
+  >;
   invoiceCount: number;
   businessProfileSummary?: {
     name: string;
@@ -763,6 +773,56 @@ export function TaxPrepClient() {
           </Link>
         </section>
       ) : (
+        <div className="space-y-6">
+          {(() => {
+            const exp = summary?.expensesByCurrency?.[activeCode];
+            const loggedExpenses = exp?.total ?? 0;
+            const collectedCash = activeCurrency.collectedCash ?? 0;
+            const estimatedNet = collectedCash - loggedExpenses;
+            const receiptCount = exp?.receiptCount ?? 0;
+            return (
+              <section
+                aria-label="Deductible Expenses and Net Estimate"
+                className="bg-white border border-[#D4DFD7] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                      Logged Expenses ({activeCode})
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
+                      {formatCurrency(loggedExpenses, activeCode, activeCode)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                      Estimated Net Income
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#1A6E35] mt-0.5">
+                      {formatCurrency(estimatedNet, activeCode, activeCode)}
+                    </p>
+                    <p className="text-[11px] text-[#4A5D52]">Collected cash minus expenses</p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                      Receipts Attached
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
+                      {receiptCount}
+                    </p>
+                    <p className="text-[11px] text-[#4A5D52]">Bundled with expenses.csv in ZIP</p>
+                  </div>
+                </div>
+                <Link
+                  href="/expenses"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] text-xs font-semibold text-[#112A1F] whitespace-nowrap shrink-0"
+                >
+                  <span>Open Expenses →</span>
+                </Link>
+              </section>
+            );
+          })()}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Quarterly + Client Annual Table */}
           <div className="lg:col-span-8 space-y-6">
@@ -983,6 +1043,7 @@ export function TaxPrepClient() {
               </div>
             </section>
           </div>
+        </div>
         </div>
       )}
 

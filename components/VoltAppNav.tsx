@@ -21,6 +21,7 @@ import {
   Plus,
   Receipt,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuthBridge } from './AuthBridgeProvider';
@@ -35,6 +36,7 @@ export type VoltAppNavSection =
   | 'dashboard'
   | 'autopilot'
   | 'tax-prep'
+  | 'expenses'
   | 'workspaces'
   | 'builder'
   | 'saved'
@@ -113,6 +115,7 @@ const PRIMARY_LINKS: SidebarItem[] = [
 
 const MORE_KEYS = new Set<VoltAppNavSection>([
   'tax-prep',
+  'expenses',
   'settings',
   'billing',
   'team',
@@ -124,6 +127,7 @@ const MORE_KEYS = new Set<VoltAppNavSection>([
 function buildMoreLinks(showBuilderExtras: boolean, workspaceCount: number): SidebarItem[] {
   const items: SidebarItem[] = [
     { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep', icon: FileText },
+    { key: 'expenses', href: '/expenses', label: 'Expenses', icon: Wallet },
     {
       key: 'settings',
       href: '/builder?tab=settings',
