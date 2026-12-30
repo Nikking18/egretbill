@@ -5,16 +5,20 @@ import Link from 'next/link';
 import {
   AlertCircle,
   Archive,
+  ArrowLeftRight,
   ArrowRight,
   Bell,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   ExternalLink,
   FileText,
   Loader2,
   Pause,
   Play,
+  Plus,
   Receipt,
   RefreshCw,
   Save,
@@ -236,6 +240,7 @@ export function ArDashboardPanel() {
   const [error, setError] = useState<string | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState<string>('');
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
+  const [showMoreReports, setShowMoreReports] = useState(false);
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [ftuDismissed, setFtuDismissed] = useState(false);
@@ -352,7 +357,7 @@ export function ArDashboardPanel() {
       void loadReminderConfig();
       void loadWorkspacePlan();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load Money-in-Flight pipeline.');
+      setError(err instanceof Error ? err.message : 'Unable to load your overview.');
     } finally {
       setLoading(false);
     }
@@ -408,7 +413,7 @@ export function ArDashboardPanel() {
         void loadWorkspacePlan();
       } catch (err) {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to load Money-in-Flight pipeline.');
+        setError(err instanceof Error ? err.message : 'Unable to load your overview.');
       } finally {
         if (active) setLoading(false);
       }
@@ -614,7 +619,7 @@ export function ArDashboardPanel() {
     return (
       <div className="flex items-center justify-center py-20 text-[#4A5D52] gap-2.5 text-sm font-medium">
         <Loader2 className="w-4 h-4 animate-spin text-[#112A1F]" aria-hidden="true" />
-        <span>Loading Money-in-Flight pipeline...</span>
+        <span>Loading your overview...</span>
       </div>
     );
   }
@@ -626,10 +631,10 @@ export function ArDashboardPanel() {
           <CalendarClock className="w-6 h-6" aria-hidden="true" />
         </div>
         <h1 className="font-display text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] mb-2">
-          Sign in to open Money-in-Flight
+          Sign in to see your Overview
         </h1>
         <p className="text-sm text-[#4A5D52] mb-6 leading-relaxed">
-          Track live receivables, overdue aging by currency, 6-month cash velocity, and recurring retainers across your workspace.
+          See what&apos;s unpaid, what&apos;s overdue, and what you&apos;ve been paid across your workspace.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Link
@@ -668,24 +673,30 @@ export function ArDashboardPanel() {
     amount: activeEntry?.paidLast30Days ?? 0,
   };
   const feeSavings = activeEntry?.feeSavingsLast6m ?? 0;
+  const overdueTotal =
+    (activeEntry?.buckets?.['1-30']?.amount ?? 0) +
+    (activeEntry?.buckets?.['31-60']?.amount ?? 0) +
+    (activeEntry?.buckets?.['61-90']?.amount ?? 0) +
+    (activeEntry?.buckets?.['90+']?.amount ?? 0);
+  const overdueCount = activeEntry?.overdueCount ?? 0;
   const monthlySeries = activeEntry?.monthlySettled ?? [];
   const maxMonthly = Math.max(1, ...monthlySeries.map((m) => m.amount));
 
   return (
     <div className="space-y-6">
-      {/* Header Row with Single-Currency Switcher & Bold Kept Badge */}
+      {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <div className="space-y-1">
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.035em] text-[#0D1912] leading-none">
-            Money-in-Flight
+            Overview
           </h1>
-          <span className="font-mono text-[11px] text-[#4A5D52]">
-            {aging?.asOfDate ? `As of ${aging.asOfDate}` : 'Live AR ledger'} · Currencies never mixed
-          </span>
+          <p className="text-sm text-[#4A5D52]">
+            See what&apos;s unpaid, what&apos;s overdue, and what you&apos;ve been paid.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {currencyRows.length > 0 && (
+          {currencyRows.length > 1 && (
             <div className="inline-flex items-center gap-1.5 bg-white border border-[#D4DFD7] rounded-full px-3 h-10">
               <span className="w-2 h-2 rounded-full bg-[#1A6E35]" aria-hidden="true" />
               <label htmlFor="dashboard-currency" className="sr-only">
@@ -712,10 +723,10 @@ export function ArDashboardPanel() {
               <ShieldCheck className="w-3.5 h-3.5 stroke-[2.25]" aria-hidden="true" />
             </span>
             <span className="text-sm font-extrabold text-[#9FE870] tabular-nums">
-              +{formatCurrency(feeSavings, activeCode, activeSym)} kept (6M)
+              +{formatCurrency(feeSavings, activeCode, activeSym)} saved
             </span>
             <span className="hidden sm:inline w-px h-3.5 bg-[rgba(203,224,210,0.28)]" aria-hidden="true" />
-            <span className="hidden sm:inline text-xs text-[#CBE0D2]">vs 3.5% apps</span>
+            <span className="hidden sm:inline text-xs text-[#CBE0D2]">$0 fee savings</span>
           </div>
 
           <button
@@ -768,112 +779,122 @@ export function ArDashboardPanel() {
         </div>
       )}
 
-      {/* 4-Stage Interactive Horizontal Pipeline */}
-      <section
-        aria-label="Invoice cash pipeline"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_20px_1fr_20px_1fr_20px_1.08fr] gap-3 lg:gap-0 items-stretch"
-      >
-        <button
-          type="button"
-          onClick={() => setStageFilter(stageFilter === 'drafting' ? 'all' : 'drafting')}
-          className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
-            stageFilter === 'drafting'
-              ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
-              : 'border-[#D4DFD7] hover:border-[#112A1F]'
+      {/* 3 Plain-English Money Cards */}
+      <section aria-label="Money summary" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-2xl bg-white border border-[#D4DFD7] p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#4A5D52]">Unpaid</span>
+            <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912] tabular-nums">
+              {activeEntry?.openInvoicesCount ?? 0} open
+            </span>
+          </div>
+          <p className="font-display text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums">
+            {formatCurrency(activeEntry?.totalOutstanding ?? 0, activeCode, activeSym)}
+          </p>
+        </div>
+
+        <div
+          className={`rounded-2xl border p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.04)] ${
+            overdueCount > 0
+              ? 'bg-[#FDF4F3] border-[#F2C6C2]'
+              : 'bg-white border-[#D4DFD7]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4A5D52]">
-              01 · Drafting
+            <span
+              className={`text-xs font-bold ${
+                overdueCount > 0 ? 'text-[#991B1B]' : 'text-[#4A5D52]'
+              }`}
+            >
+              Overdue
             </span>
-            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912]">
-              {draftingStage.count}
+            <span
+              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full tabular-nums ${
+                overdueCount > 0
+                  ? 'bg-[#FDECE9] text-[#B91C1C]'
+                  : 'bg-[#EBF9E1] text-[#1A6E35]'
+              }`}
+            >
+              {overdueCount > 0 ? `${overdueCount} overdue` : 'All on time'}
             </span>
           </div>
-          <p className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-            {formatCurrency(draftingStage.amount, activeCode, activeSym)}
+          <p
+            className={`font-display text-3xl font-extrabold tracking-[-0.03em] tabular-nums ${
+              overdueCount > 0 ? 'text-[#991B1B]' : 'text-[#0D1912]'
+            }`}
+          >
+            {formatCurrency(overdueTotal, activeCode, activeSym)}
           </p>
-        </button>
-
-        <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
-          <ArrowRight className="w-4 h-4" />
         </div>
 
-        <button
-          type="button"
-          onClick={() => setStageFilter(stageFilter === 'sent' ? 'all' : 'sent')}
-          className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
-            stageFilter === 'sent'
-              ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
-              : 'border-[#D4DFD7] hover:border-[#112A1F]'
-          }`}
-        >
+        <div className="rounded-2xl bg-[#112A1F] border border-[#112A1F] text-white p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.06)]">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4A5D52]">
-              02 · Sent
-            </span>
-            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912]">
-              {sentStage.count}
+            <span className="text-xs font-bold text-[#CBE0D2]">Paid (Last 30 Days)</span>
+            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#9FE870] text-[#0B1F16]">
+              0% platform fee
             </span>
           </div>
-          <p className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-            {formatCurrency(sentStage.amount, activeCode, activeSym)}
+          <p className="font-display text-3xl font-extrabold tracking-[-0.03em] text-white tabular-nums">
+            {formatCurrency(activeEntry?.paidLast30Days ?? 0, activeCode, activeSym)}
           </p>
-        </button>
-
-        <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
-          <ArrowRight className="w-4 h-4" />
         </div>
+      </section>
 
-        <button
-          type="button"
-          onClick={() => setStageFilter(stageFilter === 'viewed' ? 'all' : 'viewed')}
-          className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
-            stageFilter === 'viewed'
-              ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
-              : 'border-[#D4DFD7] hover:border-[#112A1F]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#1A6E35]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1A6E35]" aria-hidden="true" />
-              03 · Viewed Live
+      {/* 3 Beginner Quick-Action Buttons */}
+      <section aria-label="Quick actions" className="space-y-2.5">
+        <h2 className="text-sm font-bold text-[#0D1912]">What would you like to do?</h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Link
+            href="/builder"
+            className="group rounded-2xl bg-white border border-[#D4DFD7] hover:border-[#112A1F] p-4 flex items-start gap-3 transition-colors shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
+          >
+            <span className="w-9 h-9 rounded-xl bg-[#9FE870] text-[#0B1F16] flex items-center justify-center shrink-0">
+              <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
             </span>
-            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EBF9E1] text-[#112A1F]">
-              {viewedStage.count}
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-[#0D1912] group-hover:text-[#1A6E35]">
+                Create an Invoice
+              </span>
+              <span className="block text-xs text-[#4A5D52] mt-0.5 leading-relaxed">
+                Build and download a clean PDF in 60 seconds
+              </span>
             </span>
-          </div>
-          <p className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-            {formatCurrency(viewedStage.amount, activeCode, activeSym)}
-          </p>
-        </button>
+          </Link>
 
-        <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
-          <ArrowRight className="w-4 h-4" />
+          <Link
+            href="/autopilot"
+            className="group rounded-2xl bg-white border border-[#D4DFD7] hover:border-[#112A1F] p-4 flex items-start gap-3 transition-colors shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
+          >
+            <span className="w-9 h-9 rounded-xl bg-[#EFF5F0] text-[#112A1F] flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-[#0D1912] group-hover:text-[#1A6E35]">
+                Draft from Email or Notes
+              </span>
+              <span className="block text-xs text-[#4A5D52] mt-0.5 leading-relaxed">
+                Paste rough job notes and let Autopilot draft it
+              </span>
+            </span>
+          </Link>
+
+          <Link
+            href="/autopilot?tab=match"
+            className="group rounded-2xl bg-white border border-[#D4DFD7] hover:border-[#112A1F] p-4 flex items-start gap-3 transition-colors shadow-[0_1px_2px_rgba(13,25,18,0.03)]"
+          >
+            <span className="w-9 h-9 rounded-xl bg-[#EFF5F0] text-[#112A1F] flex items-center justify-center shrink-0">
+              <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-[#0D1912] group-hover:text-[#1A6E35]">
+                Match a Bank Payment
+              </span>
+              <span className="block text-xs text-[#4A5D52] mt-0.5 leading-relaxed">
+                Drop a bank CSV or Interac/Zelle email to mark paid
+              </span>
+            </span>
+          </Link>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setStageFilter('all')}
-          className="text-left rounded-xl p-4 bg-[#112A1F] border-[1.5px] border-[#112A1F] text-white flex flex-col justify-between min-h-[104px] cursor-pointer hover:bg-[#163628] transition-colors"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#9FE870]">
-              04 · Settled (6M)
-            </span>
-            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded bg-[#9FE870] text-[#0B1F16]">
-              $0 FEE
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-extrabold tracking-[-0.03em] text-white tabular-nums">
-              {formatCurrency(settledStage.amount, activeCode, activeSym)}
-            </span>
-            <span className="font-mono text-[10px] text-[#CBE0D2]">
-              {settledStage.count} paid
-            </span>
-          </div>
-        </button>
       </section>
 
       {/* Dismissible 3-item First-Time Setup Checklist */}
@@ -939,10 +960,8 @@ export function ArDashboardPanel() {
         </section>
       )}
 
-      {/* Split Operational Grid: Live Receivables Left / Aging + Cash Velocity Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left: Live Receivables & Signed Estimates */}
-        <section className="lg:col-span-7 space-y-5">
+      {/* Open & Recent Invoices + Signed Estimates */}
+      <section className="space-y-5">
           {activeEntry?.signedEstimates && activeEntry.signedEstimates.length > 0 && (
             <div className="bg-[#EBF9E1] border border-[#B7E999] rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -991,10 +1010,10 @@ export function ArDashboardPanel() {
             <div className="px-5 py-4 border-b border-[#E7EEE9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
-                  Live Receivables &amp; Drafts
+                  Open &amp; Recent Invoices
                 </h2>
                 <p className="text-xs text-[#4A5D52] mt-0.5">
-                  Sorted by urgency: overdue first, then viewed live, then drafts.
+                  Overdue invoices show first so you know what to follow up on.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1" role="group" aria-label="Filter invoices">
@@ -1125,10 +1144,148 @@ export function ArDashboardPanel() {
               </div>
             )}
           </div>
-        </section>
+      </section>
 
-        {/* Right: Diagonal-Hatched AR Aging + Pure-SVG 6M Cash Velocity */}
-        <section className="lg:col-span-5 space-y-5">
+      {/* Collapsible More Reports & Automation Section */}
+      <section
+        aria-label="More Reports and Automation"
+        className="rounded-2xl bg-white border border-[#D4DFD7] overflow-hidden"
+      >
+        <button
+          type="button"
+          aria-expanded={showMoreReports}
+          onClick={() => setShowMoreReports((prev) => !prev)}
+          className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F5F8F5] transition-colors cursor-pointer"
+        >
+          <div>
+            <h2 className="font-display text-base font-bold text-[#0D1912]">
+              More Reports &amp; Automation
+            </h2>
+            <p className="text-xs text-[#4A5D52] mt-0.5">
+              {showMoreReports
+                ? 'Hide detailed reports, recurring schedules & reminder settings'
+                : 'Show detailed reports, recurring schedules & reminder settings'}
+            </p>
+          </div>
+          {showMoreReports ? (
+            <ChevronUp className="w-4 h-4 text-[#4A5D52] shrink-0" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-[#4A5D52] shrink-0" aria-hidden="true" />
+          )}
+        </button>
+
+        {showMoreReports && (
+          <div className="p-5 pt-2 space-y-5 border-t border-[#E7EEE9] bg-[#FBFDFB]">
+            {/* 4-Stage Interactive Horizontal Pipeline */}
+            <div
+              aria-label="Invoice cash pipeline"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_20px_1fr_20px_1fr_20px_1.08fr] gap-3 lg:gap-0 items-stretch pt-2"
+            >
+              <button
+                type="button"
+                onClick={() => setStageFilter(stageFilter === 'drafting' ? 'all' : 'drafting')}
+                className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
+                  stageFilter === 'drafting'
+                    ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
+                    : 'border-[#D4DFD7] hover:border-[#112A1F]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4A5D52]">
+                    01 · Drafting
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912]">
+                    {draftingStage.count}
+                  </span>
+                </div>
+                <p className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
+                  {formatCurrency(draftingStage.amount, activeCode, activeSym)}
+                </p>
+              </button>
+
+              <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
+                <ArrowRight className="w-4 h-4" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStageFilter(stageFilter === 'sent' ? 'all' : 'sent')}
+                className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
+                  stageFilter === 'sent'
+                    ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
+                    : 'border-[#D4DFD7] hover:border-[#112A1F]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4A5D52]">
+                    02 · Sent
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F0] text-[#0D1912]">
+                    {sentStage.count}
+                  </span>
+                </div>
+                <p className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
+                  {formatCurrency(sentStage.amount, activeCode, activeSym)}
+                </p>
+              </button>
+
+              <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
+                <ArrowRight className="w-4 h-4" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStageFilter(stageFilter === 'viewed' ? 'all' : 'viewed')}
+                className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
+                  stageFilter === 'viewed'
+                    ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
+                    : 'border-[#D4DFD7] hover:border-[#112A1F]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#1A6E35]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1A6E35]" aria-hidden="true" />
+                    03 · Viewed Live
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EBF9E1] text-[#112A1F]">
+                    {viewedStage.count}
+                  </span>
+                </div>
+                <p className="text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
+                  {formatCurrency(viewedStage.amount, activeCode, activeSym)}
+                </p>
+              </button>
+
+              <div className="hidden lg:flex items-center justify-center text-[#8EA396]" aria-hidden="true">
+                <ArrowRight className="w-4 h-4" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStageFilter('all')}
+                className="text-left rounded-xl p-4 bg-[#112A1F] border-[1.5px] border-[#112A1F] text-white flex flex-col justify-between min-h-[104px] cursor-pointer hover:bg-[#163628] transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#9FE870]">
+                    04 · Settled (6M)
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded bg-[#9FE870] text-[#0B1F16]">
+                    $0 FEE
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline justify-between gap-2">
+                  <span className="text-2xl font-extrabold tracking-[-0.03em] text-white tabular-nums">
+                    {formatCurrency(settledStage.amount, activeCode, activeSym)}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#CBE0D2]">
+                    {settledStage.count} paid
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {/* AR Aging + 6M Cash Velocity side-by-side */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* AR Aging Breakdown */}
           <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5 space-y-4">
             <div className="flex items-baseline justify-between gap-2">
@@ -1271,8 +1428,7 @@ export function ArDashboardPanel() {
               </div>
             )}
           </div>
-        </section>
-      </div>
+        </div>
 
       {/* Active Recurring Schedules */}
       <section aria-label="Recurring invoice schedules" className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden">
@@ -1646,6 +1802,9 @@ export function ArDashboardPanel() {
             <span>Save Reminder Schedule</span>
           </button>
         </div>
+      </section>
+          </div>
+        )}
       </section>
     </div>
   );

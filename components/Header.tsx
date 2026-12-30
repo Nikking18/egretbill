@@ -46,6 +46,7 @@ export interface HeaderProps {
   onNewInvoiceClick?: () => void;
   onShowPrivacyModal?: () => void;
   onStartTour?: () => void;
+  hideDesktopTabs?: boolean;
 }
 
 export function Header({
@@ -63,6 +64,7 @@ export function Header({
   onSignOut,
   onShowPrivacyModal,
   onStartTour,
+  hideDesktopTabs = false,
 }: HeaderProps) {
   const { t } = useTranslation();
   const guideA11y = GUIDE_BUTTON_A11Y.en;
@@ -124,7 +126,9 @@ export function Header({
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link
               href="/"
-              className="flex items-center gap-2 sm:gap-2.5 hover:opacity-90 transition-opacity cursor-pointer min-w-0 focus-visible:outline-[#9FE870]"
+              className={`${
+                hideDesktopTabs ? 'flex lg:hidden' : 'flex'
+              } items-center gap-2 sm:gap-2.5 hover:opacity-90 transition-opacity cursor-pointer min-w-0 focus-visible:outline-[#9FE870]`}
             >
               <BrandMark variant="dark" size={26} />
               <div className="min-w-0">
@@ -179,7 +183,9 @@ export function Header({
             {isCloud && (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center justify-center gap-1.5 text-[#CBE0D2] hover:text-[#9FE870] font-semibold text-[11px] sm:text-xs rounded-lg px-2 py-1.5 min-h-[34px] sm:min-h-[32px] transition-colors shrink-0 whitespace-nowrap focus-visible:outline-[#9FE870]"
+                className={`${
+                  hideDesktopTabs ? 'inline-flex lg:hidden' : 'inline-flex'
+                } items-center justify-center gap-1.5 text-[#CBE0D2] hover:text-[#9FE870] font-semibold text-[11px] sm:text-xs rounded-lg px-2 py-1.5 min-h-[34px] sm:min-h-[32px] transition-colors shrink-0 whitespace-nowrap focus-visible:outline-[#9FE870]`}
               >
                 <LayoutDashboard className="hidden sm:inline w-3.5 h-3.5 text-[#9FE870] shrink-0" aria-hidden="true" />
                 <span>Dashboard</span>
@@ -217,7 +223,11 @@ export function Header({
         </div>
 
         {/* Workspace Tab Navigation with Mobile Horizontal Scroll Cue */}
-        <div className="relative border-t border-[rgba(203,224,210,0.12)]">
+        <div
+          className={`relative border-t border-[rgba(203,224,210,0.12)] ${
+            hideDesktopTabs ? 'lg:hidden' : ''
+          }`}
+        >
           <nav
             ref={tabsNavRef}
             aria-label="Workspace sections"

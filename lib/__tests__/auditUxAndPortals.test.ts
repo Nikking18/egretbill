@@ -40,6 +40,7 @@ import PublicStatementPage from '../../app/s/[token]/page';
 import { ArDashboardPanel } from '../../components/ArDashboardPanel';
 import { PaymentFeeCalculator } from '../../components/PaymentFeeCalculator';
 import { PrivacyModal } from '../../components/PrivacyBanner';
+import { VoltAppNav } from '../../components/VoltAppNav';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import * as deliveryMod from '../server/delivery';
 import * as statementsMod from '../server/statements';
@@ -95,7 +96,7 @@ describe('Milestone M3: App UX, Auth-Gating, Portals & Confirmation Dialogs', ()
     });
     const pendingHtml = renderToStaticMarkup(React.createElement(ArDashboardPanel));
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(pendingHtml).toContain('Loading Money-in-Flight pipeline...');
+    expect(pendingHtml).toContain('Loading your overview...');
 
     // Verify source gates fetches on authPending & !authData?.user and shows concise Pro nudge on Free
     const arSrc = readFileSync(path.join(REPO_ROOT, 'components/ArDashboardPanel.tsx'), 'utf8');
@@ -185,5 +186,30 @@ describe('Milestone M3: App UX, Auth-Gating, Portals & Confirmation Dialogs', ()
     expect(teamSrc).toContain('confirm-remove-member-title');
     expect(teamSrc).toContain("e.key === 'Escape'");
     expect(teamSrc).toContain('cancelRemoveBtnRef.current?.focus()');
+  });
+
+  it('VoltAppNav exposes the 4 everyday links, + New Invoice, and collapsible More section', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(VoltAppNav, { active: 'dashboard', newInvoiceHref: '/builder' })
+    );
+    expect(html).toContain('New Invoice');
+    expect(html).toContain('Overview');
+    expect(html).toContain('Invoices');
+    expect(html).toContain('Clients');
+    expect(html).toContain('Autopilot');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('>More<');
+    expect(html).not.toContain('All Client Workspaces');
+
+    // Auto-expands More when active route lives inside More
+    const expandedHtml = renderToStaticMarkup(
+      React.createElement(VoltAppNav, { active: 'tax-prep', workspaceCount: 2 })
+    );
+    expect(expandedHtml).toContain('aria-expanded="true"');
+    expect(expandedHtml).toContain('Tax Prep');
+    expect(expandedHtml).toContain('Business Settings');
+    expect(expandedHtml).toContain('Billing &amp; Plan');
+    expect(expandedHtml).toContain('Team &amp; Approvals');
+    expect(expandedHtml).toContain('All Client Workspaces');
   });
 });

@@ -35,7 +35,7 @@ import {
 } from '../../../lib/billing/promo';
 import type { WorkspaceApiResponse } from '../../../lib/repo/types';
 import { SiteFooter } from '../../../components/SiteFooter';
-import { VoltAppNav } from '../../../components/VoltAppNav';
+import { VoltAppShell } from '../../../components/VoltAppNav';
 import {
   trackBeginCheckout,
   trackPurchaseOnce,
@@ -638,9 +638,11 @@ function BillingSettingsContent() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F8F5] text-[#0D1912]">
-      <VoltAppNav active="billing" />
-
+    <VoltAppShell
+      active="billing"
+      workspaceCount={workspace.workspaces?.length ?? 0}
+      footer={<SiteFooter />}
+    >
       <main id="main-content" className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">
@@ -1396,9 +1398,7 @@ function BillingSettingsContent() {
           </div>
         </div>
       )}
-
-      <SiteFooter />
-    </div>
+    </VoltAppShell>
   );
 }
 

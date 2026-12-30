@@ -24,6 +24,7 @@ import { BusinessSettings } from './BusinessSettings';
 import { BackupRestore } from './BackupRestore';
 import { FeedbackWidget } from './FeedbackWidget';
 import { SiteFooter } from './SiteFooter';
+import { VoltAppSidebar } from './VoltAppNav';
 import { useAutoBackupScheduler } from '../hooks/useAutoBackupScheduler';
 import { useRepository } from '../hooks/useRepository';
 import { useTranslation } from '../lib/i18n/LanguageContext';
@@ -291,9 +292,11 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         }
       : undefined;
 
-  return (
+  const isCloud = ws.mode === 'cloud';
+
+  const workspaceBody = (
     <div
-      className={`min-h-screen text-[#0D1912] font-sans flex flex-col ${
+      className={`min-h-screen text-[#0D1912] font-sans flex flex-col flex-1 min-w-0 ${
         activeTab === 'builder' ? 'bg-studio-mat' : 'bg-[#F5F8F5]'
       }`}
     >
@@ -313,6 +316,7 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         onSignOut={ws.signOut}
         onShowPrivacyModal={() => setShowPrivacyModal(true)}
         onStartTour={handleStartTour}
+        hideDesktopTabs={isCloud}
       />
 
       {/* Main Container */}
@@ -581,6 +585,26 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         mode={ws.mode}
         onClose={handleClosePrivacyModal}
       />
+    </div>
+  );
+
+  if (!isCloud) {
+    return workspaceBody;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F5F8F5] text-[#0D1912]">
+      <VoltAppSidebar
+        active={activeTab}
+        newInvoiceHref="/builder"
+        workspaceCount={ws.planInfo.workspaces.length}
+        collapsible={true}
+        showBuilderExtras={true}
+        hideMobileBar={true}
+        onSelectBuilderTab={handleTabChange}
+        onNewInvoiceClick={() => void handleNewInvoiceClick()}
+      />
+      {workspaceBody}
     </div>
   );
 }
