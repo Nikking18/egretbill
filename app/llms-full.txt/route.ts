@@ -49,6 +49,7 @@ export function GET() {
     '   - Partial payment logging (including 1-tap Interac e-Transfer, Zelle, and Check), automatic emailed PDF payment receipts, payable client statements (/s/<token>), credit notes, and invoice file attachments',
     '   - EgretBill Autopilot (Co-Pilot default): Forward-to-Invoice and Paste-to-Invoice drafts via Zero Data Retention AI (never trains on your invoices), 10-minute Cancel-Before-Send safety window, deterministic AR reply auto-pause, Weekly Cash Digest, and Trust Dial guardrails',
     '   - Simple Expense & Receipt Log (bundled into Tax Prep ZIP), 1-click rebill to draft invoice, and deductible net estimate',
+    '   - Optional Time Tracker → 1-click invoice (live persisted timer, manual duration parsing, detailed or by-project grouping)',
     '   - 2026 Tax Prep Center: Tracks the 2026 US IRS $2,000 1099-NEC vendor threshold and Canada CRA $30,000 CAD single-quarter & rolling 4-quarter GST/HST small-supplier cliff, plus 1-click CPA ZIP & CSV packs',
     '   - Installable Desktop & Mobile PWA via https://www.egretbill.com',
     '   - Automated payment reminders (-3d, +1d, +7d, +14d), recurring invoice schedules, 1-click Duplicate Invoice, 0%-fee Payment Links, and 1-click CSV Ledger & JSON backup export',

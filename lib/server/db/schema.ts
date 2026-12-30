@@ -1156,3 +1156,41 @@ export const expenses = pgTable(
     index('expenses_org_category_idx').on(t.organizationId, t.category),
   ]
 );
+
+// ============================================================================
+// 16. WAVE 3 RELEASE 3 — OPTIONAL SIMPLE TIME TRACKER
+// ============================================================================
+export const timeEntries = pgTable(
+  'time_entries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    clientId: uuid('client_id').references(() => clients.id, {
+      onDelete: 'set null',
+    }),
+    billedInvoiceId: uuid('billed_invoice_id').references(() => invoices.id, {
+      onDelete: 'set null',
+    }),
+    entryDate: date('entry_date', { mode: 'string' }).notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    durationMinutes: integer('duration_minutes').notNull().default(0),
+    hourlyRateMu: bigint('hourly_rate_mu', { mode: 'number' }).notNull().default(0),
+    currencyCode: char('currency_code', { length: 3 }).notNull().default('USD'),
+    projectName: text('project_name').notNull().default(''),
+    description: text('description').notNull().default(''),
+    isBillable: boolean('is_billable').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('time_entries_org_date_idx').on(t.organizationId, t.entryDate),
+    index('time_entries_org_client_idx').on(t.organizationId, t.clientId),
+    index('time_entries_running_idx').on(t.organizationId, t.createdByUserId, t.endedAt),
+  ]
+);
