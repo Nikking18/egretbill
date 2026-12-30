@@ -1718,7 +1718,7 @@ export function ArDashboardPanel() {
               value={taxRegime}
               onChange={(e) => setTaxRegime(e.target.value as TaxYearRegime)}
               aria-label="Tax year regime"
-              className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 h-9 text-xs font-medium text-[#0D1912]"
+              className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 h-9 py-1.5 leading-5 text-xs font-medium text-[#0D1912]"
             >
               {TAX_YEAR_REGIMES.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -1730,7 +1730,7 @@ export function ArDashboardPanel() {
               value={taxYear}
               onChange={(e) => setTaxYear(Number(e.target.value))}
               aria-label="Tax year"
-              className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 h-9 text-xs font-mono font-medium text-[#0D1912]"
+              className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 h-9 py-1.5 leading-5 text-xs font-mono font-medium text-[#0D1912]"
             >
               {listTaxYears(currentYear, 5).map((y) => (
                 <option key={y} value={y}>
