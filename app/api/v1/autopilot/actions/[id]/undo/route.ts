@@ -7,9 +7,11 @@ import {
   ApiError,
   assertSameOrigin,
   handleApiError,
+  isUuid,
   jsonNoStore,
   parseUuidParam,
 } from '../../../../../../../lib/server/http';
+import { recomputeInvoiceSettlement } from '../../../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
 import { applyUndoToLearnedRules } from '../../../../../../../lib/server/trustDial';
@@ -229,6 +231,96 @@ export async function POST(
         irreversible: false,
         autoPausedRule,
         message: `Resumed automated reminders on ${undoPayload.resumeInvoiceIds.length} invoice(s).`,
+      });
+    }
+
+    // 3b. Reversible payment reconciliation batch -> fail rows, unlock fingerprints & reopen invoices
+    const reconcilePayload = (action.undoPayloadJson ?? {}) as {
+      paymentIds?: unknown;
+      invoiceIds?: unknown;
+      sendReceipt?: boolean;
+    };
+    if (action.actionType === 'payment.reconciled') {
+      assertPermission(ctx, 'invoice:privileged_state');
+      const paymentIds = Array.isArray(reconcilePayload.paymentIds)
+        ? reconcilePayload.paymentIds.filter((p): p is string => typeof p === 'string' && isUuid(p))
+        : [];
+      const payloadInvoiceIds = Array.isArray(reconcilePayload.invoiceIds)
+        ? reconcilePayload.invoiceIds.filter((i): i is string => typeof i === 'string' && isUuid(i))
+        : [];
+
+      const undoneResult = await db.transaction(async (tx) => {
+        const rows =
+          paymentIds.length > 0
+            ? await tx
+                .select()
+                .from(schema.payments)
+                .where(
+                  and(
+                    eq(schema.payments.organizationId, ctx.organization.id),
+                    inArray(schema.payments.id, paymentIds),
+                    eq(schema.payments.status, 'succeeded')
+                  )
+                )
+            : [];
+
+        const affectedInvoiceIds = new Set<string>(payloadInvoiceIds);
+        for (const row of rows) {
+          if (row.invoiceId) affectedInvoiceIds.add(row.invoiceId);
+          await tx
+            .update(schema.payments)
+            .set({
+              status: 'failed',
+              idempotencyKey: `${row.idempotencyKey}:undone:${action.id.slice(0, 8)}`.slice(0, 160),
+              notes: `${row.notes ? `${row.notes} · ` : ''}[Undone via Autopilot]`,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(schema.payments.organizationId, ctx.organization.id),
+                eq(schema.payments.id, row.id)
+              )
+            );
+        }
+
+        const sortedInvoiceIds = Array.from(affectedInvoiceIds).sort();
+        for (const invId of sortedInvoiceIds) {
+          await recomputeInvoiceSettlement(tx, ctx.organization.id, invId);
+        }
+
+        await tx
+          .update(schema.agentActions)
+          .set({ status: 'undone' })
+          .where(eq(schema.agentActions.id, action.id));
+
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'payment.reconcile_undone',
+            entityType: 'agent_action',
+            entityId: action.id,
+            diff: {
+              reversedPaymentCount: rows.length,
+              recomputedInvoiceCount: sortedInvoiceIds.length,
+            },
+            req,
+          },
+          tx
+        );
+
+        return { reversedCount: rows.length, invoiceCount: sortedInvoiceIds.length };
+      });
+
+      return jsonNoStore({
+        undone: true,
+        irreversible: false,
+        autoPausedRule,
+        message: reconcilePayload.sendReceipt
+          ? `Reversed ${undoneResult.reversedCount} payment(s) across ${undoneResult.invoiceCount} invoice(s). Receipt emails already sent cannot be recalled.`
+          : `Reversed ${undoneResult.reversedCount} payment(s) across ${undoneResult.invoiceCount} invoice(s).`,
       });
     }
 

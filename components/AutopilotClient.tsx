@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   ArrowRight,
   Bot,
   Check,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { fromMinorUnits } from '../lib/server/money';
 import { useAuthBridge } from './AuthBridgeProvider';
+import { PaymentMatcherPanel } from './PaymentMatcherPanel';
 
 interface LearnedRule {
   id: string;
@@ -121,7 +123,7 @@ interface AdaptersStatus {
   killSwitchActive: boolean;
 }
 
-type ActiveTab = 'drafts' | 'inbox' | 'actions' | 'settings';
+type ActiveTab = 'drafts' | 'match' | 'inbox' | 'actions' | 'settings';
 
 function formatMu(mu: number | undefined, currencyCode = 'USD'): string {
   const safe = Math.round(Number(mu ?? 0));
@@ -663,6 +665,7 @@ export function AutopilotClient() {
         {(
           [
             { id: 'drafts', label: 'Drafts & Intake', count: pendingDraftsCount, icon: Sparkles },
+            { id: 'match', label: 'Match Payments', count: 0, icon: ArrowLeftRight },
             { id: 'inbox', label: 'AR Inbox', count: openThreadsCount, icon: Inbox },
             { id: 'actions', label: 'Activity Ledger', count: 0, icon: Clock },
             { id: 'settings', label: 'Trust Dial', count: 0, icon: ShieldCheck },
@@ -958,6 +961,9 @@ export function AutopilotClient() {
               </div>
             </div>
           )}
+
+          {/* TAB 1b: Smart Payment Matching */}
+          {activeTab === 'match' && <PaymentMatcherPanel onApplied={triggerRefresh} />}
 
           {/* TAB 2: AR Inbox */}
           {activeTab === 'inbox' && (
