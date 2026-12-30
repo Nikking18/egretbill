@@ -26,6 +26,10 @@ export const HOME_FAQS = [
     q: 'Why use EgretBill instead of a Google Docs, Google Sheets, or Excel invoice template?',
     a: 'Unlike manual Docs or spreadsheet templates where formulas and page breaks easily snap, EgretBill automatically calculates line items, discounts, and GST/VAT/Sales Tax across 18 currencies, lets you add a 0%-fee Payment Link (PayPal, Wise, Square, or bank transfer), outputs a print-ready PDF in 60 seconds, and exports a 1-click 15-column CSV spreadsheet for Excel, Google Sheets, QuickBooks, or Xero.',
   },
+  {
+    q: 'How do EgretBill Autopilot and 2026 IRS / CRA tax prep work?',
+    a: 'EgretBill Autopilot runs in Co-Pilot mode by default: forward client emails or paste rough job notes into instant invoice drafts with Zero Data Retention AI (never trains on your invoices), hold autonomous sends for a 10-minute Cancel-Before-Send window, and auto-pause reminders immediately whenever a client replies. Log off-platform Interac e-Transfer, Zelle, or Check payments in one tap, and track the 2026 US IRS $2,000 1099-NEC threshold and Canada CRA $30,000 CAD single-quarter and rolling 4-quarter GST/HST small-supplier cliff in the Tax Prep Center.',
+  },
 ];
 
 export function HomeSeoOverview() {
