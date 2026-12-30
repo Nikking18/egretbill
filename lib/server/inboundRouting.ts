@@ -16,6 +16,188 @@ import {
 
 export type InboundAliasKind = 'bill' | 'ar';
 export type SenderAuthStatus = 'pass' | 'fail' | 'unknown';
+export type ForwardingVerificationProvider = 'gmail' | 'outlook' | 'other';
+
+export interface ForwardingVerificationInfo {
+  provider: ForwardingVerificationProvider;
+  fromAddress: string;
+  subject: string;
+  confirmationCode: string | null;
+  confirmationUrl: string | null;
+  senderAuthStatus: SenderAuthStatus;
+}
+
+const ALLOWED_FORWARDING_CONFIRM_HOSTS = new Set<string>([
+  'mail-settings.google.com',
+  'mail.google.com',
+  'outlook.live.com',
+  'outlook.office.com',
+  'outlook.office365.com',
+]);
+
+function extractAllowlistedConfirmationUrl(
+  text: string,
+  senderAuthStatus: SenderAuthStatus
+): string | null {
+  if (senderAuthStatus === 'fail' || !text) {
+    return null;
+  }
+  const matches = text.match(/https:\/\/[^\s<>"')]+/gi) ?? [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;:!?\]}]+$/, '');
+    try {
+      const parsed = new URL(cleaned);
+      if (
+        parsed.protocol === 'https:' &&
+        !parsed.username &&
+        !parsed.password &&
+        ALLOWED_FORWARDING_CONFIRM_HOSTS.has(parsed.hostname.toLowerCase())
+      ) {
+        return cleaned;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export function detectForwardingVerificationEmail(params: {
+  from: string;
+  subject: string;
+  text: string;
+  senderAuthStatus?: SenderAuthStatus;
+}): ForwardingVerificationInfo | null {
+  const fromAddress = extractBareEmail(params.from || '');
+  const atIdx = fromAddress.lastIndexOf('@');
+  if (atIdx <= 0) return null;
+  const localPart = fromAddress.slice(0, atIdx);
+  const subject = (params.subject || '').trim();
+  const text = params.text || '';
+  const combined = `${subject}\n${text}`;
+  const senderAuthStatus: SenderAuthStatus = params.senderAuthStatus ?? 'unknown';
+
+  let provider: ForwardingVerificationProvider | null = null;
+  if (
+    fromAddress.endsWith('@google.com') &&
+    /gmail\s+forwarding\s+confirmation|requested\s+to\s+automatically\s+forward\s+mail/i.test(
+      combined
+    )
+  ) {
+    provider = 'gmail';
+  } else if (
+    (fromAddress.endsWith('@microsoft.com') || fromAddress.endsWith('@outlook.com')) &&
+    /forwarding/i.test(combined) &&
+    /(?:confirm|verification\s+code|verify)/i.test(combined)
+  ) {
+    provider = 'outlook';
+  } else if (
+    /^(?:no-?reply|noreply|postmaster|mailer-daemon|support|accounts?)$/i.test(localPart) &&
+    /\bforwarding\s+(?:confirmation|verification)\b/i.test(subject)
+  ) {
+    provider = 'other';
+  }
+
+  if (!provider) return null;
+
+  const codeMatch = /(?:confirmation|verification)\s+code\s*[:#]?\s*([0-9]{6,12})\b/i.exec(
+    combined
+  );
+  return {
+    provider,
+    fromAddress,
+    subject: subject.slice(0, 200) || 'Forwarding verification',
+    confirmationCode: codeMatch?.[1] ?? null,
+    confirmationUrl: extractAllowlistedConfirmationUrl(text, senderAuthStatus),
+    senderAuthStatus,
+  };
+}
+
+async function recordForwardingVerification(
+  db: AppDb,
+  params: {
+    organizationId: string;
+    emailId: string;
+    targetKind: InboundAliasKind;
+    info: ForwardingVerificationInfo;
+    now: Date;
+  }
+): Promise<{ duplicate: boolean }> {
+  const enq = await enqueueAutopilotJob(db, {
+    organizationId: params.organizationId,
+    jobType: 'inbound_forwarding_verify',
+    idempotencyKey: `inbound_fwd_verify:${params.emailId}`,
+    payloadJson: {
+      emailId: params.emailId,
+      targetKind: params.targetKind,
+      provider: params.info.provider,
+    },
+    now: params.now,
+  });
+  if (!enq.created) {
+    return { duplicate: true };
+  }
+
+  await db
+    .update(schema.autopilotJobs)
+    .set({
+      status: 'completed',
+      completedAt: params.now,
+      updatedAt: params.now,
+    })
+    .where(eq(schema.autopilotJobs.id, enq.job.id));
+
+  const auditRow = await writeAuditLog({
+    organizationId: params.organizationId,
+    actorType: 'webhook',
+    actorRole: 'system',
+    action: 'autopilot.forwarding_verification_received',
+    entityType: 'inbound_verification',
+    entityId: params.emailId,
+    diff: {
+      provider: params.info.provider,
+      targetKind: params.targetKind,
+      hasConfirmationCode: Boolean(params.info.confirmationCode),
+      hasConfirmationUrl: Boolean(params.info.confirmationUrl),
+      senderAuthStatus: params.info.senderAuthStatus,
+    },
+  });
+
+  const providerLabel =
+    params.info.provider === 'gmail'
+      ? 'Gmail'
+      : params.info.provider === 'outlook'
+        ? 'Outlook'
+        : 'Email';
+  const targetLabel = params.targetKind === 'ar' ? 'AR reply' : 'invoice intake';
+  const reasoning = params.info.confirmationCode
+    ? `Captured ${providerLabel} auto-forwarding confirmation code for ${targetLabel} without creating a draft or pausing reminders.`
+    : `Captured ${providerLabel} auto-forwarding verification email for ${targetLabel} without creating a draft or pausing reminders.`;
+
+  await db.insert(schema.agentActions).values({
+    organizationId: params.organizationId,
+    actionType: 'inbound.forwarding_verification_received',
+    entityType: 'inbound_verification',
+    entityId: params.emailId,
+    trustMode: 'deterministic',
+    reasoning,
+    evidenceRefsJson: {
+      provider: params.info.provider,
+      targetKind: params.targetKind,
+      fromAddress: params.info.fromAddress,
+      subject: params.info.subject,
+      confirmationCode: params.info.confirmationCode,
+      confirmationUrl: params.info.confirmationUrl,
+      senderAuthStatus: params.info.senderAuthStatus,
+      receivedAt: params.now.toISOString(),
+    },
+    auditLogId: auditRow.id,
+    status: 'executed',
+    createdAt: params.now,
+  });
+
+  return { duplicate: false };
+}
 
 export interface ParsedInboundRoutingAddress {
   kind: InboundAliasKind;
@@ -241,6 +423,7 @@ export interface HandleArReplyResult {
   pausedInvoiceIds?: string[];
   threadId?: string;
   senderAuthStatus?: SenderAuthStatus;
+  forwardingVerification?: boolean;
 }
 
 /**
@@ -279,6 +462,28 @@ export async function handleArInboundEmailReply(
     params.text?.trim() ||
     (params.html ? stripHtmlToPlainText(params.html) : '')
   ).slice(0, 12_000);
+
+  const verification = detectForwardingVerificationEmail({
+    from: params.from || '',
+    subject,
+    text: sanitizedText,
+    senderAuthStatus,
+  });
+  if (verification) {
+    await recordForwardingVerification(db, {
+      organizationId: org.id,
+      emailId: params.emailId,
+      targetKind: 'ar',
+      info: verification,
+      now,
+    });
+    return {
+      handled: true,
+      organizationId: org.id,
+      forwardingVerification: true,
+      senderAuthStatus,
+    };
+  }
 
   // Match open invoices in THIS org by invoice number mentioned in subject OR sender email
   const openInvoices = await db
@@ -473,6 +678,7 @@ export interface HandleBillInboundResult {
   scheduledSendJobId?: string | null;
   failedGates?: string[];
   senderAuthStatus?: SenderAuthStatus;
+  forwardingVerification?: boolean;
 }
 
 /**
@@ -510,6 +716,37 @@ export async function handleBillInboundEmail(
     .limit(1);
   if (!org) {
     return { handled: false, reason: 'org_not_found' };
+  }
+
+  const senderEmail = extractBareEmail(params.from || '');
+  const senderAuthStatus = extractSenderAuthStatus(params.headers);
+  const subject = (params.subject || 'Forwarded invoice draft').slice(0, 200);
+  const sanitizedText = (
+    params.text?.trim() ||
+    (params.html ? stripHtmlToPlainText(params.html) : '')
+  ).slice(0, 12_000);
+
+  const verification = detectForwardingVerificationEmail({
+    from: params.from || '',
+    subject,
+    text: sanitizedText,
+    senderAuthStatus,
+  });
+  if (verification) {
+    const recorded = await recordForwardingVerification(db, {
+      organizationId: org.id,
+      emailId: params.emailId,
+      targetKind: 'bill',
+      info: verification,
+      now,
+    });
+    return {
+      handled: true,
+      organizationId: org.id,
+      forwardingVerification: true,
+      ...(recorded.duplicate ? { duplicate: true } : {}),
+      senderAuthStatus,
+    };
   }
 
   const startOfUtcDay = new Date(
@@ -578,14 +815,6 @@ export async function handleBillInboundEmail(
   if (!ingestEnq.created) {
     return { handled: true, duplicate: true, organizationId: org.id };
   }
-
-  const senderEmail = extractBareEmail(params.from || '');
-  const senderAuthStatus = extractSenderAuthStatus(params.headers);
-  const subject = (params.subject || 'Forwarded invoice draft').slice(0, 200);
-  const sanitizedText = (
-    params.text?.trim() ||
-    (params.html ? stripHtmlToPlainText(params.html) : '')
-  ).slice(0, 12_000);
 
   const [profile] = await db
     .select()

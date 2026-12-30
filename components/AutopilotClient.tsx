@@ -22,6 +22,10 @@ import {
 } from 'lucide-react';
 import { fromMinorUnits } from '../lib/server/money';
 import { useAuthBridge } from './AuthBridgeProvider';
+import {
+  InboxForwardingWizard,
+  type ForwardingStatus,
+} from './InboxForwardingWizard';
 import { PaymentMatcherPanel } from './PaymentMatcherPanel';
 
 interface LearnedRule {
@@ -228,6 +232,17 @@ export function AutopilotClient() {
 
   const [policy, setPolicy] = useState<AutopilotPolicy | null>(null);
   const [addresses, setAddresses] = useState<{ bill: string; ar: string }>({ bill: '', ar: '' });
+  const [forwardingStatus, setForwardingStatus] = useState<ForwardingStatus>({
+    forwardedDraftsCount: 0,
+    arRepliesCount: 0,
+    recentVerifications: [],
+  });
+  const [recentVerificationTarget, setRecentVerificationTarget] = useState<'bill' | 'ar' | null>(
+    null
+  );
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitialTarget, setWizardInitialTarget] = useState<'bill' | 'ar'>('bill');
+  const [checkingForwarding, setCheckingForwarding] = useState(false);
   const [adapters, setAdapters] = useState<AdaptersStatus | null>(null);
   const [drafts, setDrafts] = useState<InboundDraftRow[]>([]);
   const [threads, setThreads] = useState<ArThreadRow[]>([]);
@@ -239,6 +254,35 @@ export function AutopilotClient() {
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((t) => t + 1);
+  }, []);
+
+  const refreshForwardingStatus = useCallback(async () => {
+    setCheckingForwarding(true);
+    try {
+      const res = await fetch('/api/v1/autopilot/policy', { cache: 'no-store' });
+      if (!res.ok) return;
+      const pData = (await res.json()) as { forwardingStatus?: ForwardingStatus };
+      const nextForwarding: ForwardingStatus = {
+        forwardedDraftsCount: Number(pData.forwardingStatus?.forwardedDraftsCount ?? 0),
+        arRepliesCount: Number(pData.forwardingStatus?.arRepliesCount ?? 0),
+        recentVerifications: Array.isArray(pData.forwardingStatus?.recentVerifications)
+          ? pData.forwardingStatus.recentVerifications
+          : [],
+      };
+      const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+      const freshVerification = nextForwarding.recentVerifications.find((entry) => {
+        const ts = Date.parse(entry.receivedAt);
+        return (
+          Number.isFinite(ts) &&
+          ts >= cutoffMs &&
+          Boolean(entry.confirmationCode || entry.confirmationUrl)
+        );
+      });
+      setForwardingStatus(nextForwarding);
+      setRecentVerificationTarget(freshVerification ? freshVerification.targetKind : null);
+    } finally {
+      setCheckingForwarding(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -267,6 +311,7 @@ export function AutopilotClient() {
         const pData = (await pRes.json()) as {
           policy: AutopilotPolicy;
           inboundAddresses: { bill: string; ar: string };
+          forwardingStatus?: ForwardingStatus;
           adapters: AdaptersStatus;
         };
         const dData = dRes.ok ? ((await dRes.json()) as { drafts?: InboundDraftRow[] }) : {};
@@ -274,9 +319,27 @@ export function AutopilotClient() {
         const aData = aRes.ok ? ((await aRes.json()) as { actions?: AgentActionRow[] }) : {};
 
         if (!active) return;
+        const nextForwarding: ForwardingStatus = {
+          forwardedDraftsCount: Number(pData.forwardingStatus?.forwardedDraftsCount ?? 0),
+          arRepliesCount: Number(pData.forwardingStatus?.arRepliesCount ?? 0),
+          recentVerifications: Array.isArray(pData.forwardingStatus?.recentVerifications)
+            ? pData.forwardingStatus.recentVerifications
+            : [],
+        };
+        const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+        const freshVerification = nextForwarding.recentVerifications.find((entry) => {
+          const ts = Date.parse(entry.receivedAt);
+          return (
+            Number.isFinite(ts) &&
+            ts >= cutoffMs &&
+            Boolean(entry.confirmationCode || entry.confirmationUrl)
+          );
+        });
         setSignedOutError(false);
         setPolicy(pData.policy);
         setAddresses(pData.inboundAddresses);
+        setForwardingStatus(nextForwarding);
+        setRecentVerificationTarget(freshVerification ? freshVerification.targetKind : null);
         setAdapters(pData.adapters);
         setCapDollars(String(Math.round((pData.policy.maxAutoAmountMu ?? 0) / 100)));
         setDrafts(Array.isArray(dData.drafts) ? dData.drafts : []);
@@ -773,6 +836,43 @@ export function AutopilotClient() {
                         </button>
                       )}
                     </div>
+                  </div>
+                  <div className="pt-1 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWizardInitialTarget('bill');
+                        setWizardOpen(true);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#112A1F] bg-[#EBF9E1] hover:bg-[#DCF3CE] text-[#112A1F] px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>60-Second Auto-Forward Guide</span>
+                    </button>
+                    {recentVerificationTarget !== null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWizardInitialTarget(recentVerificationTarget);
+                          setWizardOpen(true);
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Confirmation code ready — View code</span>
+                      </button>
+                    )}
+                    {forwardingStatus.forwardedDraftsCount > 0 && (
+                      <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-800 px-1">
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Auto-forwarding active · {forwardingStatus.forwardedDraftsCount} received
+                        </span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1282,6 +1382,18 @@ export function AutopilotClient() {
             </section>
           )}
         </>
+      )}
+
+      {wizardOpen && (
+        <InboxForwardingWizard
+          onClose={() => setWizardOpen(false)}
+          billAddress={addresses.bill}
+          arAddress={addresses.ar}
+          forwardingStatus={forwardingStatus}
+          onCheckStatus={refreshForwardingStatus}
+          checking={checkingForwarding}
+          initialTarget={wizardInitialTarget}
+        />
       )}
     </div>
   );
