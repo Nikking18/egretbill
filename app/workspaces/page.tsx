@@ -12,12 +12,7 @@ export const metadata: Metadata = {
 
 export default function WorkspacesPage() {
   return (
-    <VoltAppShell
-      active="workspaces"
-      newInvoiceHref="/builder"
-      workspaceCount={2}
-      footer={<SiteFooter />}
-    >
+    <VoltAppShell active="workspaces" newInvoiceHref="/builder" footer={<SiteFooter />}>
       <main
         id="main-content"
         className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8"

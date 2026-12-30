@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -241,6 +241,7 @@ export function ArDashboardPanel() {
   const [selectedCurrency, setSelectedCurrency] = useState<string>('');
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
   const [showMoreReports, setShowMoreReports] = useState(false);
+  const openInvoicesRef = useRef<HTMLDivElement | null>(null);
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [ftuDismissed, setFtuDismissed] = useState(false);
@@ -1006,7 +1007,10 @@ export function ArDashboardPanel() {
             </div>
           )}
 
-          <div className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden">
+          <div
+            ref={openInvoicesRef}
+            className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden scroll-mt-6"
+          >
             <div className="px-5 py-4 border-b border-[#E7EEE9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
@@ -1059,7 +1063,68 @@ export function ArDashboardPanel() {
                 </Link>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* Mobile stacked card layout (< sm) so action buttons never clip at 390px */}
+              <div className="sm:hidden divide-y divide-[#EFF5F0]">
+                {filteredOpenInvoices.map((inv) => {
+                  const isOverdue = inv.agingBucket !== 'current';
+                  return (
+                    <div key={inv.id} className="p-4 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-semibold text-[#0D1912]">
+                            {inv.invoiceNumber}
+                          </p>
+                          <p className="text-[#4A5D52] truncate">{inv.clientName}</p>
+                        </div>
+                        <p className="font-mono font-bold tabular-nums text-[#0D1912] shrink-0">
+                          {formatCurrency(inv.balanceDue, activeCode, activeSym)}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
+                              isOverdue
+                                ? 'bg-[#FDECE9] text-[#B91C1C]'
+                                : inv.lastViewedAt
+                                  ? 'bg-[#EBF9E1] text-[#1A6E35]'
+                                  : inv.status === 'Draft'
+                                    ? 'bg-[#EFF5F0] text-[#4A5D52]'
+                                    : 'bg-[#FEF4E4] text-[#8E4B05]'
+                            }`}
+                          >
+                            {isOverdue ? `${inv.agingBucket}d` : inv.lastViewedAt ? 'Viewed' : inv.status}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#4A5D52]">
+                            Due {inv.dueDate}
+                          </span>
+                        </div>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            href={`/builder?edit=${encodeURIComponent(inv.id)}`}
+                            className="inline-flex items-center px-3 h-8 rounded-full border border-[#D4DFD7] bg-white hover:border-[#112A1F] text-[#0D1912] font-semibold transition-colors"
+                          >
+                            Edit
+                          </Link>
+                          {inv.publicToken && inv.status !== 'Draft' && (
+                            <Link
+                              href={`/i/${encodeURIComponent(inv.publicToken)}`}
+                              target="_blank"
+                              aria-label={`View hosted invoice ${inv.invoiceNumber}`}
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#4A5D52] hover:text-[#0D1912] transition-colors"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#F5F8F5] border-b border-[#E7EEE9] font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
                     <tr>
@@ -1129,6 +1194,7 @@ export function ArDashboardPanel() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
             {(activeEntry?.openInvoicesTotal ?? 0) > (activeEntry?.openInvoices?.length ?? 0) && (
               <div className="px-5 py-2.5 bg-[#F5F8F5] border-t border-[#E7EEE9] flex items-center justify-between gap-2 text-[11px] text-[#4A5D52]">
@@ -1183,7 +1249,10 @@ export function ArDashboardPanel() {
             >
               <button
                 type="button"
-                onClick={() => setStageFilter(stageFilter === 'drafting' ? 'all' : 'drafting')}
+                onClick={() => {
+                  setStageFilter(stageFilter === 'drafting' ? 'all' : 'drafting');
+                  openInvoicesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
                 className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
                   stageFilter === 'drafting'
                     ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
@@ -1209,7 +1278,10 @@ export function ArDashboardPanel() {
 
               <button
                 type="button"
-                onClick={() => setStageFilter(stageFilter === 'sent' ? 'all' : 'sent')}
+                onClick={() => {
+                  setStageFilter(stageFilter === 'sent' ? 'all' : 'sent');
+                  openInvoicesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
                 className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
                   stageFilter === 'sent'
                     ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
@@ -1235,7 +1307,10 @@ export function ArDashboardPanel() {
 
               <button
                 type="button"
-                onClick={() => setStageFilter(stageFilter === 'viewed' ? 'all' : 'viewed')}
+                onClick={() => {
+                  setStageFilter(stageFilter === 'viewed' ? 'all' : 'viewed');
+                  openInvoicesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
                 className={`text-left rounded-xl p-4 bg-white border-[1.5px] transition-all cursor-pointer flex flex-col justify-between min-h-[104px] ${
                   stageFilter === 'viewed'
                     ? 'border-[#0B1F16] shadow-[0_0_0_2px_#9FE870]'
@@ -1260,9 +1335,8 @@ export function ArDashboardPanel() {
                 <ArrowRight className="w-4 h-4" />
               </div>
 
-              <button
-                type="button"
-                onClick={() => setStageFilter('all')}
+              <Link
+                href="/builder?tab=saved"
                 className="text-left rounded-xl p-4 bg-[#112A1F] border-[1.5px] border-[#112A1F] text-white flex flex-col justify-between min-h-[104px] cursor-pointer hover:bg-[#163628] transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1281,7 +1355,7 @@ export function ArDashboardPanel() {
                     {settledStage.count} paid
                   </span>
                 </div>
-              </button>
+              </Link>
             </div>
 
             {/* AR Aging + 6M Cash Velocity side-by-side */}
@@ -1413,19 +1487,6 @@ export function ArDashboardPanel() {
               <p className="text-xs text-[#4A5D52] py-6 text-center">
                 Record a payment to populate your 6-month velocity chart.
               </p>
-            )}
-            {(activeEntry?.openInvoicesTotal ?? 0) > (activeEntry?.openInvoices?.length ?? 0) && (
-              <div className="px-5 py-2.5 bg-[#F5F8F5] border-t border-[#E7EEE9] flex items-center justify-between gap-2 text-[11px] text-[#4A5D52]">
-                <span>
-                  Showing top {activeEntry?.openInvoices?.length} of {activeEntry?.openInvoicesTotal} open items (highest urgency first).
-                </span>
-                <Link
-                  href="/builder?tab=saved"
-                  className="font-bold text-[#112A1F] hover:text-[#1A6E35] whitespace-nowrap"
-                >
-                  Open Saved Invoices →
-                </Link>
-              </div>
             )}
           </div>
         </div>

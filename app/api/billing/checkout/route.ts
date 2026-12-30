@@ -79,6 +79,22 @@ export async function POST(req: Request) {
       });
     }
 
+    // Prevent charging an organization that already has complimentary/admin-granted active access
+    // on the requested plan (or a higher tier) — while still allowing legacy-provider migrations
+    // that carry a billingSubscriptionId from another provider.
+    if (
+      !ctx.organization.billingSubscriptionId &&
+      ctx.organization.subscriptionStatus === 'active' &&
+      (ctx.organization.plan === input.plan ||
+        (ctx.organization.plan === 'business' && input.plan === 'pro'))
+    ) {
+      throw new ApiError(
+        409,
+        'already_subscribed',
+        `Your workspace already has active ${ctx.organization.plan === 'business' ? 'Business' : 'Pro'} access.`
+      );
+    }
+
     const cookiePromo = parsePromoFromCookieHeader(req.headers.get('cookie'));
     const resolvedPromo = normalizePromoCode(input.promoCode) ?? cookiePromo.promo;
     const resolvedSource = sanitizePromoSource(input.promoSource) ?? cookiePromo.source;

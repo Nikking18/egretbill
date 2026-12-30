@@ -138,6 +138,17 @@ function BillingSettingsContent() {
     };
   }, [wsMenuOpen]);
 
+  useEffect(() => {
+    if (!cancelModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && actionLoading === null) {
+        setCancelModalOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [cancelModalOpen, actionLoading]);
+
   const loadWorkspace = useCallback(async (): Promise<WorkspaceApiResponse | null> => {
     setLoadError(null);
     try {
@@ -855,7 +866,9 @@ function BillingSettingsContent() {
                     ? org.cancelAtPeriodEnd
                       ? `Scheduled to cancel at period end on ${formatDate(org.currentPeriodEnd)}. Your data remains safe.`
                       : `Billed ${org.billingInterval === 'year' ? 'yearly' : 'monthly'} · Renews on ${formatDate(org.currentPeriodEnd)}.`
-                    : 'Free cloud workspace with 10 watermark-free PDFs per month.'}
+                    : workspace.effectivePlan !== 'free'
+                      ? `Complimentary ${planLabel} workspace — no recurring charge.`
+                      : 'Free cloud workspace with 10 watermark-free PDFs per month.'}
               </p>
               {org.hasBillingCustomer && (
                 <p className="text-[11px] text-slate-500">
@@ -963,8 +976,8 @@ function BillingSettingsContent() {
           )}
         </section>
 
-        {/* Upgrade Cards when not on an active paid plan */}
-        {isOwner && !org.hasActiveSubscription && (
+        {/* Upgrade Cards when not on an active paid Business plan */}
+        {isOwner && !org.hasActiveSubscription && workspace.effectivePlan !== 'business' && (
           <section className="space-y-4">
             {/* Active EARLY25 Promo Banner OR Subtle Inline Promo Input */}
             {activePromo ? (
@@ -1052,7 +1065,12 @@ function BillingSettingsContent() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div
+              className={`grid grid-cols-1 ${
+                workspace.effectivePlan === 'free' ? 'md:grid-cols-2' : ''
+              } gap-5`}
+            >
+            {workspace.effectivePlan === 'free' && (
             <div className="bg-white border-2 border-emerald-700 rounded-2xl p-6 flex flex-col justify-between space-y-5 shadow-sm">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1125,6 +1143,7 @@ function BillingSettingsContent() {
                 </button>
               </div>
             </div>
+            )}
 
             <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between space-y-5 shadow-2xs">
               <div className="space-y-2">
@@ -1241,6 +1260,11 @@ function BillingSettingsContent() {
           aria-modal="true"
           aria-labelledby="cancel-plan-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && actionLoading === null) {
+              setCancelModalOpen(false);
+            }
+          }}
         >
           <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">

@@ -155,6 +155,15 @@ function reviewStatusLabel(status: InboundDraftRow['reviewStatus']): string {
   }
 }
 
+function humanizeReasoning(raw: string): string {
+  return raw
+    .replace(/@cf\/[\w./-]+/gi, 'Private AI')
+    .replace(/\bGemma\s*\d[\w.-]*/gi, 'Private AI')
+    .replace(/\brecomputed\s+(?:totals\s+)?deterministically\b/gi, 'checked with exact math')
+    .replace(/\bdeterministically\b/gi, 'automatically')
+    .replace(/\bdeterministic\b/gi, 'automatic');
+}
+
 function friendlyActionTitle(actionType: string): string {
   switch (actionType) {
     case 'autopilot.draft_created':
@@ -476,7 +485,7 @@ export function AutopilotClient() {
       if (!res.ok) throw new Error(body.message || 'Could not parse pasted text.');
       setPasteSubject('');
       setPasteText('');
-      setNotice('Draft created and totals recomputed deterministically.');
+      setNotice('Draft created with exact line-item math.');
       triggerRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Draft creation failed.');
@@ -665,13 +674,13 @@ export function AutopilotClient() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
           {adapters && (
             <div
-              title={adapters.llmConfigured ? adapters.llmModel : 'Quick Draft Mode'}
-              className="inline-flex items-center gap-2 bg-[#112A1F] text-white pl-2.5 pr-4 h-10 rounded-full shadow-[0_6px_16px_rgba(17,42,31,0.14)] text-xs font-semibold"
+              title={adapters.llmConfigured ? 'Private AI enabled' : 'Quick Draft Mode'}
+              className="inline-flex items-center gap-2 bg-[#112A1F] text-white pl-2.5 pr-3.5 h-10 rounded-full shadow-[0_6px_16px_rgba(17,42,31,0.14)] text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <span className="w-5 h-5 rounded-full bg-[#9FE870] text-[#0B1F16] inline-flex items-center justify-center">
+              <span className="w-5 h-5 rounded-full bg-[#9FE870] text-[#0B1F16] inline-flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               </span>
               <span>{adapters.llmConfigured ? 'Private AI Ready' : 'Quick Draft Mode'}</span>
@@ -679,7 +688,7 @@ export function AutopilotClient() {
           )}
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] transition-colors"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] transition-colors whitespace-nowrap shrink-0"
           >
             <span>Overview</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -687,7 +696,7 @@ export function AutopilotClient() {
           <button
             type="button"
             onClick={triggerRefresh}
-            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
@@ -730,12 +739,6 @@ export function AutopilotClient() {
           </div>
         </div>
         <div className="flex items-center gap-4 text-xs font-semibold">
-          <Link
-            href="/dashboard"
-            className="text-[#4A5D52] hover:text-[#112A1F] underline underline-offset-4"
-          >
-            Overview
-          </Link>
           <Link
             href="/tax-prep"
             className="text-[#4A5D52] hover:text-[#112A1F] underline underline-offset-4"
@@ -798,7 +801,18 @@ export function AutopilotClient() {
               type="button"
               role="tab"
               aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                if (typeof window !== 'undefined') {
+                  const url = new URL(window.location.href);
+                  if (tab.id === 'drafts') {
+                    url.searchParams.delete('tab');
+                  } else {
+                    url.searchParams.set('tab', tab.id);
+                  }
+                  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+                }
+              }}
               className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 isActive
                   ? 'bg-[#112A1F] text-[#9FE870]'
@@ -1447,7 +1461,9 @@ export function AutopilotClient() {
                               {formatTimestamp(a.createdAt)}
                             </span>
                           </div>
-                          <p className="text-xs text-[#4A5D52] leading-relaxed">{a.reasoning}</p>
+                          <p className="text-xs text-[#4A5D52] leading-relaxed">
+                            {humanizeReasoning(a.reasoning)}
+                          </p>
                         </div>
                         {(a.status === 'queued' || a.status === 'executed') && (
                           <button

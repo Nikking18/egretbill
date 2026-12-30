@@ -241,7 +241,9 @@ export async function POST(req: Request, context: RouteContext) {
           publicToken: generatePublicToken(),
           status: 'Draft',
           issueDate: todayIso,
-          dueDate: input.dueDate ?? source.dueDate,
+          dueDate:
+            input.dueDate ??
+            (source.dueDate && source.dueDate >= todayIso ? source.dueDate : todayIso),
           paymentTerms: source.paymentTerms,
           currencyCode,
           currencySymbol: source.currencySymbol,

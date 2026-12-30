@@ -91,8 +91,13 @@ export function InboxForwardingWizard({
   const [copiedKey, setCopiedKey] = useState<'address' | 'filter' | 'code' | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    const prevActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const raf = window.requestAnimationFrame(() => closeBtnRef.current?.focus());
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -100,10 +105,13 @@ export function InboxForwardingWizard({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
+      prevActive?.focus?.();
     };
   }, [onClose]);
 
@@ -170,6 +178,7 @@ export function InboxForwardingWizard({
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close setup guide"

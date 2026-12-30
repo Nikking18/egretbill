@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Menu, X } from 'lucide-react';
+import { ArrowRight, Menu, X } from 'lucide-react';
+import { useAuthBridge } from './AuthBridgeProvider';
 import { BrandMark } from './BrandMark';
 
 export interface MarketingHeaderProps {
@@ -19,6 +20,8 @@ const NAV_LINKS = [
 
 export function MarketingHeader({ active }: MarketingHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { data: authData, isPending: authPending } = useAuthBridge();
+  const isSignedIn = !authPending && Boolean(authData?.user);
 
   return (
     <header className="no-print sticky top-0 z-30 bg-[#112A1F]/95 backdrop-blur-xs border-b border-[rgba(203,224,210,0.14)]">
@@ -54,18 +57,30 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
         </nav>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <Link
-            href="/login"
-            className="hidden sm:inline-flex items-center px-3 py-2 text-sm font-semibold text-white hover:text-[#9FE870] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"
-          >
-            Sign in
-          </Link>
-          <Link
-            href="/builder"
-            className="inline-flex items-center justify-center px-4 sm:px-5 h-9 min-h-[44px] sm:min-h-[36px] rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-sm font-bold tracking-[-0.01em] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"
-          >
-            Start free
-          </Link>
+          {isSignedIn ? (
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 h-9 min-h-[44px] sm:min-h-[36px] rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-sm font-bold tracking-[-0.01em] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"
+            >
+              <span>Open App</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="hidden sm:inline-flex items-center px-3 py-2 text-sm font-semibold text-white hover:text-[#9FE870] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/builder"
+                className="inline-flex items-center justify-center px-4 sm:px-5 h-9 min-h-[44px] sm:min-h-[36px] rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-sm font-bold tracking-[-0.01em] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"
+              >
+                Start free
+              </Link>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
@@ -93,13 +108,23 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
               {item.label}
             </Link>
           ))}
-          <Link
-            href="/login"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-white hover:text-[#9FE870] hover:bg-white/5 transition-colors"
-          >
-            Sign in
-          </Link>
+          {isSignedIn ? (
+            <Link
+              href="/dashboard"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#9FE870] hover:bg-white/5 transition-colors"
+            >
+              Open App →
+            </Link>
+          ) : (
+            <Link
+              href="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-white hover:text-[#9FE870] hover:bg-white/5 transition-colors"
+            >
+              Sign in
+            </Link>
+          )}
         </nav>
       )}
     </header>

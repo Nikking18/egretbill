@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  Bot,
   Building2,
   Check,
   ChevronDown,
   CreditCard,
   Database,
+  FileText,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -331,7 +333,25 @@ export function AccountMenu({
               className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5"
             >
               <LayoutDashboard className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Dashboard</span>
+              <span>Overview</span>
+            </Link>
+            <Link
+              href="/autopilot"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5"
+            >
+              <Bot className="w-3.5 h-3.5 text-slate-400" />
+              <span>Autopilot</span>
+            </Link>
+            <Link
+              href="/tax-prep"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5"
+            >
+              <FileText className="w-3.5 h-3.5 text-slate-400" />
+              <span>Tax Prep</span>
             </Link>
             {onNavigateTab && (
               <>

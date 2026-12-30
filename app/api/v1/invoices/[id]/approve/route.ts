@@ -111,7 +111,8 @@ export async function POST(
         requiresDualApproval(
           policy,
           record.invoice.grandTotalMu,
-          record.invoice.issuerSnapshot?.documentType
+          record.invoice.issuerSnapshot?.documentType,
+          record.invoice.currencyCode
         ) &&
         record.invoice.createdByUserId &&
         record.invoice.createdByUserId === ctx.user.id

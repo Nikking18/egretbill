@@ -162,6 +162,7 @@ export default function TeamSettingsPage() {
   const [daEnabled, setDaEnabled] = useState<boolean>(false);
   const [daThresholdDollars, setDaThresholdDollars] = useState<string>('5000');
   const [daRequireDiff, setDaRequireDiff] = useState<boolean>(true);
+  const [daCurrencyCode, setDaCurrencyCode] = useState<string>('USD');
   const [savingDa, setSavingDa] = useState<boolean>(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -235,6 +236,9 @@ export default function TeamSettingsPage() {
           setDaEnabled(data.dualApproval.enabled);
           setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
           setDaRequireDiff(data.dualApproval.requireDifferentApprover);
+          if (data.dualApproval.currencyCode) {
+            setDaCurrencyCode(data.dualApproval.currencyCode);
+          }
         }
       }
       if (wsRes && wsRes.ok) {
@@ -387,6 +391,9 @@ export default function TeamSettingsPage() {
           setDaEnabled(data.dualApproval.enabled);
           setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
           setDaRequireDiff(data.dualApproval.requireDifferentApprover);
+          if (data.dualApproval.currencyCode) {
+            setDaCurrencyCode(data.dualApproval.currencyCode);
+          }
         }
         setFeedback({
           kind: 'ok',
@@ -1375,18 +1382,23 @@ export default function TeamSettingsPage() {
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <label className="block text-xs font-semibold text-[#0D1912]">
-              Approval Threshold ($ equivalent)
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={daThresholdDollars}
-                disabled={!team.canManageTeam || savingDa}
-                onChange={(e) => setDaThresholdDollars(e.target.value)}
-                className="mt-1 block w-44 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870] disabled:opacity-60"
-              />
-            </label>
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-[#0D1912]">
+                Approval Threshold ({daCurrencyCode} equivalent)
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={daThresholdDollars}
+                  disabled={!team.canManageTeam || savingDa}
+                  onChange={(e) => setDaThresholdDollars(e.target.value)}
+                  className="mt-1 block w-44 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870] disabled:opacity-60"
+                />
+              </label>
+              <p className="text-[11px] text-[#4A5D52]">
+                Applies to {daCurrencyCode} invoices at or above this amount.
+              </p>
+            </div>
             {team.canManageTeam && (
               <button
                 type="button"

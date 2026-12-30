@@ -48,6 +48,7 @@ export interface DualApprovalPolicy {
   enabled: boolean;
   thresholdMu: number;
   requireDifferentApprover: boolean;
+  currencyCode?: string;
 }
 
 export interface WorkspacePlanInfo {

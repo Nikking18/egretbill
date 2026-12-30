@@ -15,6 +15,7 @@ export type ApiErrorCode =
   | 'billing_unavailable'
   | 'no_billing_account'
   | 'no_active_subscription'
+  | 'already_subscribed'
   | 'save_offer_already_claimed'
   | 'save_offer_exhausted'
   | 'save_offer_trial_only'

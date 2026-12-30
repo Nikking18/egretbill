@@ -183,12 +183,14 @@ export function Header({
             {isCloud && (
               <Link
                 href="/dashboard"
+                aria-label="Overview"
+                title="Overview"
                 className={`${
                   hideDesktopTabs ? 'inline-flex lg:hidden' : 'inline-flex'
                 } items-center justify-center gap-1.5 text-[#CBE0D2] hover:text-[#9FE870] font-semibold text-[11px] sm:text-xs rounded-lg px-2 py-1.5 min-h-[34px] sm:min-h-[32px] transition-colors shrink-0 whitespace-nowrap focus-visible:outline-[#9FE870]`}
               >
-                <LayoutDashboard className="hidden sm:inline w-3.5 h-3.5 text-[#9FE870] shrink-0" aria-hidden="true" />
-                <span>Dashboard</span>
+                <LayoutDashboard className="w-3.5 h-3.5 text-[#9FE870] shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Overview</span>
               </Link>
             )}
 

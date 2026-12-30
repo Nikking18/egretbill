@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { getDb } from '../../../../../lib/server/db';
@@ -25,14 +25,35 @@ const UpdateApprovalPolicySchema = z.object({
   thresholdDollars: z.number().finite().min(0).max(10_000_000).optional(),
   thresholdMu: z.number().int().min(0).max(1_000_000_000_000).optional(),
   requireDifferentApprover: z.boolean().optional(),
+  currencyCode: z.string().trim().length(3).optional(),
 });
+
+async function getDefaultProfileCurrency(organizationId: string): Promise<string> {
+  const db = getDb();
+  const [profile] = await db
+    .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
+    .from(schema.businessProfiles)
+    .where(
+      and(
+        eq(schema.businessProfiles.organizationId, organizationId),
+        eq(schema.businessProfiles.isDefault, true)
+      )
+    )
+    .limit(1);
+  return (profile?.defaultCurrency || 'USD').trim().toUpperCase();
+}
 
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'workspace:read');
+    const policy = parseDualApprovalPolicy(ctx.organization.metadata);
+    const defaultCurrency = await getDefaultProfileCurrency(ctx.organization.id);
     return jsonNoStore({
-      dualApproval: parseDualApprovalPolicy(ctx.organization.metadata),
+      dualApproval: {
+        ...policy,
+        currencyCode: policy.currencyCode || defaultCurrency,
+      },
     });
   } catch (err) {
     return handleApiError(err);
@@ -65,6 +86,16 @@ export async function PATCH(req: Request) {
         .for('update')
         .limit(1);
 
+      const [profileRow] = await tx
+        .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
+        .from(schema.businessProfiles)
+        .where(
+          and(
+            eq(schema.businessProfiles.organizationId, ctx.organization.id),
+            eq(schema.businessProfiles.isDefault, true)
+          )
+        )
+        .limit(1);
       const current = parseDualApprovalPolicy(org?.metadata);
       const nextThresholdMu =
         input.thresholdMu !== undefined
@@ -72,12 +103,21 @@ export async function PATCH(req: Request) {
           : input.thresholdDollars !== undefined
             ? Math.round(input.thresholdDollars * 100)
             : current.thresholdMu;
+      const nextCurrencyCode = (
+        input.currencyCode ||
+        current.currencyCode ||
+        profileRow?.defaultCurrency ||
+        'USD'
+      )
+        .trim()
+        .toUpperCase();
 
       const nextPolicy = {
         enabled: input.enabled,
         thresholdMu: Math.max(0, nextThresholdMu),
         requireDifferentApprover:
           input.requireDifferentApprover ?? current.requireDifferentApprover,
+        currencyCode: nextCurrencyCode,
       };
       const nextMetadata = mergeDualApprovalMetadata(org?.metadata, nextPolicy);
 

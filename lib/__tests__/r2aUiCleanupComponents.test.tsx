@@ -260,7 +260,7 @@ describe('R2a UI Cleanup — Milestone C Component & Portal Contracts', () => {
     );
 
     expect(headerHtml).toContain('href="/dashboard"');
-    expect(headerHtml).toContain('Dashboard');
+    expect(headerHtml).toContain('Overview');
     expect(headerHtml).not.toMatch(/<select\b/);
 
     const accountMenuSrc = readRepoFile('components/AccountMenu.tsx');

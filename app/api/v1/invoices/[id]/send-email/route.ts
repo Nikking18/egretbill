@@ -114,11 +114,14 @@ export async function POST(
     }
 
     const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+    const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
     if (
       requiresDualApproval(
         dualPolicy,
         record.invoice.grandTotalMu,
-        record.invoice.issuerSnapshot?.documentType
+        record.invoice.issuerSnapshot?.documentType,
+        record.invoice.currencyCode,
+        defaultCurrencyCode
       )
     ) {
       const approvalDb = getDb();
@@ -130,6 +133,7 @@ export async function POST(
       const check = checkDualApprovalForSend({
         policy: dualPolicy,
         invoice: record.invoice,
+        defaultCurrencyCode,
         lineItems: record.lineItems,
         latestApproval: latestApprovals.get(record.invoice.id),
       });

@@ -313,7 +313,7 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
             <h2 className="text-sm font-bold text-[#0D1912]">Smart Payment Matching</h2>
             <p className="text-xs text-[#4A5D52] mt-0.5">
               Upload a bank CSV export or paste Interac, Zelle, ACH, Wire, or PayPal deposit alerts
-              to match open invoices deterministically.
+              to match open invoices automatically.
             </p>
           </div>
           <div className="inline-flex rounded-full bg-[#F5F8F5] border border-[#D4DFD7] p-1 shrink-0">
