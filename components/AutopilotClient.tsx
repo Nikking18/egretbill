@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Inbox,
@@ -127,7 +128,51 @@ interface AdaptersStatus {
   killSwitchActive: boolean;
 }
 
-type ActiveTab = 'drafts' | 'match' | 'inbox' | 'actions' | 'settings';
+type ActiveTab = 'drafts' | 'match' | 'replies' | 'safety';
+
+function sourceChannelLabel(channel: InboundDraftRow['sourceChannel']): string {
+  if (channel === 'paste') return 'From paste';
+  if (channel === 'email') return 'From email';
+  return 'Quote update';
+}
+
+function reviewStatusLabel(status: InboundDraftRow['reviewStatus']): string {
+  switch (status) {
+    case 'pending':
+      return 'Waiting for review';
+    case 'approved':
+      return 'Approved';
+    case 'rejected':
+      return 'Rejected';
+    case 'auto_queued':
+      return 'Queued to send';
+    case 'auto_sent':
+      return 'Sent';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return status;
+  }
+}
+
+function friendlyActionTitle(actionType: string): string {
+  switch (actionType) {
+    case 'autopilot.draft_created':
+      return 'Draft created';
+    case 'payment.reconciled':
+      return 'Payments matched';
+    case 'ar.auto_pause_on_reply':
+      return 'Reminders paused';
+    case 'invoice.delayed_send_queued':
+      return 'Invoice queued (10m cancel)';
+    case 'inbound.forwarding_verification_received':
+      return 'Email forwarding code received';
+    default:
+      return actionType
+        .replace(/[._]/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
 
 function formatMu(mu: number | undefined, currencyCode = 'USD'): string {
   const safe = Math.round(Number(mu ?? 0));
@@ -222,6 +267,8 @@ export function AutopilotClient() {
   const isSignedIn = Boolean(authData?.user);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('drafts');
+  const didApplyUrlTabRef = useRef(false);
+  const [showArAddress, setShowArAddress] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [signedOutError, setSignedOutError] = useState(false);
@@ -345,6 +392,13 @@ export function AutopilotClient() {
         setDrafts(Array.isArray(dData.drafts) ? dData.drafts : []);
         setThreads(Array.isArray(iData.threads) ? iData.threads : []);
         setActions(Array.isArray(aData.actions) ? aData.actions : []);
+        if (!didApplyUrlTabRef.current && typeof window !== 'undefined') {
+          didApplyUrlTabRef.current = true;
+          const requested = new URLSearchParams(window.location.search).get('tab');
+          if (requested === 'match' || requested === 'replies' || requested === 'safety') {
+            setActiveTab(requested);
+          }
+        }
         setError(null);
       } catch (err) {
         if (!active) return;
@@ -552,8 +606,8 @@ export function AutopilotClient() {
             Sign in to open Autopilot
           </h1>
           <p className="text-sm text-[#4A5D52] leading-relaxed">
-            Your signed email intake addresses, Co-Pilot draft queue, AR reply auto-pause inbox,
-            and Trust Dial guardrails are private to your workspace.
+            Your forwarding email, draft review queue, automatic reply pause, and safety limits
+            are private to your workspace.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
@@ -587,10 +641,10 @@ export function AutopilotClient() {
   ).length;
   const trustLabel =
     policy?.globalTrustLevel === 'autopilot'
-      ? 'Autopilot · Full Autopilot'
+      ? 'Auto-Send On (10-Min Undo)'
       : policy?.globalTrustLevel === 'off'
-        ? 'Autopilot · Paused'
-        : 'Autopilot · Co-Pilot Default';
+        ? 'Paused'
+        : 'Always Asks You First';
   const capUsdWhole = Math.round((policy?.maxAutoAmountMu ?? 0) / 100);
 
   return (
@@ -606,30 +660,28 @@ export function AutopilotClient() {
             Autopilot
           </h1>
           <p className="text-sm text-[#4A5D52] mt-1 max-w-2xl">
-            Turn forwarded emails and pasted notes into 1-tap invoice drafts, auto-pause reminders
-            on replies, and hold autonomous sends for a 10-minute cancel window.
+            Turn emails and job notes into invoice drafts, match bank payments, and pause reminders
+            automatically when clients reply.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {adapters && (
             <div
-              title={adapters.llmConfigured ? adapters.llmModel : 'Deterministic Smart Paste'}
+              title={adapters.llmConfigured ? adapters.llmModel : 'Quick Draft Mode'}
               className="inline-flex items-center gap-2 bg-[#112A1F] text-white pl-2.5 pr-4 h-10 rounded-full shadow-[0_6px_16px_rgba(17,42,31,0.14)] text-xs font-semibold"
             >
               <span className="w-5 h-5 rounded-full bg-[#9FE870] text-[#0B1F16] inline-flex items-center justify-center">
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               </span>
-              <span>
-                {adapters.llmConfigured ? 'Gemma 4 · Zero Retention' : 'Smart Paste Mode'}
-              </span>
+              <span>{adapters.llmConfigured ? 'Private AI Ready' : 'Quick Draft Mode'}</span>
             </div>
           )}
           <Link
             href="/dashboard"
             className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] transition-colors"
           >
-            <span>Pipeline</span>
+            <span>Overview</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
           <button
@@ -647,25 +699,25 @@ export function AutopilotClient() {
       <div className="bg-white border border-[#D4DFD7] rounded-2xl px-5 py-3.5 shadow-[0_1px_2px_rgba(13,25,18,0.04)] flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-[#4A5D52] font-medium">Pending drafts</span>
+            <span className="text-[#4A5D52] font-medium">Drafts waiting</span>
             <span className="font-mono font-bold text-[#0D1912] tabular-nums bg-[#EFF5F0] px-2 py-0.5 rounded-full">
               {pendingDraftsCount}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[#4A5D52] font-medium">Open replies</span>
+            <span className="text-[#4A5D52] font-medium">Client replies</span>
             <span className="font-mono font-bold text-[#0D1912] tabular-nums bg-[#EFF5F0] px-2 py-0.5 rounded-full">
               {openThreadsCount}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[#4A5D52] font-medium">Auto-send cap</span>
+            <span className="text-[#4A5D52] font-medium">Auto-send limit</span>
             <span className="font-mono font-bold text-[#0D1912] tabular-nums">
               ${capUsdWhole.toLocaleString('en-US')} USD
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[#4A5D52] font-medium">Weekly digest</span>
+            <span className="text-[#4A5D52] font-medium">Weekly summary</span>
             <span
               className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-full ${
                 policy?.weeklyDigestEnabled
@@ -673,7 +725,7 @@ export function AutopilotClient() {
                   : 'bg-slate-100 text-slate-600'
               }`}
             >
-              {policy?.weeklyDigestEnabled ? 'Active' : 'Paused'}
+              {policy?.weeklyDigestEnabled ? 'On' : 'Off'}
             </span>
           </div>
         </div>
@@ -682,7 +734,7 @@ export function AutopilotClient() {
             href="/dashboard"
             className="text-[#4A5D52] hover:text-[#112A1F] underline underline-offset-4"
           >
-            Pipeline
+            Overview
           </Link>
           <Link
             href="/tax-prep"
@@ -727,11 +779,15 @@ export function AutopilotClient() {
       >
         {(
           [
-            { id: 'drafts', label: 'Drafts & Intake', count: pendingDraftsCount, icon: Sparkles },
+            {
+              id: 'drafts',
+              label: 'Drafts from Email/Notes',
+              count: pendingDraftsCount,
+              icon: Sparkles,
+            },
             { id: 'match', label: 'Match Payments', count: 0, icon: ArrowLeftRight },
-            { id: 'inbox', label: 'AR Inbox', count: openThreadsCount, icon: Inbox },
-            { id: 'actions', label: 'Activity Ledger', count: 0, icon: Clock },
-            { id: 'settings', label: 'Trust Dial', count: 0, icon: ShieldCheck },
+            { id: 'replies', label: 'Client Replies', count: openThreadsCount, icon: Inbox },
+            { id: 'safety', label: 'Safety & History', count: 0, icon: ShieldCheck },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -781,11 +837,11 @@ export function AutopilotClient() {
                 <div className="rounded-2xl bg-white border border-[#D4DFD7] p-5 space-y-3 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
                   <div className="flex items-center gap-2">
                     <Mail className="w-4 h-4 text-[#112A1F]" aria-hidden="true" />
-                    <h2 className="text-sm font-bold text-[#0D1912]">Signed Intake Addresses</h2>
+                    <h2 className="text-sm font-bold text-[#0D1912]">Your Forwarding Email</h2>
                   </div>
                   <p className="text-[11px] text-[#4A5D52] leading-relaxed">
-                    Forward client emails or scopes to create drafts automatically, or reply-to your
-                    AR address to pause reminders on reply.
+                    Forward client emails or job notes to this address to turn them into draft
+                    invoices automatically.
                   </p>
                   <div className="space-y-2.5 text-xs">
                     <div className="rounded-xl bg-[#F5F8F5] border border-[#D4DFD7] p-3 flex items-center justify-between gap-2">
@@ -800,35 +856,11 @@ export function AutopilotClient() {
                       {addresses.bill && (
                         <button
                           type="button"
-                          onClick={() => void copyText('bill', 'bill+ address', addresses.bill)}
+                          onClick={() => void copyText('bill', 'forwarding email', addresses.bill)}
                           className="p-2 rounded-lg hover:bg-white border border-transparent hover:border-[#D4DFD7] text-[#112A1F] cursor-pointer transition-colors shrink-0"
-                          aria-label="Copy bill address"
+                          aria-label="Copy forwarding email"
                         >
                           {copiedField === 'bill' ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                    <div className="rounded-xl bg-[#F5F8F5] border border-[#D4DFD7] p-3 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-mono text-[10px] font-bold uppercase tracking-wide text-[#4A5D52]">
-                          AR Reply Auto-Pause
-                        </p>
-                        <p className="font-mono text-[11px] text-[#0D1912] truncate mt-0.5">
-                          {addresses.ar || '—'}
-                        </p>
-                      </div>
-                      {addresses.ar && (
-                        <button
-                          type="button"
-                          onClick={() => void copyText('ar', 'ar+ address', addresses.ar)}
-                          className="p-2 rounded-lg hover:bg-white border border-transparent hover:border-[#D4DFD7] text-[#112A1F] cursor-pointer transition-colors shrink-0"
-                          aria-label="Copy AR reply address"
-                        >
-                          {copiedField === 'ar' ? (
                             <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
@@ -873,6 +905,46 @@ export function AutopilotClient() {
                         </span>
                       </p>
                     )}
+                    <div className="pt-1 border-t border-[#E4ECE6]">
+                      <button
+                        type="button"
+                        aria-expanded={showArAddress}
+                        onClick={() => setShowArAddress((prev) => !prev)}
+                        className="w-full flex items-center justify-between text-[11px] font-semibold text-[#4A5D52] hover:text-[#0D1912] py-1 cursor-pointer"
+                      >
+                        <span>Show reply-pause email</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform ${showArAddress ? 'rotate-180' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      {showArAddress && (
+                        <div className="mt-1.5 rounded-xl bg-[#F5F8F5] border border-[#D4DFD7] p-3 flex items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <p className="text-[10.5px] font-semibold text-[#4A5D52]">
+                              Pauses reminders when clients reply here
+                            </p>
+                            <p className="font-mono text-[11px] text-[#0D1912] truncate mt-0.5">
+                              {addresses.ar || '—'}
+                            </p>
+                          </div>
+                          {addresses.ar && (
+                            <button
+                              type="button"
+                              onClick={() => void copyText('ar', 'reply-pause email', addresses.ar)}
+                              className="p-2 rounded-lg hover:bg-white border border-transparent hover:border-[#D4DFD7] text-[#112A1F] cursor-pointer transition-colors shrink-0"
+                              aria-label="Copy reply-pause email"
+                            >
+                              {copiedField === 'ar' ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -882,7 +954,9 @@ export function AutopilotClient() {
                 >
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-[#112A1F]" aria-hidden="true" />
-                    <h2 className="text-sm font-bold text-[#0D1912]">Paste-to-Invoice</h2>
+                    <h2 className="text-sm font-bold text-[#0D1912]">
+                      Paste Notes to Create a Draft
+                    </h2>
                   </div>
                   <input
                     type="text"
@@ -907,7 +981,7 @@ export function AutopilotClient() {
                     {busyKey === 'paste' && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                     )}
-                    Extract Draft
+                    Turn into Invoice Draft
                   </button>
                 </form>
               </div>
@@ -924,8 +998,8 @@ export function AutopilotClient() {
                     <Sparkles className="w-5 h-5 text-[#4A5D52] mx-auto" aria-hidden="true" />
                     <p className="text-sm font-semibold text-[#0D1912]">No drafts in queue</p>
                     <p className="text-xs text-[#4A5D52] max-w-sm mx-auto">
-                      Paste job notes on the left or forward an email to your signed{' '}
-                      <span className="font-mono">bill+</span> address to generate a draft.
+                      Paste job notes on the left or forward an email to your forwarding address to
+                      create a draft.
                     </p>
                   </div>
                 ) : (
@@ -948,11 +1022,11 @@ export function AutopilotClient() {
                           <div className="space-y-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="text-sm font-bold text-[#0D1912]">{d.subject}</h3>
-                              <span className="rounded-full bg-[#EFF5F0] border border-[#D4DFD7] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#112A1F]">
-                                {d.sourceChannel.replace('_', ' ')}
+                              <span className="rounded-full bg-[#EFF5F0] border border-[#D4DFD7] px-2 py-0.5 text-[10px] font-bold text-[#112A1F]">
+                                {sourceChannelLabel(d.sourceChannel)}
                               </span>
-                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
-                                {d.reviewStatus.replace('_', ' ')}
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                {reviewStatusLabel(d.reviewStatus)}
                               </span>
                               <span
                                 className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${confidenceBadgeClass(
@@ -967,7 +1041,9 @@ export function AutopilotClient() {
                               {d.extractedJson?.clientEmail
                                 ? ` · ${d.extractedJson.clientEmail}`
                                 : ''}
-                              {` · Auth: ${d.senderAuthStatus}`}
+                              {d.senderAuthStatus === 'fail'
+                                ? ' · Email check failed — review carefully'
+                                : ''}
                               {d.createdAt ? ` · ${formatTimestamp(d.createdAt)}` : ''}
                             </p>
                           </div>
@@ -1065,22 +1141,22 @@ export function AutopilotClient() {
           {/* TAB 1b: Smart Payment Matching */}
           {activeTab === 'match' && <PaymentMatcherPanel onApplied={triggerRefresh} />}
 
-          {/* TAB 2: AR Inbox */}
-          {activeTab === 'inbox' && (
+          {/* TAB 2: Client Replies */}
+          {activeTab === 'replies' && (
             <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#0D1912]">AR Reply Inbox</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#0D1912]">Client Replies</h2>
                 <span className="text-xs text-[#4A5D52]">
-                  Every reply auto-pauses reminders deterministically
+                  When a client replies to an invoice email, reminders pause automatically.
                 </span>
               </div>
               {threads.length === 0 ? (
                 <div className="rounded-2xl bg-white border border-dashed border-[#C0CFC4] p-10 text-center space-y-2">
                   <Inbox className="w-5 h-5 text-[#4A5D52] mx-auto" aria-hidden="true" />
-                  <p className="text-sm font-semibold text-[#0D1912]">Inbox is clear</p>
+                  <p className="text-sm font-semibold text-[#0D1912]">No client replies yet</p>
                   <p className="text-xs text-[#4A5D52] max-w-sm mx-auto">
-                    Replies sent to your signed <span className="font-mono">ar+</span> address
-                    appear here and immediately halt follow-up reminders.
+                    When a client replies to an invoice email, it shows up here and follow-up
+                    reminders pause automatically.
                   </p>
                 </div>
               ) : (
@@ -1154,232 +1230,242 @@ export function AutopilotClient() {
             </section>
           )}
 
-          {/* TAB 3: Activity Ledger */}
-          {activeTab === 'actions' && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#0D1912]">Immutable Activity Ledger</h2>
-                <span className="font-mono text-[11px] text-[#4A5D52] tabular-nums">
-                  {actions.length} recorded
-                </span>
-              </div>
-              {actions.length === 0 ? (
-                <div className="rounded-2xl bg-white border border-dashed border-[#C0CFC4] p-10 text-center space-y-2">
-                  <Clock className="w-5 h-5 text-[#4A5D52] mx-auto" aria-hidden="true" />
-                  <p className="text-sm font-semibold text-[#0D1912]">No activity yet</p>
-                  <p className="text-xs text-[#4A5D52] max-w-sm mx-auto">
-                    Every draft extraction, auto-pause, delayed send, and undo is logged here with
-                    its trust mode and reasoning.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-2xl bg-white border border-[#D4DFD7] divide-y divide-[#E4ECE6] overflow-hidden shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
-                  {actions.map((a) => (
-                    <div
-                      key={a.id}
-                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-[#0D1912]">
-                            {a.actionType}
-                          </span>
-                          <span className="rounded-full bg-[#EFF5F0] border border-[#D4DFD7] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#112A1F]">
-                            {a.trustMode}
-                          </span>
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
-                            {a.status}
-                          </span>
-                          <span className="font-mono text-[10px] text-[#7A8F82]">
-                            {formatTimestamp(a.createdAt)}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#4A5D52] leading-relaxed">{a.reasoning}</p>
-                      </div>
-                      {(a.status === 'queued' || a.status === 'executed') && (
-                        <button
-                          type="button"
-                          disabled={busyKey === `undo:${a.id}`}
-                          onClick={() => void handleUndoAction(a.id)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
-                        >
-                          <Undo2 className="w-3 h-3" aria-hidden="true" />
-                          {a.status === 'queued' ? 'Cancel Before Send' : 'Undo / Flag'}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* TAB 4: Trust Dial */}
-          {activeTab === 'settings' && policy && (
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              <div className="rounded-2xl bg-white border border-[#D4DFD7] p-6 space-y-5 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
-                <div>
-                  <h2 className="text-sm font-bold text-[#0D1912]">Global Trust Dial</h2>
-                  <p className="text-xs text-[#4A5D52] mt-0.5">
-                    Co-Pilot is the safe default: drafts wait for your 1-tap approval.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  {(['off', 'copilot', 'autopilot'] as const).map((level) => (
-                    <button
-                      key={level}
-                      type="button"
-                      disabled={busyKey === 'policy'}
-                      onClick={() =>
-                        void patchPolicy(
-                          { globalTrustLevel: level },
-                          `Trust Dial set to ${level.toUpperCase()}.`
-                        )
-                      }
-                      className={`rounded-xl border px-3 py-2.5 text-xs font-bold uppercase cursor-pointer transition-colors disabled:opacity-50 ${
-                        policy.globalTrustLevel === level
-                          ? 'bg-[#112A1F] border-[#112A1F] text-[#9FE870]'
-                          : 'bg-white border-[#D4DFD7] text-[#354B3E] hover:bg-[#F5F8F5]'
-                      }`}
-                    >
-                      {level === 'copilot' ? 'Co-Pilot' : level}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-3 pt-3 border-t border-[#E4ECE6]">
-                  <h3 className="font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#4A5D52]">
-                    Progressive Opt-In Switches (Full Autopilot Only)
-                  </h3>
-                  {(
-                    [
-                      {
-                        key: 'switchRoutineReplies',
-                        title: 'Switch A — Routine replies & reminders',
-                        desc: 'Never runs on disputes, W-9, refunds, or voids.',
-                        value: policy.switchRoutineReplies,
-                      },
-                      {
-                        key: 'switchSavedClientsAutoSend',
-                        title: 'Switch B — Auto-queue saved clients (10m cancel)',
-                        desc: 'Only when all 6 safety gates & dollar cap pass.',
-                        value: policy.switchSavedClientsAutoSend,
-                      },
-                      {
-                        key: 'switchNewClientsAutoSend',
-                        title: 'Switch C — Auto-queue new clients (10m cancel)',
-                        desc: 'Off by default. Requires SPF/DKIM/DMARC pass.',
-                        value: policy.switchNewClientsAutoSend,
-                      },
-                    ] as const
-                  ).map((sw) => (
-                    <div
-                      key={sw.key}
-                      className="flex items-start justify-between gap-4 rounded-xl border border-[#E4ECE6] bg-[#FBFDFB] p-3.5"
-                    >
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-bold text-[#0D1912]">{sw.title}</p>
-                        <p className="text-[11px] text-[#4A5D52]">{sw.desc}</p>
-                      </div>
-                      <ToggleSwitch
-                        checked={sw.value}
-                        disabled={busyKey === 'policy'}
-                        label={sw.title}
-                        onToggle={(next) =>
-                          void patchPolicy({ [sw.key]: next }, `${sw.title} updated.`)
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-white border border-[#D4DFD7] p-6 space-y-5 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
-                <h2 className="text-sm font-bold text-[#0D1912]">Guardrails &amp; Weekly Digest</h2>
-
-                <div className="space-y-2">
-                  <label
-                    htmlFor="autopilot-cap-dollars"
-                    className="block text-xs font-semibold text-[#0D1912]"
-                  >
-                    Max Auto-Send Dollar Cap ($ USD equivalent)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="autopilot-cap-dollars"
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={capDollars}
-                      onChange={(e) => setCapDollars(e.target.value)}
-                      className="flex-1 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyKey === 'policy'}
-                      onClick={() => {
-                        const parsed = Math.max(0, Math.round(Number(capDollars) || 0));
-                        void patchPolicy(
-                          { maxAutoAmountMu: parsed * 100 },
-                          `Dollar cap updated to $${parsed}.`
-                        );
-                      }}
-                      className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
-                    >
-                      Save Cap
-                    </button>
+          {/* TAB 3: Safety & History */}
+          {activeTab === 'safety' && policy && (
+            <div className="space-y-6">
+              <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                <div className="rounded-2xl bg-white border border-[#D4DFD7] p-6 space-y-5 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#0D1912]">How Autopilot Works</h2>
+                    <p className="text-xs text-[#4A5D52] mt-0.5">
+                      Ask Me First is the safe default — nothing goes out without your click.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[#4A5D52]">
-                    Default is $0 (all invoices wait for human approval until you raise it).
-                  </p>
-                </div>
 
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[#0D1912]">Collection Reminder Tone</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['gentle', 'professional', 'firm'] as const).map((tone) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'off', label: 'Paused' },
+                        { id: 'copilot', label: 'Ask Me First (Recommended)' },
+                        { id: 'autopilot', label: 'Auto-Send (10-Min Undo)' },
+                      ] as const
+                    ).map((mode) => (
                       <button
-                        key={tone}
+                        key={mode.id}
                         type="button"
                         disabled={busyKey === 'policy'}
                         onClick={() =>
-                          void patchPolicy({ collectionTone: tone }, `Tone set to ${tone}.`)
+                          void patchPolicy(
+                            { globalTrustLevel: mode.id },
+                            `Autopilot set to ${mode.label}.`
+                          )
                         }
-                        className={`rounded-xl border px-3 py-2 text-xs font-semibold capitalize cursor-pointer disabled:opacity-50 transition-colors ${
-                          policy.collectionTone === tone
-                            ? 'bg-[#EBF9E1] border-[#112A1F] text-[#0D1912]'
-                            : 'bg-white border-[#D4DFD7] text-[#4A5D52] hover:bg-[#F5F8F5]'
+                        className={`rounded-xl border px-3 py-2.5 text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
+                          policy.globalTrustLevel === mode.id
+                            ? 'bg-[#112A1F] border-[#112A1F] text-[#9FE870]'
+                            : 'bg-white border-[#D4DFD7] text-[#354B3E] hover:bg-[#F5F8F5]'
                         }`}
                       >
-                        {tone}
+                        {mode.label}
                       </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-3 pt-3 border-t border-[#E4ECE6]">
+                    <h3 className="text-xs font-bold text-[#4A5D52]">
+                      Optional Auto-Send Rules
+                    </h3>
+                    {(
+                      [
+                        {
+                          key: 'switchRoutineReplies',
+                          title: 'Auto-reply to simple questions',
+                          desc: 'Never replies to disputes, refunds, or tax-form requests.',
+                          value: policy.switchRoutineReplies,
+                        },
+                        {
+                          key: 'switchSavedClientsAutoSend',
+                          title: 'Auto-send to repeat clients (10-min undo)',
+                          desc: 'Only below your dollar limit, with 10 minutes to cancel.',
+                          value: policy.switchSavedClientsAutoSend,
+                        },
+                        {
+                          key: 'switchNewClientsAutoSend',
+                          title: 'Auto-send to brand-new clients (10-min undo)',
+                          desc: 'Off by default — only sends when the sender passes email verification.',
+                          value: policy.switchNewClientsAutoSend,
+                        },
+                      ] as const
+                    ).map((sw) => (
+                      <div
+                        key={sw.key}
+                        className="flex items-start justify-between gap-4 rounded-xl border border-[#E4ECE6] bg-[#FBFDFB] p-3.5"
+                      >
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-[#0D1912]">{sw.title}</p>
+                          <p className="text-[11px] text-[#4A5D52]">{sw.desc}</p>
+                        </div>
+                        <ToggleSwitch
+                          checked={sw.value}
+                          disabled={busyKey === 'policy'}
+                          label={sw.title}
+                          onToggle={(next) =>
+                            void patchPolicy({ [sw.key]: next }, `${sw.title} updated.`)
+                          }
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="flex items-start justify-between gap-4 rounded-xl border border-[#E4ECE6] bg-[#FBFDFB] p-3.5">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-bold text-[#0D1912]">Weekly Cash Digest Email</p>
+                <div className="rounded-2xl bg-white border border-[#D4DFD7] p-6 space-y-5 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
+                  <h2 className="text-sm font-bold text-[#0D1912]">Limits &amp; Weekly Summary</h2>
+
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="autopilot-cap-dollars"
+                      className="block text-xs font-semibold text-[#0D1912]"
+                    >
+                      Max invoice amount for auto-send ($)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="autopilot-cap-dollars"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={capDollars}
+                        onChange={(e) => setCapDollars(e.target.value)}
+                        className="flex-1 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyKey === 'policy'}
+                        onClick={() => {
+                          const parsed = Math.max(0, Math.round(Number(capDollars) || 0));
+                          void patchPolicy(
+                            { maxAutoAmountMu: parsed * 100 },
+                            `Auto-send limit updated to $${parsed}.`
+                          );
+                        }}
+                        className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                      >
+                        Save Limit
+                      </button>
+                    </div>
                     <p className="text-[11px] text-[#4A5D52]">
-                      Sent once per week with collected cash, overdue count, pending drafts, and
-                      2026 tax cliff readiness.
+                      Default is $0, so every invoice waits for your review until you raise it.
                     </p>
                   </div>
-                  <ToggleSwitch
-                    checked={policy.weeklyDigestEnabled}
-                    disabled={busyKey === 'policy'}
-                    label="Weekly Cash Digest Email"
-                    onToggle={(next) =>
-                      void patchPolicy(
-                        { weeklyDigestEnabled: next },
-                        next ? 'Weekly Cash Digest enabled.' : 'Weekly Cash Digest paused.'
-                      )
-                    }
-                  />
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-[#0D1912]">Reminder Tone</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'gentle', label: 'Friendly' },
+                          { id: 'professional', label: 'Professional' },
+                          { id: 'firm', label: 'Firm' },
+                        ] as const
+                      ).map((tone) => (
+                        <button
+                          key={tone.id}
+                          type="button"
+                          disabled={busyKey === 'policy'}
+                          onClick={() =>
+                            void patchPolicy(
+                              { collectionTone: tone.id },
+                              `Reminder tone set to ${tone.label}.`
+                            )
+                          }
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors ${
+                            policy.collectionTone === tone.id
+                              ? 'bg-[#EBF9E1] border-[#112A1F] text-[#0D1912]'
+                              : 'bg-white border-[#D4DFD7] text-[#4A5D52] hover:bg-[#F5F8F5]'
+                          }`}
+                        >
+                          {tone.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[#E4ECE6] bg-[#FBFDFB] p-3.5">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-[#0D1912]">Weekly Summary Email</p>
+                      <p className="text-[11px] text-[#4A5D52]">
+                        A quick weekly snapshot of money paid, overdue invoices, and waiting drafts.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={policy.weeklyDigestEnabled}
+                      disabled={busyKey === 'policy'}
+                      label="Weekly Summary Email"
+                      onToggle={(next) =>
+                        void patchPolicy(
+                          { weeklyDigestEnabled: next },
+                          next ? 'Weekly Summary Email enabled.' : 'Weekly Summary Email paused.'
+                        )
+                      }
+                    />
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-[#0D1912]">Recent Activity History</h2>
+                  <span className="font-mono text-[11px] text-[#4A5D52] tabular-nums">
+                    {actions.length} recorded
+                  </span>
+                </div>
+                {actions.length === 0 ? (
+                  <div className="rounded-2xl bg-white border border-dashed border-[#C0CFC4] p-10 text-center space-y-2">
+                    <Clock className="w-5 h-5 text-[#4A5D52] mx-auto" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-[#0D1912]">No activity yet</p>
+                    <p className="text-xs text-[#4A5D52] max-w-sm mx-auto">
+                      Every draft, payment match, paused reminder, and undo is logged here in plain
+                      English.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-white border border-[#D4DFD7] divide-y divide-[#E4ECE6] overflow-hidden shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
+                    {actions.map((a) => (
+                      <div
+                        key={a.id}
+                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-[#0D1912]">
+                              {friendlyActionTitle(a.actionType)}
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
+                              {a.status}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#7A8F82]">
+                              {formatTimestamp(a.createdAt)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#4A5D52] leading-relaxed">{a.reasoning}</p>
+                        </div>
+                        {(a.status === 'queued' || a.status === 'executed') && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `undo:${a.id}`}
+                            onClick={() => void handleUndoAction(a.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
+                          >
+                            <Undo2 className="w-3 h-3" aria-hidden="true" />
+                            {a.status === 'queued' ? 'Cancel Before Send' : 'Undo / Flag'}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
           )}
         </>
       )}

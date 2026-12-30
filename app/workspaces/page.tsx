@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { BookkeeperConsoleClient } from '../../components/BookkeeperConsoleClient';
 import { SiteFooter } from '../../components/SiteFooter';
-import { VoltAppNav } from '../../components/VoltAppNav';
+import { VoltAppShell } from '../../components/VoltAppNav';
 
 export const metadata: Metadata = {
   title: 'All Client Workspaces | EgretBill',
@@ -12,15 +12,18 @@ export const metadata: Metadata = {
 
 export default function WorkspacesPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F8F5] text-[#0D1912]">
-      <VoltAppNav active="workspaces" newInvoiceHref="/builder" />
+    <VoltAppShell
+      active="workspaces"
+      newInvoiceHref="/builder"
+      workspaceCount={2}
+      footer={<SiteFooter />}
+    >
       <main
         id="main-content"
         className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
       >
         <BookkeeperConsoleClient />
       </main>
-      <SiteFooter />
-    </div>
+    </VoltAppShell>
   );
 }

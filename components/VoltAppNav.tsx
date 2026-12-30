@@ -1,8 +1,27 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Download, Menu, Plus, X } from 'lucide-react';
+import {
+  Bot,
+  Briefcase,
+  Building2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Database,
+  Download,
+  FileText,
+  LayoutDashboard,
+  Menu,
+  MoreHorizontal,
+  Package,
+  Plus,
+  Receipt,
+  Users,
+  X,
+} from 'lucide-react';
 import { BrandMark } from './BrandMark';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -18,30 +37,127 @@ export type VoltAppNavSection =
   | 'builder'
   | 'saved'
   | 'clients'
+  | 'items'
+  | 'settings'
+  | 'backup'
   | 'billing'
   | 'team'
   | 'admin';
 
+export type BuilderNavTab = 'builder' | 'saved' | 'clients' | 'items' | 'settings' | 'backup';
+
 export interface VoltAppNavProps {
   active: VoltAppNavSection;
   newInvoiceHref?: string;
+  workspaceCount?: number;
+  collapsible?: boolean;
+  showBuilderExtras?: boolean;
+  hideMobileBar?: boolean;
+  onSelectBuilderTab?: (tab: BuilderNavTab) => void;
+  onNewInvoiceClick?: () => void;
 }
 
-const APP_LINKS: { key: VoltAppNavSection; href: string; label: string }[] = [
-  { key: 'dashboard', href: '/dashboard', label: 'Pipeline' },
-  { key: 'autopilot', href: '/autopilot', label: 'Autopilot' },
-  { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep' },
-  { key: 'builder', href: '/builder', label: 'Builder' },
-  { key: 'saved', href: '/builder?tab=saved', label: 'Saved' },
-  { key: 'clients', href: '/builder?tab=clients', label: 'Clients' },
-  { key: 'billing', href: '/settings/billing', label: 'Billing' },
-  { key: 'team', href: '/settings/team', label: 'Team' },
+interface SidebarItem {
+  key: VoltAppNavSection;
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  builderTab?: BuilderNavTab;
+}
+
+const PRIMARY_LINKS: SidebarItem[] = [
+  { key: 'dashboard', href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+  {
+    key: 'saved',
+    href: '/builder?tab=saved',
+    label: 'Invoices',
+    icon: Receipt,
+    builderTab: 'saved',
+  },
+  {
+    key: 'clients',
+    href: '/builder?tab=clients',
+    label: 'Clients',
+    icon: Users,
+    builderTab: 'clients',
+  },
+  { key: 'autopilot', href: '/autopilot', label: 'Autopilot', icon: Bot },
 ];
 
-export function VoltAppNav({ active, newInvoiceHref = '/builder' }: VoltAppNavProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+const MORE_KEYS = new Set<VoltAppNavSection>([
+  'tax-prep',
+  'settings',
+  'billing',
+  'team',
+  'items',
+  'backup',
+  'workspaces',
+]);
+
+function buildMoreLinks(showBuilderExtras: boolean, workspaceCount: number): SidebarItem[] {
+  const items: SidebarItem[] = [
+    { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep', icon: FileText },
+    {
+      key: 'settings',
+      href: '/builder?tab=settings',
+      label: 'Business Settings',
+      icon: Building2,
+      builderTab: 'settings',
+    },
+    { key: 'billing', href: '/settings/billing', label: 'Billing & Plan', icon: CreditCard },
+    { key: 'team', href: '/settings/team', label: 'Team & Approvals', icon: Users },
+  ];
+
+  if (showBuilderExtras) {
+    items.push(
+      {
+        key: 'items',
+        href: '/builder?tab=items',
+        label: 'Saved Items',
+        icon: Package,
+        builderTab: 'items',
+      },
+      {
+        key: 'backup',
+        href: '/builder?tab=backup',
+        label: 'Backup & Restore',
+        icon: Database,
+        builderTab: 'backup',
+      }
+    );
+  }
+
+  if (workspaceCount > 1) {
+    items.push({
+      key: 'workspaces',
+      href: '/workspaces',
+      label: 'All Client Workspaces',
+      icon: Briefcase,
+    });
+  }
+
+  return items;
+}
+
+export function VoltAppSidebar({
+  active,
+  newInvoiceHref = '/builder',
+  workspaceCount = 0,
+  collapsible = false,
+  showBuilderExtras = false,
+  hideMobileBar = false,
+  onSelectBuilderTab,
+  onNewInvoiceClick,
+}: VoltAppNavProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(() => MORE_KEYS.has(active));
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(false);
+
+  const isInMore = MORE_KEYS.has(active);
+  const isMoreExpanded = moreOpen || isInMore;
+  const moreLinks = buildMoreLinks(showBuilderExtras, workspaceCount);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -59,6 +175,17 @@ export function VoltAppNav({ active, newInvoiceHref = '/builder' }: VoltAppNavPr
     };
   }, []);
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
+
   const handleInstallClick = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -70,111 +197,357 @@ export function VoltAppNav({ active, newInvoiceHref = '/builder' }: VoltAppNavPr
     }
   };
 
-  return (
-    <header className="no-print sticky top-0 z-30 bg-[#112A1F] border-b border-[rgba(203,224,210,0.14)]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-6 lg:gap-8 min-w-0 h-full">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2.5 text-white hover:opacity-90 transition-opacity shrink-0 focus-visible:outline-[#9FE870]"
-          >
-            <BrandMark variant="dark" size={26} />
-            <span className="font-display text-[17px] font-bold tracking-[-0.03em] leading-none truncate">
-              EgretBill
-            </span>
-          </Link>
+  const renderLinkItem = (item: SidebarItem, railCollapsed: boolean, onAfterSelect?: () => void) => {
+    const Icon = item.icon;
+    const isActive = item.key === active;
+    const cls = `w-full flex items-center ${
+      railCollapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
+    } h-10 rounded-xl text-[13.5px] transition-colors focus-visible:outline-[#9FE870] ${
+      isActive
+        ? 'bg-[rgba(159,232,112,0.14)] text-[#9FE870] font-bold'
+        : 'text-[#CBE0D2] font-medium hover:text-white hover:bg-white/5'
+    }`;
 
-          <nav className="hidden md:flex items-center gap-1 h-full" aria-label="Workspace navigation">
-            {APP_LINKS.map((item) => {
-              const isActive = item.key === active;
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`relative h-full px-3.5 inline-flex items-center text-[13.5px] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870] ${
-                    isActive
-                      ? 'text-[#9FE870] font-bold'
-                      : 'text-[#CBE0D2] font-medium hover:text-white'
-                  }`}
-                >
-                  {item.label}
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-2.5 right-2.5 bottom-0 h-[3px] rounded-t-[3px] bg-[#9FE870]"
-                    />
-                  )}
-                </Link>
-              );
-            })}
+    if (item.builderTab && onSelectBuilderTab) {
+      return (
+        <button
+          key={item.key}
+          type="button"
+          title={railCollapsed ? item.label : undefined}
+          aria-label={railCollapsed ? item.label : undefined}
+          aria-current={isActive ? 'page' : undefined}
+          onClick={() => {
+            onSelectBuilderTab(item.builderTab!);
+            onAfterSelect?.();
+          }}
+          className={`${cls} cursor-pointer`}
+        >
+          <Icon
+            className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#9FE870]' : 'text-[#8EB29C]'}`}
+            aria-hidden="true"
+          />
+          {!railCollapsed && <span className="truncate">{item.label}</span>}
+        </button>
+      );
+    }
+
+    return (
+      <Link
+        key={item.key}
+        href={item.href}
+        title={railCollapsed ? item.label : undefined}
+        aria-label={railCollapsed ? item.label : undefined}
+        aria-current={isActive ? 'page' : undefined}
+        onClick={onAfterSelect}
+        className={cls}
+      >
+        <Icon
+          className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#9FE870]' : 'text-[#8EB29C]'}`}
+          aria-hidden="true"
+        />
+        {!railCollapsed && <span className="truncate">{item.label}</span>}
+      </Link>
+    );
+  };
+
+  const renderNewInvoiceButton = (railCollapsed: boolean, onAfterSelect?: () => void) => {
+    const cls = `w-full inline-flex items-center justify-center gap-1.5 ${
+      railCollapsed ? 'h-10 w-10 mx-auto px-0 rounded-xl' : 'h-10 px-4 rounded-full'
+    } bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[13px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]`;
+
+    if (onNewInvoiceClick) {
+      return (
+        <button
+          type="button"
+          title={railCollapsed ? 'New Invoice' : undefined}
+          aria-label={railCollapsed ? 'New Invoice' : undefined}
+          onClick={() => {
+            onNewInvoiceClick();
+            onAfterSelect?.();
+          }}
+          className={`${cls} cursor-pointer`}
+        >
+          <Plus className="w-4 h-4 stroke-[2.5] shrink-0" aria-hidden="true" />
+          {!railCollapsed && <span>New Invoice</span>}
+        </button>
+      );
+    }
+
+    return (
+      <Link
+        href={newInvoiceHref}
+        title={railCollapsed ? 'New Invoice' : undefined}
+        aria-label={railCollapsed ? 'New Invoice' : undefined}
+        onClick={onAfterSelect}
+        className={cls}
+      >
+        <Plus className="w-4 h-4 stroke-[2.5] shrink-0" aria-hidden="true" />
+        {!railCollapsed && <span>New Invoice</span>}
+      </Link>
+    );
+  };
+
+  const renderNavSections = (railCollapsed: boolean, onAfterSelect?: () => void) => (
+    <div className="space-y-4">
+      <div className="px-0.5">{renderNewInvoiceButton(railCollapsed, onAfterSelect)}</div>
+
+      <nav aria-label="Workspace navigation" className="space-y-1">
+        {PRIMARY_LINKS.map((item) => renderLinkItem(item, railCollapsed, onAfterSelect))}
+      </nav>
+
+      <div className="border-t border-[rgba(203,224,210,0.14)] pt-3 space-y-1">
+        <button
+          type="button"
+          aria-expanded={isMoreExpanded}
+          title={railCollapsed ? 'More' : undefined}
+          aria-label={railCollapsed ? 'More navigation items' : undefined}
+          onClick={() => setMoreOpen((prev) => !prev)}
+          className={`w-full flex items-center ${
+            railCollapsed ? 'justify-center px-0' : 'justify-between px-3'
+          } h-9 rounded-xl text-[12px] font-semibold uppercase tracking-[0.06em] text-[#8EB29C] hover:text-white hover:bg-white/5 cursor-pointer transition-colors focus-visible:outline-[#9FE870]`}
+        >
+          {railCollapsed ? (
+            <MoreHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <>
+              <span>More</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${isMoreExpanded ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </>
+          )}
+        </button>
+
+        {isMoreExpanded && (
+          <nav aria-label="More workspace pages" className="space-y-1 pt-0.5">
+            {moreLinks.map((item) => renderLinkItem(item, railCollapsed, onAfterSelect))}
           </nav>
+        )}
+      </div>
+    </div>
+  );
+
+  const isRailCollapsed = collapsible && collapsed;
+
+  return (
+    <>
+      {/* Desktop Sticky Deep-Forest Left Sidebar */}
+      <aside
+        className={`no-print hidden lg:flex flex-col justify-between bg-[#112A1F] text-white border-r border-[rgba(203,224,210,0.14)] h-screen sticky top-0 shrink-0 transition-[width] duration-200 ${
+          isRailCollapsed ? 'w-[72px] px-2.5 py-4' : 'w-60 px-4 py-5'
+        }`}
+      >
+        <div className="space-y-5 overflow-y-auto overflow-x-hidden">
+          <div
+            className={`flex items-center ${
+              isRailCollapsed ? 'flex-col gap-3' : 'justify-between gap-2'
+            }`}
+          >
+            <Link
+              href="/"
+              className={`inline-flex items-center gap-2.5 text-white hover:opacity-90 transition-opacity focus-visible:outline-[#9FE870] ${
+                isRailCollapsed ? 'justify-center' : 'min-w-0'
+              }`}
+            >
+              <BrandMark variant="dark" size={26} />
+              {!isRailCollapsed && (
+                <span className="font-display text-[17px] font-bold tracking-[-0.03em] leading-none truncate">
+                  EgretBill
+                </span>
+              )}
+            </Link>
+            {collapsible && (
+              <button
+                type="button"
+                aria-label={isRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                title={isRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={() => setCollapsed((prev) => !prev)}
+                className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[#8EB29C] hover:text-white hover:bg-white/10 cursor-pointer transition-colors shrink-0 focus-visible:outline-[#9FE870]"
+              >
+                {isRailCollapsed ? (
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
+
+          {renderNavSections(isRailCollapsed)}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {installPrompt && !installDismissed && (
-            <div className="hidden sm:inline-flex items-center rounded-full border border-white/20 bg-white/10 text-[#CBE0D2] text-[12px] font-semibold overflow-hidden">
+        {installPrompt && !installDismissed && (
+          <div className="pt-4 border-t border-[rgba(203,224,210,0.14)]">
+            {isRailCollapsed ? (
               <button
                 type="button"
+                aria-label="Install App"
+                title="Install App"
                 onClick={() => void handleInstallClick()}
-                className="inline-flex items-center gap-1.5 pl-3 pr-2 h-8 hover:text-white cursor-pointer"
+                className="w-10 h-10 mx-auto rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Install App
+                <Download className="w-4 h-4" aria-hidden="true" />
               </button>
+            ) : (
+              <div className="flex items-center rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] text-[12px] font-semibold overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => void handleInstallClick()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 pl-3 pr-2 h-9 hover:text-white cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Install App</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss install prompt"
+                  onClick={() => setInstallDismissed(true)}
+                  className="px-2.5 h-9 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
+
+      {/* Mobile / Tablet Slim Dark Top Bar + Left Slide-Over Drawer */}
+      {!hideMobileBar && (
+        <>
+          <header className="no-print lg:hidden sticky top-0 z-30 h-14 bg-[#112A1F] border-b border-[rgba(203,224,210,0.14)] px-3 sm:px-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                aria-label="Dismiss install prompt"
-                onClick={() => setInstallDismissed(true)}
-                className="px-2 h-8 hover:text-white hover:bg-white/10 cursor-pointer"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Open workspace menu"
+                aria-expanded={drawerOpen}
+                className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#CBE0D2] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus-visible:outline-[#9FE870]"
               >
-                <X className="w-3 h-3" aria-hidden="true" />
+                <Menu className="w-5 h-5" aria-hidden="true" />
               </button>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2 text-white hover:opacity-90 transition-opacity shrink-0 focus-visible:outline-[#9FE870]"
+              >
+                <BrandMark variant="dark" size={24} />
+                <span className="font-display text-[16px] font-bold tracking-[-0.03em] leading-none">
+                  EgretBill
+                </span>
+              </Link>
+            </div>
+
+            {onNewInvoiceClick ? (
+              <button
+                type="button"
+                onClick={onNewInvoiceClick}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[12.5px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-[#9FE870]"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                <span>New Invoice</span>
+              </button>
+            ) : (
+              <Link
+                href={newInvoiceHref}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[12.5px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-[#9FE870]"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                <span>New Invoice</span>
+              </Link>
+            )}
+          </header>
+
+          {drawerOpen && (
+            <div
+              className="no-print fixed inset-0 z-50 lg:hidden flex"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Workspace menu"
+            >
+              <div
+                className="fixed inset-0 bg-[#0D1912]/55"
+                onClick={() => setDrawerOpen(false)}
+                aria-hidden="true"
+              />
+              <div className="relative z-10 w-68 max-w-[82vw] h-full bg-[#112A1F] text-white border-r border-[rgba(203,224,210,0.14)] px-4 py-5 flex flex-col justify-between overflow-y-auto">
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Link
+                      href="/"
+                      onClick={() => setDrawerOpen(false)}
+                      className="inline-flex items-center gap-2.5 text-white"
+                    >
+                      <BrandMark variant="dark" size={26} />
+                      <span className="font-display text-[17px] font-bold tracking-[-0.03em] leading-none">
+                        EgretBill
+                      </span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setDrawerOpen(false)}
+                      aria-label="Close workspace menu"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#CBE0D2] hover:text-white hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-5 h-5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {renderNavSections(false, () => setDrawerOpen(false))}
+                </div>
+
+                {installPrompt && !installDismissed && (
+                  <div className="pt-4 border-t border-[rgba(203,224,210,0.14)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleInstallClick();
+                        setDrawerOpen(false);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] hover:text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Install App</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
-          <Link
-            href={newInvoiceHref}
-            className="inline-flex items-center justify-center gap-1.5 h-9 min-h-[44px] sm:min-h-[36px] px-4 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[13px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap focus-visible:outline-[#9FE870]"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-            <span>New Invoice</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label={menuOpen ? 'Close workspace menu' : 'Open workspace menu'}
-            aria-expanded={menuOpen}
-            className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg text-[#CBE0D2] hover:text-white hover:bg-white/10 transition-colors focus-visible:outline-[#9FE870]"
-          >
-            {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-      </div>
-
-      {menuOpen && (
-        <nav
-          aria-label="Mobile workspace navigation"
-          className="md:hidden border-t border-[rgba(203,224,210,0.14)] bg-[#0B1F16] px-4 py-2.5 space-y-1"
-        >
-          {APP_LINKS.map((item) => {
-            const isActive = item.key === active;
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                onClick={() => setMenuOpen(false)}
-                className={`flex items-center min-h-[44px] px-3 rounded-lg text-sm transition-colors ${
-                  isActive
-                    ? 'bg-[rgba(159,232,112,0.14)] text-[#9FE870] font-bold'
-                    : 'text-[#CBE0D2] font-medium hover:text-white hover:bg-white/5'
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+        </>
       )}
-    </header>
+    </>
   );
+}
+
+export function VoltAppShell({
+  active,
+  newInvoiceHref = '/builder',
+  workspaceCount = 0,
+  children,
+  footer,
+}: {
+  active: VoltAppNavSection;
+  newInvoiceHref?: string;
+  workspaceCount?: number;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F5F8F5] text-[#0D1912]">
+      <VoltAppSidebar
+        active={active}
+        newInvoiceHref={newInvoiceHref}
+        workspaceCount={workspaceCount}
+      />
+      <div className="flex-1 min-w-0 flex flex-col">
+        {children}
+        {footer}
+      </div>
+    </div>
+  );
+}
+
+export function VoltAppNav(props: VoltAppNavProps) {
+  return <VoltAppSidebar {...props} />;
 }
