@@ -343,6 +343,10 @@ export function serializeInvoice(
     estimateSignerEmail: row.estimateSignerEmail ?? null,
     ...(attachmentRows ? { attachments: attachmentRows.map(serializeAttachment) } : {}),
     convertedFromId: row.convertedFromId ?? null,
+    createdByUserId: row.createdByUserId ?? null,
+    ...(row.issuerSnapshot?.progressDraw
+      ? { progressDraw: row.issuerSnapshot.progressDraw }
+      : {}),
     ...(internalApproval &&
     !row.voidedAt &&
     row.status !== 'Cancelled' &&

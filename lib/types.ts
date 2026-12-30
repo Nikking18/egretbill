@@ -113,6 +113,14 @@ export interface LineItem {
   taxable: boolean;
 }
 
+export interface ProgressDrawMeta {
+  sourceQuoteId: string;
+  sourceQuoteNumber: string;
+  drawIndex: number;
+  percentBps: number;
+  label?: string;
+}
+
 export interface Invoice {
   id: string;
   invoiceNumber: string;
@@ -203,6 +211,8 @@ export interface Invoice {
   estimateSignerEmail?: string | null;
   attachments?: InvoiceAttachment[];
   convertedFromId?: string | null;
+  createdByUserId?: string | null;
+  progressDraw?: ProgressDrawMeta;
 
   // Internal team approval status (derived from immutable audit_logs)
   internalApprovedAt?: string | null;

@@ -2,10 +2,16 @@ import { and, eq, sql } from 'drizzle-orm';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../calculations';
 import { getEffectivePlan } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
+import { getLatestInvoiceApprovals } from './approvals';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
+import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from './dualApproval';
 import { sendInvoiceEmail } from './email';
 import { loadOrgLogoDataUri } from './logo';
 import { utcMonth } from './monthlyQuota';
@@ -281,6 +287,61 @@ export async function executeAutopilotJob(
           .set({ status: 'cancelled', completedAt: now, updatedAt: now })
           .where(eq(schema.autopilotJobs.id, job.id));
         return { status: 'skipped' };
+      }
+
+      const dualPolicy = parseDualApprovalPolicy(org.metadata);
+      if (
+        requiresDualApproval(
+          dualPolicy,
+          record.invoice.grandTotalMu,
+          record.invoice.issuerSnapshot?.documentType
+        )
+      ) {
+        const latestApprovals = await getLatestInvoiceApprovals(db, org.id, [
+          record.invoice.id,
+        ]);
+        const check = checkDualApprovalForSend({
+          policy: dualPolicy,
+          invoice: record.invoice,
+          lineItems: record.lineItems,
+          latestApproval: latestApprovals.get(record.invoice.id),
+        });
+        if (!check.ok) {
+          await db.transaction(async (tx) => {
+            await tx
+              .update(schema.autopilotJobs)
+              .set({
+                status: 'cancelled',
+                leaseExpiresAt: null,
+                lastError: check.reason.slice(0, 400),
+                completedAt: now,
+                updatedAt: now,
+              })
+              .where(eq(schema.autopilotJobs.id, job.id));
+            await tx
+              .update(schema.agentActions)
+              .set({ status: 'cancelled' })
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, org.id),
+                  eq(schema.agentActions.entityId, job.id)
+                )
+              );
+            await writeAuditLog(
+              {
+                organizationId: org.id,
+                actorType: 'system',
+                actorRole: 'system',
+                action: 'autopilot.delayed_send_blocked_dual_approval',
+                entityType: 'invoice',
+                entityId: record.invoice.id,
+                diff: { jobId: job.id, reason: check.reason },
+              },
+              tx
+            );
+          });
+          return { status: 'skipped' };
+        }
       }
 
       const invoice = serializeInvoice(record.invoice, record.lineItems);

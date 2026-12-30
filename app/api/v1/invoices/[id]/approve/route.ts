@@ -9,6 +9,10 @@ import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import {
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../../lib/server/dualApproval';
+import {
   ApiError,
   assertSameOrigin,
   handleApiError,
@@ -97,6 +101,25 @@ export async function POST(
           400,
           'validation_error',
           'Cannot approve an empty draft invoice with no line items.'
+        );
+      }
+
+      const policy = parseDualApprovalPolicy(ctx.organization.metadata);
+      if (
+        policy.enabled &&
+        policy.requireDifferentApprover &&
+        requiresDualApproval(
+          policy,
+          record.invoice.grandTotalMu,
+          record.invoice.issuerSnapshot?.documentType
+        ) &&
+        record.invoice.createdByUserId &&
+        record.invoice.createdByUserId === ctx.user.id
+      ) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'Dual approval requires a different team member than the person who created this invoice.'
         );
       }
 
