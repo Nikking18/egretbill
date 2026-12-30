@@ -204,7 +204,7 @@ function isoToCalendarQuarterKey(isoDate: string): string {
   return `${year}-Q${q}`;
 }
 
-async function computeCraGstCliff(
+export async function computeCraGstCliff(
   db: DbOrTx,
   organizationId: string,
   period: TaxSummaryPeriod,

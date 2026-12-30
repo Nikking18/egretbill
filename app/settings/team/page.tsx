@@ -755,6 +755,16 @@ export default function TeamSettingsPage() {
                         </button>
                       );
                     })}
+                    <div className="pt-1 mt-1 border-t border-slate-100">
+                      <Link
+                        href="/workspaces"
+                        role="menuitem"
+                        onClick={() => setWsMenuOpen(false)}
+                        className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-[#1A6E35] hover:bg-emerald-50/70 flex items-center justify-between transition-colors"
+                      >
+                        <span>All Client Workspaces →</span>
+                      </Link>
+                    </div>
                   </div>
                 )}
               </div>

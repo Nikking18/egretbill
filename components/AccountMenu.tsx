@@ -260,6 +260,14 @@ export function AccountMenu({
                   </button>
                 );
               })}
+              <Link
+                href="/workspaces"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#1A6E35] font-semibold hover:bg-white flex items-center justify-between gap-2 transition-colors"
+              >
+                <span>All Client Workspaces →</span>
+              </Link>
             </div>
           )}
 

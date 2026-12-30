@@ -14,6 +14,7 @@ export type VoltAppNavSection =
   | 'dashboard'
   | 'autopilot'
   | 'tax-prep'
+  | 'workspaces'
   | 'builder'
   | 'saved'
   | 'clients'
