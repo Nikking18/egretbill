@@ -121,6 +121,15 @@ export interface ProgressDrawMeta {
   label?: string;
 }
 
+export interface LateFeeRule {
+  enabled: true;
+  mode: 'flat' | 'percent';
+  value: number;
+  graceDays: number;
+  label: string;
+  currencyCode?: string;
+}
+
 export interface Invoice {
   id: string;
   invoiceNumber: string;
@@ -213,6 +222,16 @@ export interface Invoice {
   convertedFromId?: string | null;
   createdByUserId?: string | null;
   progressDraw?: ProgressDrawMeta;
+
+  // Release 1: Optional Automatic Late Fees & Estimate Agreement Cover Page
+  lateFeeRule?: LateFeeRule | null;
+  lateFeeOptOut?: boolean;
+  lateFeeAppliedAt?: string | null;
+  lateFeeAmount?: number | null;
+  lateFeeWaivedAt?: string | null;
+  agreementTitle?: string;
+  agreementBody?: string;
+  agreementAcceptedAt?: string | null;
 
   // Internal team approval status (derived from immutable audit_logs)
   internalApprovedAt?: string | null;

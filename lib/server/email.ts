@@ -773,6 +773,7 @@ export async function sendInvoiceEmail(params: {
   pdfBuffer: Buffer;
   extraAttachments?: InvoiceEmailAttachment[];
   attachmentLinks?: InvoiceEmailAttachmentLink[];
+  clientHubUrl?: string;
 }): Promise<{ id: string | null }> {
   const apiKey = process.env.RESEND_API_KEY;
   const safeBizDisplay = sanitizeDisplayName(params.businessName);
@@ -824,6 +825,9 @@ export async function sendInvoiceEmail(params: {
   const actionLinks = resolvedToken ? buildClientActionLinks(safeHostedUrl, resolvedToken) : null;
   const quickActionsHtml = actionLinks ? buildInteractiveEmailActionBlockHtml(actionLinks) : '';
   const quickActionsText = actionLinks ? buildInteractiveEmailActionBlockText(actionLinks) : '';
+  const safeClientHubUrl = params.clientHubUrl
+    ? sanitizeSafeUrl(params.clientHubUrl, ['https:', 'http:']) || ''
+    : '';
 
   const safeAttachmentLinks = (params.attachmentLinks ?? [])
     .map((item) => {
@@ -877,6 +881,9 @@ export async function sendInvoiceEmail(params: {
         ]
       : []),
     '',
+    safeClientHubUrl
+      ? `View all invoices & past receipts in your Client Hub: ${safeClientHubUrl}`
+      : '',
     `The PDF invoice is also attached to this email. Reply directly to contact ${safeBizDisplay}.`,
   ].filter((line) => line !== '');
 
@@ -924,7 +931,11 @@ export async function sendInvoiceEmail(params: {
         ${quickActionsHtml}
 
         <p style="margin: 24px 0 0; font-size: 12px; color: #6b7280; line-height: 1.5; border-top: 1px solid #e5e7eb; padding-top: 14px;">
-          A PDF copy is attached to this email. Reply directly to this email to reach ${safeBizHtml} (${escapeHtmlAttr(params.replyTo)}).
+          ${
+            safeClientHubUrl
+              ? `View all invoices &amp; past receipts in your <a href="${escapeHtmlAttr(safeClientHubUrl)}" style="color: #047857; font-weight: 600; text-decoration: underline;">Client Hub</a> (no login needed).<br />`
+              : ''
+          }A PDF copy is attached to this email. Reply directly to this email to reach ${safeBizHtml} (${escapeHtmlAttr(params.replyTo)}).
           <br />Sent via <a href="https://www.egretbill.com" style="color: #6b7280;">egretbill.com</a>.
         </p>
       </div>

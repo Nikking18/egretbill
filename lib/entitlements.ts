@@ -39,6 +39,9 @@ export interface Entitlement {
   email: boolean;
   whatsapp: boolean;
   seatsIncluded: number;
+  clientHub: boolean;
+  autoLateFees: boolean;
+  estimateAgreements: boolean;
 }
 
 export const BASIC_TEMPLATES: readonly PdfTemplateStyle[] = ['classic', 'minimal', 'compact'];
@@ -56,6 +59,9 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     email: false,
     whatsapp: false,
     seatsIncluded: 1,
+    clientHub: false,
+    autoLateFees: false,
+    estimateAgreements: false,
   },
   free: {
     pdfLimit: { count: 10, per: 'month' },
@@ -67,6 +73,9 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     email: false,
     whatsapp: false,
     seatsIncluded: 1,
+    clientHub: false,
+    autoLateFees: false,
+    estimateAgreements: false,
   },
   pro: {
     pdfLimit: null,
@@ -78,6 +87,9 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     email: true,
     whatsapp: true,
     seatsIncluded: 1,
+    clientHub: true,
+    autoLateFees: true,
+    estimateAgreements: true,
   },
   business: {
     pdfLimit: null,
@@ -89,6 +101,9 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     email: true,
     whatsapp: true,
     seatsIncluded: 3,
+    clientHub: true,
+    autoLateFees: true,
+    estimateAgreements: true,
   },
 };
 

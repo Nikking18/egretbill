@@ -1,4 +1,4 @@
-import { FREE_CLOUD_LIMITS, getEffectivePlan } from '../../../../lib/entitlements';
+import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../../../../lib/entitlements';
 import { getLatestInvoiceApprovals } from '../../../../lib/server/approvals';
 import { getDb } from '../../../../lib/server/db';
 import { withOrgScope } from '../../../../lib/server/db/orgScope';
@@ -13,6 +13,10 @@ import {
   planLimitError,
 } from '../../../../lib/server/http';
 import { validateInvoiceStatusAndPayment } from '../../../../lib/server/invoiceStatus';
+import {
+  formatLateFeeTermsNotice,
+  parseLateFeePolicy,
+} from '../../../../lib/server/lateFees';
 import { toMinorUnits } from '../../../../lib/server/money';
 import { assertPermission } from '../../../../lib/server/permissions';
 import { InvoiceWriteSchema } from '../../../../lib/server/schemas';
@@ -108,6 +112,49 @@ export async function POST(req: Request) {
         verifiedClientId,
       });
 
+      const entitlements = getEntitlements(effectivePlan);
+      const docType = input.documentType ?? 'invoice';
+      const lateFeePolicy = parseLateFeePolicy((lockedOrg ?? ctx.organization).metadata);
+      let finalIssuerSnapshot = encoded.invoiceValues.issuerSnapshot;
+      let finalTerms = encoded.invoiceValues.terms ?? '';
+
+      // Snapshot late-fee rule onto new invoices ONLY (never estimates/quotes/receipts or retroactive old rows).
+      if (
+        entitlements.autoLateFees &&
+        docType === 'invoice' &&
+        lateFeePolicy.enabled &&
+        !input.lateFeeOptOut
+      ) {
+        const snapshotCurrency =
+          lateFeePolicy.currencyCode ||
+          defaultProfile?.defaultCurrency?.trim().toUpperCase() ||
+          encoded.invoiceValues.currencyCode ||
+          'USD';
+        const lateFeeRule: schema.LateFeeRule = {
+          enabled: true,
+          mode: lateFeePolicy.mode,
+          value: lateFeePolicy.value,
+          graceDays: lateFeePolicy.graceDays,
+          label: lateFeePolicy.label,
+          currencyCode: snapshotCurrency,
+        };
+        finalIssuerSnapshot = {
+          ...(finalIssuerSnapshot ?? {
+            name: '',
+            ownerName: '',
+            email: '',
+            phone: '',
+            website: '',
+            address: '',
+          }),
+          lateFeeRule,
+        };
+        const notice = formatLateFeeTermsNotice(lateFeeRule, snapshotCurrency);
+        if (!finalTerms.includes(notice)) {
+          finalTerms = finalTerms.trim() ? `${finalTerms.trim()}\n${notice}` : notice;
+        }
+      }
+
       const validatedState = validateInvoiceStatusAndPayment({
         currentStatus: null,
         requestedStatus: input.status,
@@ -124,6 +171,8 @@ export async function POST(req: Request) {
         .insert(schema.invoices)
         .values({
           ...encoded.invoiceValues,
+          issuerSnapshot: finalIssuerSnapshot,
+          terms: finalTerms,
           status: validatedState.status,
           amountPaidMu: validatedState.amountPaidMu,
           balanceDueMu: validatedState.balanceDueMu,

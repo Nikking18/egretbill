@@ -179,6 +179,9 @@ export interface InvoiceV17Meta {
   smallBusinessExempt?: boolean;
   secondaryTaxLabel?: string;
   secondaryTaxRate?: number;
+  lateFeeOptOut?: boolean;
+  agreementTitle?: string;
+  agreementBody?: string;
 }
 
 function normalizeDocumentType(raw: unknown): DocumentType | undefined {
@@ -205,6 +208,11 @@ function normalizeV17Meta(meta?: InvoiceV17Meta): InvoiceV17Meta {
   ) {
     out.secondaryTaxRate = Math.min(100, meta.secondaryTaxRate);
   }
+  if (meta.lateFeeOptOut === true) out.lateFeeOptOut = true;
+  const agreementTitle = meta.agreementTitle?.trim();
+  if (agreementTitle) out.agreementTitle = agreementTitle.slice(0, 160);
+  const agreementBody = meta.agreementBody?.trim();
+  if (agreementBody) out.agreementBody = agreementBody.slice(0, 8000);
   return out;
 }
 
@@ -346,6 +354,25 @@ export function serializeInvoice(
     createdByUserId: row.createdByUserId ?? null,
     ...(row.issuerSnapshot?.progressDraw
       ? { progressDraw: row.issuerSnapshot.progressDraw }
+      : {}),
+    ...(row.issuerSnapshot?.lateFeeRule
+      ? { lateFeeRule: row.issuerSnapshot.lateFeeRule }
+      : {}),
+    ...(row.issuerSnapshot?.lateFeeOptOut ? { lateFeeOptOut: true } : {}),
+    ...(row.issuerSnapshot?.lateFeeAppliedAt
+      ? { lateFeeAppliedAt: row.issuerSnapshot.lateFeeAppliedAt }
+      : {}),
+    ...(typeof row.issuerSnapshot?.lateFeeAmountMu === 'number' &&
+    row.issuerSnapshot.lateFeeAmountMu > 0
+      ? { lateFeeAmount: fromMinorUnits(row.issuerSnapshot.lateFeeAmountMu, currencyCode) }
+      : {}),
+    ...(row.issuerSnapshot?.lateFeeWaivedAt
+      ? { lateFeeWaivedAt: row.issuerSnapshot.lateFeeWaivedAt }
+      : {}),
+    ...(v17.agreementTitle ? { agreementTitle: v17.agreementTitle } : {}),
+    ...(v17.agreementBody ? { agreementBody: v17.agreementBody } : {}),
+    ...(row.issuerSnapshot?.agreementAcceptedAt
+      ? { agreementAcceptedAt: row.issuerSnapshot.agreementAcceptedAt }
       : {}),
     ...(internalApproval &&
     !row.voidedAt &&
@@ -551,6 +578,9 @@ export function encodeInvoiceWrite(
         smallBusinessExempt: input.smallBusinessExempt,
         secondaryTaxLabel: input.secondaryTaxLabel,
         secondaryTaxRate: input.secondaryTaxRate,
+        lateFeeOptOut: input.lateFeeOptOut,
+        agreementTitle: input.agreementTitle,
+        agreementBody: input.agreementBody,
       }),
       projectTitle: input.projectTitle,
       poNumber: input.poNumber,

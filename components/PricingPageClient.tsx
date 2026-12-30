@@ -753,6 +753,7 @@ export function PricingPageClient() {
                   'All 5 templates (+ Modern & Bold)',
                   'Direct Email, WhatsApp & Hosted Viewed Links',
                   'E-signed estimates, deposits & 1-click convert',
+                  'No-Login Client Hub, optional auto late fees & estimate agreements',
                   'Recurring invoices, reminders, payable statements, auto-receipts, credit notes & attachments',
                   'Autopilot Co-Pilot, 1-tap Interac/Zelle/Check logging & installable PWA',
                 ].map((f) => (

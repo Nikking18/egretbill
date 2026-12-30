@@ -69,6 +69,7 @@ import { useTranslation } from '../lib/i18n/LanguageContext';
 import { QuotaBanner } from './QuotaBanner';
 import { CloudCapAlert, type CloudCapResource } from './CloudCapBanner';
 import { useTurnstile } from './TurnstileWidget';
+import { EstimateAgreementPanel } from './EstimateAgreementPanel';
 
 const PaymentsAndCreditsDrawer = dynamic(
   () => import('./PaymentsAndCreditsDrawer').then((m) => m.PaymentsAndCreditsDrawer),
@@ -3448,8 +3449,32 @@ export function InvoiceBuilder({
                   className={INPUT_CLS}
                 />
               </div>
+
+              {mode === 'cloud' && entitlements.autoLateFees && activeDocType === 'invoice' && (
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(invoice.lateFeeOptOut)}
+                    onChange={(e) => setInvoice({ ...invoice, lateFeeOptOut: e.target.checked })}
+                    className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                  />
+                  <span>Exempt this invoice from automatic late fee</span>
+                </label>
+              )}
             </div>
           </section>
+
+          {mode === 'cloud' &&
+            entitlements.estimateAgreements &&
+            (activeDocType === 'quote' || activeDocType === 'estimate') && (
+              <EstimateAgreementPanel
+                agreementTitle={invoice.agreementTitle ?? ''}
+                agreementBody={invoice.agreementBody ?? ''}
+                onChange={({ agreementTitle, agreementBody }) =>
+                  setInvoice({ ...invoice, agreementTitle, agreementBody })
+                }
+              />
+            )}
 
           {mode === 'cloud' && (
             <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">

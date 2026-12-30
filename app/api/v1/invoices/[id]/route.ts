@@ -236,9 +236,26 @@ export async function PUT(req: Request, context: RouteContext) {
         targetBalanceDueMu = Math.max(0, nextNetPayableMu - settledBeforeMu);
       }
 
-      // Preserve frozen issuer identity fields on already-issued invoices.
+      // Preserve frozen issuer identity fields on already-issued invoices, and ALWAYS
+      // preserve server-managed JSONB metadata so Builder edits never wipe them.
       const prevSnap = existing.invoice.issuerSnapshot;
       const nextSnap = encoded.invoiceValues.issuerSnapshot;
+      const serverManagedSnap = prevSnap
+        ? {
+            ...(prevSnap.progressDraw ? { progressDraw: prevSnap.progressDraw } : {}),
+            ...(prevSnap.lateFeeRule ? { lateFeeRule: prevSnap.lateFeeRule } : {}),
+            ...(prevSnap.lateFeeAppliedAt ? { lateFeeAppliedAt: prevSnap.lateFeeAppliedAt } : {}),
+            ...(prevSnap.lateFeeLineItemId ? { lateFeeLineItemId: prevSnap.lateFeeLineItemId } : {}),
+            ...(typeof prevSnap.lateFeeAmountMu === 'number'
+              ? { lateFeeAmountMu: prevSnap.lateFeeAmountMu }
+              : {}),
+            ...(prevSnap.lateFeeWaivedAt ? { lateFeeWaivedAt: prevSnap.lateFeeWaivedAt } : {}),
+            ...(prevSnap.agreementAcceptedAt
+              ? { agreementAcceptedAt: prevSnap.agreementAcceptedAt }
+              : {}),
+          }
+        : {};
+      const hasServerManaged = Object.keys(serverManagedSnap).length > 0;
       const preservedIssuerSnapshot =
         existing.invoice.status !== 'Draft' && prevSnap
           ? {
@@ -250,8 +267,21 @@ export async function PUT(req: Request, context: RouteContext) {
               website: prevSnap.website,
               address: prevSnap.address,
               ...('taxId' in prevSnap ? { taxId: prevSnap.taxId ?? '' } : {}),
+              ...serverManagedSnap,
             }
-          : nextSnap;
+          : hasServerManaged
+            ? {
+                ...(nextSnap ?? {
+                  name: '',
+                  ownerName: '',
+                  email: '',
+                  phone: '',
+                  website: '',
+                  address: '',
+                }),
+                ...serverManagedSnap,
+              }
+            : nextSnap;
 
       const approvalInvalidated =
         existing.invoice.estimateApprovedAt != null &&

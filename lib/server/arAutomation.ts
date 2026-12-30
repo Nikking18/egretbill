@@ -10,6 +10,7 @@ import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
 import { buildOrgInboundAddress } from './inboundRouting';
+import { applyLateFeeToInvoice } from './lateFees';
 import { loadOrgLogoDataUri } from './logo';
 import { fromMinorUnits } from './money';
 import { utcMonth } from './monthlyQuota';
@@ -79,6 +80,13 @@ export interface ArAutomationResult {
     evaluated: number;
     sent: number;
     skippedDuplicate: number;
+    failed: number;
+  };
+  lateFees?: {
+    evaluated: number;
+    applied: number;
+    skippedDuplicate: number;
+    suppressed: number;
     failed: number;
   };
 }
@@ -479,6 +487,23 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         ? buildOrgInboundAddress('ar', org.inboundAddressSlug)
         : bizMeta.replyTo;
 
+      let clientHubUrl: string | undefined;
+      if (getEntitlements(getEffectivePlan(org)).clientHub && inv.clientId) {
+        const [cRow] = await db
+          .select({ statementToken: schema.clients.statementToken })
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, org.id),
+              eq(schema.clients.id, inv.clientId)
+            )
+          )
+          .limit(1);
+        if (cRow?.statementToken) {
+          clientHubUrl = `${baseUrl}/s/${encodeURIComponent(cRow.statementToken)}`;
+        }
+      }
+
       const sent = await sendReminderEmail({
         to: recipient,
         replyTo: arReplyTo,
@@ -493,6 +518,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         paymentLink: inv.paymentLink || undefined,
         subjectTemplate: orgConfig?.subjectTemplate,
         bodyTemplate: orgConfig?.bodyTemplate,
+        clientHubUrl,
       });
 
       await db.transaction(async (tx) => {
@@ -1379,6 +1405,115 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         sanitizeErrorForLog(digestLoopErr)
       );
     }
+  }
+
+  // =========================================================================
+  // PART E — Optional Automatic Late Fees (new invoices with snapshotted rule)
+  // =========================================================================
+  emptyResult.lateFees = {
+    evaluated: 0,
+    applied: 0,
+    skippedDuplicate: 0,
+    suppressed: 0,
+    failed: 0,
+  };
+  try {
+    const lateFeeCandidates = await db
+      .select({
+        invoice: schema.invoices,
+        org: schema.organization,
+      })
+      .from(schema.invoices)
+      .innerJoin(
+        schema.organization,
+        eq(schema.invoices.organizationId, schema.organization.id)
+      )
+      .where(
+        and(
+          isNull(schema.invoices.voidedAt),
+          inArray(schema.invoices.status, ['Sent', 'Viewed', 'Overdue']),
+          gt(schema.invoices.balanceDueMu, 0),
+          isNotNull(schema.invoices.dueDate),
+          lte(schema.invoices.dueDate, todayIso),
+          sql`${schema.invoices.issuerSnapshot} -> 'lateFeeRule' ->> 'enabled' = 'true'`,
+          sql`${schema.invoices.issuerSnapshot} ->> 'lateFeeAppliedAt' IS NULL`,
+          sql`${schema.invoices.issuerSnapshot} ->> 'lateFeeWaivedAt' IS NULL`
+        )
+      )
+      .orderBy(asc(schema.invoices.dueDate))
+      .limit(100);
+
+    for (const row of lateFeeCandidates) {
+      const inv = row.invoice;
+      const org = row.org;
+      emptyResult.lateFees.evaluated += 1;
+
+      if (!getEntitlements(getEffectivePlan(org)).autoLateFees) {
+        emptyResult.lateFees.suppressed += 1;
+        continue;
+      }
+
+      const rule = inv.issuerSnapshot?.lateFeeRule;
+      if (!rule || rule.enabled !== true || !inv.dueDate) {
+        emptyResult.lateFees.suppressed += 1;
+        continue;
+      }
+      const eligibleIso = addDaysIso(inv.dueDate, Math.max(1, Math.min(90, rule.graceDays || 7)));
+      if (eligibleIso > todayIso) {
+        emptyResult.lateFees.suppressed += 1;
+        continue;
+      }
+      if (isReminderSnoozed(inv.reminderSnoozedUntil, todayIso)) {
+        emptyResult.lateFees.suppressed += 1;
+        continue;
+      }
+
+      const claim = await claimWebhookEvent(
+        {
+          provider: 'ar_cron',
+          providerEventId: `late_fee:${inv.id}`,
+          eventType: 'invoice.late_fee',
+          organizationId: org.id,
+          now,
+        },
+        db
+      );
+      if (!claim.claimed) {
+        emptyResult.lateFees.skippedDuplicate += 1;
+        continue;
+      }
+
+      try {
+        const applied = await applyLateFeeToInvoice(db, org.id, inv.id, now);
+        if (applied.applied) {
+          emptyResult.lateFees.applied += 1;
+        } else {
+          // Release claim on transient suppression (e.g. snooze/dispute) so later un-snooze can still evaluate cleanly.
+          if (applied.reason !== 'already_applied' && applied.reason !== 'already_waived') {
+            await db
+              .delete(schema.webhookEvents)
+              .where(eq(schema.webhookEvents.id, claim.event.id))
+              .catch(() => {});
+          }
+          emptyResult.lateFees.suppressed += 1;
+        }
+      } catch (feeErr) {
+        await db
+          .delete(schema.webhookEvents)
+          .where(eq(schema.webhookEvents.id, claim.event.id))
+          .catch(() => {});
+        console.error(
+          '[ar-automation] late fee apply failed:',
+          sanitizeErrorForLog(feeErr)
+        );
+        emptyResult.lateFees.failed += 1;
+      }
+    }
+  } catch (lateFeeLoopErr) {
+    console.error(
+      '[ar-automation] late fee sweep failed:',
+      sanitizeErrorForLog(lateFeeLoopErr)
+    );
   }
 
   return emptyResult;

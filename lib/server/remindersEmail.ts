@@ -152,6 +152,7 @@ export async function sendReminderEmail(params: {
   paymentLink?: string;
   subjectTemplate?: string;
   bodyTemplate?: string;
+  clientHubUrl?: string;
 }): Promise<ArEmailSendResult> {
   const safeBiz = sanitizeHeaderText(params.businessName || 'Your Vendor', 'Your Vendor');
   const safeInvNo = sanitizeHeaderText(params.invoiceNumber, 'Invoice');
@@ -212,6 +213,9 @@ export async function sendReminderEmail(params: {
   const actionLinks = resolvedToken ? buildClientActionLinks(safeHostedUrl, resolvedToken) : null;
   const quickActionsHtml = actionLinks ? buildInteractiveEmailActionBlockHtml(actionLinks) : '';
   const quickActionsText = actionLinks ? buildInteractiveEmailActionBlockText(actionLinks) : '';
+  const safeClientHubUrl = params.clientHubUrl
+    ? sanitizeSafeUrl(params.clientHubUrl, ['https:', 'http:']) || ''
+    : '';
 
   const text = [
     `Hi ${safeClient},`,
@@ -224,6 +228,9 @@ export async function sendReminderEmail(params: {
     `View invoice: ${safeHostedUrl}`,
     safePaymentLink ? `Pay online: ${safePaymentLink}` : '',
     quickActionsText ? `\n${quickActionsText}` : '',
+    safeClientHubUrl
+      ? `View all invoices & past receipts in your Client Hub: ${safeClientHubUrl}`
+      : '',
     '',
     `If you have already sent payment, thank you and please disregard this reminder.`,
     `Sent via EgretBill (https://www.egretbill.com).`,
@@ -259,7 +266,11 @@ export async function sendReminderEmail(params: {
       </div>
       ${quickActionsHtml}
       <p style="margin:24px 0 0;font-size:12px;color:#6b7280;line-height:1.5;border-top:1px solid #e5e7eb;padding-top:12px;">
-        If you have already paid this invoice, please disregard this reminder.
+        ${
+          safeClientHubUrl
+            ? `View all invoices &amp; past receipts in your <a href="${escapeHtml(safeClientHubUrl)}" style="color:#047857;font-weight:600;text-decoration:underline;">Client Hub</a>.<br />`
+            : ''
+        }If you have already paid this invoice, please disregard this reminder.
         Sent via <a href="https://www.egretbill.com" style="color:#6b7280;">egretbill.com</a>.
       </p>
     </div>

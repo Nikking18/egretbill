@@ -90,6 +90,29 @@ export async function POST(
         );
       }
 
+      const hasAgreement = Boolean(row.invoice.issuerSnapshot?.agreementBody?.trim());
+      if (hasAgreement && input.agreementAccepted !== true) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Please read and accept the Scope & Agreement terms before signing.'
+        );
+      }
+
+      const nextSnapshot = hasAgreement
+        ? {
+            ...(row.invoice.issuerSnapshot ?? {
+              name: '',
+              ownerName: '',
+              email: '',
+              phone: '',
+              website: '',
+              address: '',
+            }),
+            agreementAcceptedAt: now.toISOString(),
+          }
+        : row.invoice.issuerSnapshot;
+
       const [updated] = await tx
         .update(schema.invoices)
         .set({
@@ -100,6 +123,7 @@ export async function POST(
           estimateSignerTitle: sig.signerTitle,
           estimateSignerEmail: sig.signerEmail,
           estimateSignedIpHash: signedIpHash,
+          ...(hasAgreement ? { issuerSnapshot: nextSnapshot } : {}),
           updatedAt: now,
         })
         .where(eq(schema.invoices.id, row.invoice.id))

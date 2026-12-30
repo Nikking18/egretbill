@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuthBridge } from './AuthBridgeProvider';
+import { LateFeeConfigCard } from './LateFeeConfigCard';
 import { computeLargestRemainderPercentages } from '../lib/arPipeline';
 import { formatCurrency } from '../lib/calculations';
 import {
@@ -1950,6 +1951,8 @@ export function ArDashboardPanel() {
           </button>
         </div>
       </section>
+
+      <LateFeeConfigCard />
           </div>
         )}
       </section>

@@ -44,6 +44,7 @@ export function GET() {
     '   - All 5 templates: Classic, Minimal, Compact, Modern, and Bold',
     '   - Direct Email delivery with PDF attachment + Verified Reply-To + open/delivery status',
     '   - Direct WhatsApp invoice dispatch + Hosted Client Link (/i/<token>) with automatic Viewed tracking',
+    '   - No-Login Client Hub (/s/<token>), optional auto late fees & estimate agreements (scope cover page with required e-sign checkbox)',
     '   - Online estimates with typed or drawn client e-signatures, upfront deposits, and 1-click estimate-to-invoice conversion',
     '   - Partial payment logging (including 1-tap Interac e-Transfer, Zelle, and Check), automatic emailed PDF payment receipts, payable client statements (/s/<token>), credit notes, and invoice file attachments',
     '   - EgretBill Autopilot (Co-Pilot default): Forward-to-Invoice and Paste-to-Invoice drafts via Zero Data Retention AI (never trains on your invoices), 10-minute Cancel-Before-Send safety window, deterministic AR reply auto-pause, Weekly Cash Digest, and Trust Dial guardrails',

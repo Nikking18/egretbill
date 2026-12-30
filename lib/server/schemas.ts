@@ -272,6 +272,9 @@ export const InvoiceWriteSchema = z
     paymentInstructions: str(3000),
     paymentLink: PaymentLinkSchema,
     terms: str(3000),
+    lateFeeOptOut: z.boolean().optional(),
+    agreementTitle: z.string().trim().max(160).optional(),
+    agreementBody: z.string().trim().max(8000).optional(),
   })
   .refine(
     (data) =>
@@ -327,6 +330,7 @@ export const EstimateApproveSchema = z
       .max(320)
       .optional()
       .refine((v) => !v || EMAIL_RE.test(v), 'Invalid signer email address'),
+    agreementAccepted: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.signatureType === 'drawn') {

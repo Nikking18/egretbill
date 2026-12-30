@@ -72,6 +72,8 @@ export interface StatementInvoiceItem {
   paymentLink: string;
   sentAt: string | null;
   voidedAt: string | null;
+  hasLateFee?: boolean;
+  lateFeeAmount?: number;
 }
 
 export interface PublicPaidReceiptPayment {
@@ -403,6 +405,15 @@ export async function buildClientStatementData(
     if (isIssuedOpenInvoice(inv)) {
       const safeLink =
         sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:']) || '';
+      const hasLateFee = Boolean(
+        inv.issuerSnapshot?.lateFeeAppliedAt && !inv.issuerSnapshot?.lateFeeWaivedAt
+      );
+      const lateFeeAmount =
+        hasLateFee &&
+        typeof inv.issuerSnapshot?.lateFeeAmountMu === 'number' &&
+        inv.issuerSnapshot.lateFeeAmountMu > 0
+          ? fromMinorUnits(inv.issuerSnapshot.lateFeeAmountMu, cc)
+          : undefined;
       openInvoices.push({
         id: inv.id,
         invoiceNumber: inv.invoiceNumber,
@@ -422,6 +433,8 @@ export async function buildClientStatementData(
         paymentLink: safeLink,
         sentAt: inv.sentAt ? inv.sentAt.toISOString() : null,
         voidedAt: null,
+        ...(hasLateFee ? { hasLateFee: true } : {}),
+        ...(lateFeeAmount !== undefined ? { lateFeeAmount } : {}),
       });
 
       let openBucket = openBalanceMap.get(cc);
@@ -541,6 +554,8 @@ export interface PublicStatementBundle {
   logoBase64: string;
   openInvoices: StatementInvoiceItem[];
   paidInvoices: StatementPaidItem[];
+  availablePaidYears: number[];
+  totalPaidCount: number;
   estimates: StatementEstimateItem[];
   openBalanceByCurrency: Record<string, OpenCurrencyBalance>;
   stripeConnectChargesEnabled: boolean;
@@ -550,7 +565,8 @@ export interface PublicStatementBundle {
 }
 
 export async function loadPublicStatementByToken(
-  token: string
+  token: string,
+  opts?: { paidYear?: number }
 ): Promise<PublicStatementBundle | null> {
   if (!token || token.length < 16 || token.length > 120) return null;
   const db = await ensureDbReady();
@@ -609,12 +625,37 @@ export async function loadPublicStatementByToken(
   const openInvoices = isFreePlan
     ? statementData.openInvoices.filter(keepForFreeDowngrade)
     : statementData.openInvoices;
-  const paidInvoices = isFreePlan
+  const allPaidInvoices = isFreePlan
     ? statementData.paidInvoices.filter(keepForFreeDowngrade)
     : statementData.paidInvoices;
   const estimates = isFreePlan
     ? statementData.estimates.filter(keepForFreeDowngrade)
     : statementData.estimates;
+
+  const yearSet = new Set<number>();
+  for (const item of allPaidInvoices) {
+    const rawDate = item.paidAt || item.issueDate;
+    const match = /^(\d{4})/.exec(rawDate || '');
+    if (match) {
+      const y = Number(match[1]);
+      if (y >= 2000 && y <= 2100) yearSet.add(y);
+    }
+  }
+  const availablePaidYears = Array.from(yearSet).sort((a, b) => b - a);
+  const totalPaidCount = allPaidInvoices.length;
+  const paidYearFilter =
+    typeof opts?.paidYear === 'number' &&
+    Number.isInteger(opts.paidYear) &&
+    opts.paidYear >= 2000 &&
+    opts.paidYear <= 2100
+      ? opts.paidYear
+      : undefined;
+  const paidInvoices = paidYearFilter
+    ? allPaidInvoices.filter((item) => {
+        const rawDate = item.paidAt || item.issueDate;
+        return typeof rawDate === 'string' && rawDate.startsWith(`${paidYearFilter}-`);
+      })
+    : allPaidInvoices;
 
   const openBalanceByCurrency: Record<string, OpenCurrencyBalance> = {};
   if (isFreePlan) {
@@ -676,6 +717,8 @@ export async function loadPublicStatementByToken(
     logoBase64,
     openInvoices,
     paidInvoices,
+    availablePaidYears,
+    totalPaidCount,
     estimates,
     openBalanceByCurrency,
     stripeConnectChargesEnabled,
