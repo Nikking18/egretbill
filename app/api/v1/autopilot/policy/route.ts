@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, count, desc, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { getLLMExtractionProvider } from '../../../../../lib/adapters/llmExtractionProvider';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -67,17 +67,84 @@ export async function GET(req: Request) {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
     const db = getDb();
-    const [policy, slug] = await Promise.all([
-      getOrCreatePolicy(ctx.organization.id),
-      ensureOrgInboundSlug(db, ctx.organization.id),
-    ]);
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [policy, slug, draftCountRows, arReplyCountRows, verificationRows] =
+      await Promise.all([
+        getOrCreatePolicy(ctx.organization.id),
+        ensureOrgInboundSlug(db, ctx.organization.id),
+        db
+          .select({ total: count() })
+          .from(schema.inboundDrafts)
+          .where(
+            and(
+              eq(schema.inboundDrafts.organizationId, ctx.organization.id),
+              eq(schema.inboundDrafts.sourceChannel, 'email')
+            )
+          ),
+        db
+          .select({ total: count() })
+          .from(schema.arInboxThreads)
+          .where(eq(schema.arInboxThreads.organizationId, ctx.organization.id)),
+        db
+          .select({
+            id: schema.agentActions.id,
+            evidenceRefsJson: schema.agentActions.evidenceRefsJson,
+            createdAt: schema.agentActions.createdAt,
+          })
+          .from(schema.agentActions)
+          .where(
+            and(
+              eq(schema.agentActions.organizationId, ctx.organization.id),
+              eq(
+                schema.agentActions.actionType,
+                'inbound.forwarding_verification_received'
+              ),
+              gte(schema.agentActions.createdAt, sevenDaysAgo)
+            )
+          )
+          .orderBy(desc(schema.agentActions.createdAt))
+          .limit(3),
+      ]);
     const llm = getLLMExtractionProvider();
+    const recentVerifications = verificationRows.map((row) => {
+      const ref = (row.evidenceRefsJson ?? {}) as Record<string, unknown>;
+      const provider =
+        ref.provider === 'gmail' || ref.provider === 'outlook' ? ref.provider : 'other';
+      const targetKind = ref.targetKind === 'ar' ? 'ar' : 'bill';
+      const senderAuthStatus =
+        ref.senderAuthStatus === 'pass' || ref.senderAuthStatus === 'fail'
+          ? ref.senderAuthStatus
+          : 'unknown';
+      return {
+        id: row.id,
+        provider,
+        targetKind,
+        confirmationCode:
+          typeof ref.confirmationCode === 'string' && ref.confirmationCode.length > 0
+            ? ref.confirmationCode
+            : null,
+        confirmationUrl:
+          typeof ref.confirmationUrl === 'string' && ref.confirmationUrl.length > 0
+            ? ref.confirmationUrl
+            : null,
+        senderAuthStatus,
+        receivedAt:
+          typeof ref.receivedAt === 'string' && ref.receivedAt.length > 0
+            ? ref.receivedAt
+            : row.createdAt.toISOString(),
+      };
+    });
 
     return jsonNoStore({
       policy,
       inboundAddresses: {
         bill: buildOrgInboundAddress('bill', slug),
         ar: buildOrgInboundAddress('ar', slug),
+      },
+      forwardingStatus: {
+        forwardedDraftsCount: Number(draftCountRows[0]?.total ?? 0),
+        arRepliesCount: Number(arReplyCountRows[0]?.total ?? 0),
+        recentVerifications,
       },
       adapters: {
         llmConfigured: llm.isConfigured(),
