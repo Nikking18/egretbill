@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BellRing,
+  Bot,
   Check,
   CheckCircle2,
   Compass,
@@ -17,6 +18,7 @@ import {
   Play,
   Receipt,
   ShieldCheck,
+  Smartphone,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -534,6 +536,83 @@ export function LandingPage() {
                 </article>
               );
             })}
+          </div>
+        </section>
+
+        {/* Autopilot & 2026 Tax Readiness Spotlight */}
+        <section
+          aria-label="Autopilot and 2026 Tax Readiness"
+          className="bg-[#EFF5F0] border-y border-[#D4DFD7] py-16 sm:py-20"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+              <div className="max-w-2xl">
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#1A6E35] mb-2">
+                  Autopilot &amp; 2026 Tax Readiness
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.035em] text-[#0D1912]">
+                  Less admin busywork, zero loss of control.
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-sm font-bold">
+                <Link
+                  href="/autopilot"
+                  className="inline-flex items-center gap-1.5 text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-4"
+                >
+                  <span>Explore Autopilot</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/tax-prep"
+                  className="inline-flex items-center gap-1.5 text-[#4A5D52] hover:text-[#0D1912] underline underline-offset-4"
+                >
+                  <span>Tax Prep Center</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <article className="bg-white border border-[#D4DFD7] rounded-2xl p-6 flex flex-col gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#112A1F] text-[#9FE870] flex items-center justify-center">
+                  <Bot className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <h3 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
+                  EgretBill Autopilot (Co-Pilot Default)
+                </h3>
+                <p className="text-sm text-[#4A5D52] leading-relaxed">
+                  Forward client emails or paste rough job notes into instant invoice drafts with a
+                  10-minute Cancel-Before-Send safety leash and automatic reminder pause whenever a
+                  client replies (Zero Data Retention AI — never trains on your invoices).
+                </p>
+              </article>
+
+              <article className="bg-white border border-[#D4DFD7] rounded-2xl p-6 flex flex-col gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#112A1F] text-[#9FE870] flex items-center justify-center">
+                  <Receipt className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <h3 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
+                  2026 IRS &amp; CRA Tax Cliff Prep
+                </h3>
+                <p className="text-sm text-[#4A5D52] leading-relaxed">
+                  Built-in Tax Prep Center tracking the 2026 US IRS $2,000 1099-NEC vendor threshold
+                  and Canada CRA $30,000 CAD single-quarter &amp; rolling 4-quarter GST/HST
+                  small-supplier cliff, plus 1-click CPA ZIP &amp; CSV packs.
+                </p>
+              </article>
+
+              <article className="bg-white border border-[#D4DFD7] rounded-2xl p-6 flex flex-col gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#112A1F] text-[#9FE870] flex items-center justify-center">
+                  <Smartphone className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <h3 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
+                  1-Tap Interac, Zelle &amp; Check + Installable App
+                </h3>
+                <p className="text-sm text-[#4A5D52] leading-relaxed">
+                  Log zero-fee Interac e-Transfer, Zelle, Check, or bank ACH payments in one tap
+                  with 0% EgretBill fee, and install EgretBill as a fast Desktop or Mobile PWA.
+                </p>
+              </article>
+            </div>
           </div>
         </section>
 

@@ -127,6 +127,20 @@ function getComparisonRows(interval: BillingInterval): ComparisonRow[] {
       business: true,
     },
     {
+      feature: 'Autopilot (Forward/Paste-to-Invoice, AR auto-pause & 10m cancel)',
+      guest: false,
+      free: false,
+      pro: true,
+      business: true,
+    },
+    {
+      feature: '2026 Tax Prep (IRS $2,000 1099-NEC & CRA $30,000 CAD GST/HST)',
+      guest: false,
+      free: 'Summary preview',
+      pro: 'Full Tax Prep + CPA ZIP & CSV packs',
+      business: 'Full Tax Prep + CPA ZIP & CSV packs',
+    },
+    {
       feature: 'Team seats & role permissions',
       guest: false,
       free: false,
@@ -791,6 +805,7 @@ export function PricingPageClient() {
                   'Direct Email, WhatsApp & Hosted Viewed Links',
                   'E-signed estimates, deposits & 1-click convert',
                   'Recurring invoices, reminders, payable statements, auto-receipts, credit notes & attachments',
+                  'Autopilot Co-Pilot, 1-tap Interac/Zelle/Check logging & installable PWA',
                 ].map((f) => (
                   <li key={f} className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
@@ -935,6 +950,7 @@ export function PricingPageClient() {
                   '6 roles: Owner, Admin, Member, Viewer, Accountant & Approver',
                   'Invoice approval workflow & workspace Audit Logs',
                   '1-click CSV Ledger export for accountants',
+                  'Autopilot Co-Pilot, 2026 Tax Prep packs, 1-tap Interac/Zelle/Check & PWA',
                   'Email team invitations & prorated seat changes',
                 ].map((f) => (
                   <li key={f} className="flex items-start gap-2">
