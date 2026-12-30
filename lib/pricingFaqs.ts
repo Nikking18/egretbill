@@ -22,7 +22,7 @@ export const PRICING_FAQS: readonly PricingFaqItem[] = [
   },
   {
     q: 'How does Business team seat pricing work?',
-    a: 'Business starts at $19.99/month (or $192/year) and includes 3 paid seats right away, plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver). Need more paid teammates? Add extra seats anytime for $4.99/seat/month (or $48/seat/year) — Dodo Payments automatically prorates mid-cycle changes.',
+    a: 'Business starts at $35/month (or $336/year) and includes 3 paid seats right away, plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver). Need more paid teammates? Add extra seats anytime for $7/seat/month (or $60/seat/year) — Dodo Payments automatically prorates mid-cycle changes.',
   },
   {
     q: 'Do you offer a free trial or refunds?',

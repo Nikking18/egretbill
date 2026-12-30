@@ -190,9 +190,9 @@ describe('T-R1b-06: /compare/bill-com-alternative & /compare/invoice2go-alternat
       expect(text).toContain('Guest Mode');
       expect(text).toMatch(/2 watermarked PDFs\/day/i);
       expect(text).toMatch(/10 (?:clean|watermark-free) PDFs\/mo/i);
-      expect(text).toContain('$10/mo');
-      expect(text).toContain('$96/yr');
-      expect(text).toContain('$19.99/mo');
+      expect(text).toContain('$15/mo');
+      expect(text).toContain('$144/yr');
+      expect(text).toContain('$35/mo');
       expect(text).toMatch(/3 paid seats/i);
       expect(text).toMatch(/Accountant/i);
       expect(text).toMatch(/Approver/i);

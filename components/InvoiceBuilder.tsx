@@ -1908,7 +1908,7 @@ export function InvoiceBuilder({
                   <span>
                     {activePromo
                       ? `See Pro (${proMonthlyLabel}/mo · ${proYearlyMonthlyLabel}/mo yearly · ${activePromo.code})`
-                      : 'See Pro ($10/mo · $8/mo yearly)'}
+                      : 'See Pro ($15/mo · $12/mo yearly)'}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Link>
@@ -1921,7 +1921,7 @@ export function InvoiceBuilder({
                 <span>
                   {activePromo
                     ? `Upgrade to Pro (${proMonthlyLabel}/mo · ${proYearlyMonthlyLabel}/mo yearly · ${activePromo.code})`
-                    : 'Upgrade to Pro ($10/mo · $8/mo yearly)'}
+                    : 'Upgrade to Pro ($15/mo · $12/mo yearly)'}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </Link>
@@ -3787,7 +3787,7 @@ export function InvoiceBuilder({
                   <span>
                     {activePromo
                       ? `Pro (${proMonthlyLabel}/mo · ${proYearlyMonthlyLabel}/mo yr · ${activePromo.code})`
-                      : 'Pro ($10/mo · $8/mo yearly)'}
+                      : 'Pro ($15/mo · $12/mo yearly)'}
                   </span>
                 </Link>
               </>
@@ -3799,7 +3799,7 @@ export function InvoiceBuilder({
                 <span>
                   {activePromo
                     ? `Upgrade to Pro (${proMonthlyLabel}/mo · ${proYearlyMonthlyLabel}/mo yearly · ${activePromo.code})`
-                    : 'Upgrade to Pro ($10/mo · $8/mo yearly)'}
+                    : 'Upgrade to Pro ($15/mo · $12/mo yearly)'}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </Link>

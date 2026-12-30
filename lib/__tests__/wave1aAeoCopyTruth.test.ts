@@ -223,8 +223,8 @@ describe('Wave 1A: OpenAEO / Copy Truth Sync & Plain-English Payment Link UX', (
     const acctText = JSON.stringify(acctGuide);
     expect(acctText).toContain('6 role levels');
     expect(acctText).toContain('up to 5 FREE Accountant & Approver seats');
-    expect(acctText).toContain('$29.97/month');
-    expect(acctText).toContain('$288/year');
+    expect(acctText).toContain('$49/month');
+    expect(acctText).toContain('$456/year');
     expect(acctText).not.toContain('4 role levels');
     expect(acctText).not.toContain('$34.96/month');
 

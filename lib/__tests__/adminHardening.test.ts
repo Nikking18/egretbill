@@ -553,8 +553,8 @@ describe('Admin Hardening: Webhooks, Postgres Audit Logs, SQL Aggregates, Pagina
     });
     // Paid seats: 3 Pro (3) + Biz Monthly (5) + Biz Grace (4) = 12
     expect(body.kpis.totalPaidSeats).toBe(12);
-    // MRR: 1000 + 800 + 2997 + 2000 = 6797 cents
-    expect(body.kpis.estimatedMrrCents).toBe(6797);
+    // MRR: 1500 + 1200 + 4900 + 3300 = 10900 cents
+    expect(body.kpis.estimatedMrrCents).toBe(10900);
 
     expect(body.systemHealth.turnstile).toEqual({
       configured: true,

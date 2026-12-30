@@ -261,13 +261,13 @@ export function PaymentFeeCalculator() {
                   <strong className="text-white">
                     {result.proYearsCovered.toLocaleString('en-US')} years
                   </strong>{' '}
-                  of EgretBill Pro ($96/yr, USD reference) with unlimited clean PDFs, e-signed
+                  of EgretBill Pro ($144/yr, USD reference) with unlimited clean PDFs, e-signed
                   estimates, reminders &amp; recurring invoices.
                 </span>
               </p>
               {currency.code !== 'USD' && (
                 <p className="text-[11px] text-[#8EB29C] pl-6">
-                  Note: EgretBill Pro ($96/yr) is billed in USD; this ratio compares the numeric
+                  Note: EgretBill Pro ($144/yr) is billed in USD; this ratio compares the numeric
                   fee amount directly for a quick ballpark.
                 </p>
               )}
@@ -286,7 +286,7 @@ export function PaymentFeeCalculator() {
               href="/pricing"
               className="w-full py-2.5 px-4 rounded-full border border-[rgba(203,224,210,0.3)] hover:bg-white/10 text-white text-xs font-semibold inline-flex items-center justify-center transition-colors"
             >
-              See Pricing ($0 / $10 / $19.99)
+              See Pricing ($0 / $15 / $35)
             </Link>
           </div>
         </div>

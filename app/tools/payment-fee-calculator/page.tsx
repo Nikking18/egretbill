@@ -13,7 +13,7 @@ const PAGE_URL = 'https://www.egretbill.com/tools/payment-fee-calculator';
 const CALCULATOR_FAQS = [
   {
     q: 'Does EgretBill take a percentage cut on my invoices?',
-    a: 'No. EgretBill charges a 0% platform fee on every tier — Guest ($0), Free Cloud ($0), Pro ($10/mo), and Business ($19.99/mo). You paste your own Payment Link or bank transfer instructions directly on the invoice.',
+    a: 'No. EgretBill charges a 0% platform fee on every tier — Guest ($0), Free Cloud ($0), Pro ($15/mo), and Business ($35/mo). You paste your own Payment Link or bank transfer instructions directly on the invoice.',
   },
   {
     q: 'If I add a card link, do I still pay my external processor fee?',
@@ -21,7 +21,7 @@ const CALCULATOR_FAQS = [
   },
   {
     q: 'How much does a 3.5% invoice fee actually cost per year?',
-    a: 'At $60,000 in annual billed revenue, a 3.5% fee takes $2,100 per year ($10,500 over 5 years) directly out of your net profit — enough to pay for over 21 years of EgretBill Pro ($96/yr billed yearly).',
+    a: 'At $60,000 in annual billed revenue, a 3.5% fee takes $2,100 per year ($10,500 over 5 years) directly out of your net profit — enough to pay for over 14 years of EgretBill Pro ($144/yr billed yearly).',
   },
   {
     q: 'Does this calculator send my revenue numbers to a server?',

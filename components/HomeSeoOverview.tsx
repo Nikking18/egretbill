@@ -8,11 +8,11 @@ export const HOME_FAQS = [
   },
   {
     q: 'How do I remove the watermark from my PDF invoices?',
-    a: 'Create a $0 Free Cloud Account (no credit card required) to unlock 10 watermark-free PDF downloads per month plus cloud sync for up to 25 invoices, 5 clients, and 10 reusable items. Need unlimited volume and custom logo exports? Upgrade to Pro ($10/month or $96/year).',
+    a: 'Create a $0 Free Cloud Account (no credit card required) to unlock 10 watermark-free PDF downloads per month plus cloud sync for up to 25 invoices, 5 clients, and 10 reusable items. Need unlimited volume and custom logo exports? Upgrade to Pro ($15/month or $144/year).',
   },
   {
     q: 'Can I send invoices directly to clients by Email or WhatsApp?',
-    a: 'Yes. On the Pro ($10/month) and Business ($19.99/month) plans, you can email invoices with the PDF attached from your verified Reply-To address or dispatch a pre-filled WhatsApp message linking to a Hosted Client Invoice page with automatic Viewed tracking.',
+    a: 'Yes. On the Pro ($15/month) and Business ($35/month) plans, you can email invoices with the PDF attached from your verified Reply-To address or dispatch a pre-filled WhatsApp message linking to a Hosted Client Invoice page with automatic Viewed tracking.',
   },
   {
     q: 'Is my financial data stored on your servers?',
@@ -20,7 +20,7 @@ export const HOME_FAQS = [
   },
   {
     q: 'How much does team invoicing cost for agencies and accountants?',
-    a: 'The Business plan costs $19.99/month (or $192/year) and includes 3 paid seats right away plus up to 5 free Accountant & Approver seats, with extra paid seats at $4.99/seat/month ($4/seat/month billed yearly). It includes 6 roles: Owner, Admin, Member, Viewer, Accountant, and Approver.',
+    a: 'The Business plan costs $35/month (or $336/year) and includes 3 paid seats right away plus up to 5 free Accountant & Approver seats, with extra paid seats at $7/seat/month ($5/seat/month billed yearly). It includes 6 roles: Owner, Admin, Member, Viewer, Accountant, and Approver.',
   },
   {
     q: 'Why use EgretBill instead of a Google Docs, Google Sheets, or Excel invoice template?',
@@ -112,7 +112,7 @@ export function HomeSeoOverview() {
             <div className="bg-white border border-emerald-200 rounded-xl p-4 space-y-1.5">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-slate-950 text-sm">Pro Plan</h3>
-                <span className="font-bold text-emerald-800">$10/mo ($8/mo yearly)</span>
+                <span className="font-bold text-emerald-800">$15/mo ($12/mo yearly)</span>
               </div>
               <p className="text-slate-600 leading-relaxed">
                 Unlimited clean PDFs, custom logo &amp; brand colors, all 5 templates, e-signed
@@ -126,11 +126,11 @@ export function HomeSeoOverview() {
             <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1.5">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-slate-950 text-sm">Business Plan</h3>
-                <span className="font-bold text-slate-900">$19.99/mo · 3 Seats</span>
+                <span className="font-bold text-slate-900">$35/mo · 3 Seats</span>
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Everything in Pro plus 3 paid team seats included ($192/year billed annually), extra
-                paid seats at $4.99/seat/mo, up to 5 free Accountant &amp; Approver seats across 6
+                Everything in Pro plus 3 paid team seats included ($336/year billed annually), extra
+                paid seats at $7/seat/mo, up to 5 free Accountant &amp; Approver seats across 6
                 roles (Owner, Admin, Member, Viewer, Accountant, and Approver), approval workflows,
                 and workspace audit logs.
               </p>
@@ -170,7 +170,7 @@ export function HomeSeoOverview() {
                 Built for small businesses across the US, Canada, UK, Australia, New Zealand, and
                 Ireland with 18 ISO currencies, split dual taxes (GST + QST/PST), automated
                 reminders, recurring invoices, and local browser PDF printing. Code EARLY25 takes
-                25% off Pro ($7.50/mo) or Business ($14.99/mo).
+                25% off Pro ($11.25/mo) or Business ($26.25/mo).
               </p>
             </div>
           </div>

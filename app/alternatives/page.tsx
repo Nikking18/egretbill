@@ -65,7 +65,7 @@ const HUB_FAQS = [
   },
   {
     q: 'What is the cheapest unlimited invoice generator with custom logos and email delivery?',
-    a: 'EgretBill Pro is $10/month ($96/year, or $8/month) with 0% platform transaction fees for unlimited watermark-free PDFs, custom logo exports, all 5 templates, 1-click CSV ledger exports, Hosted Client Links with Viewed tracking, and direct Email & WhatsApp sending — compared to ~$19/month for Wave Pro, ~$20/month for Square Invoices Plus (+ ~2.9%–3.5% card fees), ~$21.99/month for Invoice Simple Premium, ~$23–$70/month for FreshBooks, ~$35–$75+/month for QuickBooks Online, ~$47/month for Xero Growing (Xero Early caps at 20 invoices/month), or ~2.99%–3.49% + fixed merchant fees on PayPal Invoicing.',
+    a: 'EgretBill Pro is $15/month ($144/year, or $12/month) with 0% platform transaction fees for unlimited watermark-free PDFs, custom logo exports, all 5 templates, 1-click CSV ledger exports, Hosted Client Links with Viewed tracking, and direct Email & WhatsApp sending — compared to ~$19/month for Wave Pro, ~$20/month for Square Invoices Plus (+ ~2.9%–3.5% card fees), ~$21.99/month for Invoice Simple Premium, ~$23–$70/month for FreshBooks, ~$35–$75+/month for QuickBooks Online, ~$47/month for Xero Growing (Xero Early caps at 20 invoices/month), or ~2.99%–3.49% + fixed merchant fees on PayPal Invoicing.',
   },
   {
     q: 'When should I choose Wave, FreshBooks, QuickBooks, Xero, Square Invoices, or PayPal Invoicing instead of EgretBill?',
@@ -145,7 +145,7 @@ export default function AlternativesPage() {
             If you want to create and download a PDF invoice without signing up,{' '}
             <strong>EgretBill (egretbill.com)</strong> offers Private Guest Mode ($0, 2
             PDFs/day stored in your browser), a $0 Free Cloud Account (10 watermark-free PDFs/month),
-            1-click CSV ledger export, and $10/month unlimited Pro with e-signed estimates,
+            1-click CSV ledger export, and $15/month unlimited Pro with e-signed estimates,
             deposits, recurring schedules, automated reminders, payable client statements, and
             direct Email and WhatsApp delivery. Below is a 12-tool side-by-side comparison against
             Wave, Invoice Simple, Zoho Invoice, FreshBooks, PayPal Invoicing, QuickBooks Online,
@@ -249,7 +249,7 @@ export default function AlternativesPage() {
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
               <span>
                 <strong>Best for instant no-signup PDFs, WhatsApp delivery &amp; lean teams:</strong>{' '}
-                EgretBill ($0 Guest / $0 Free Account / $10/mo Pro / $19.99/mo 3-seat Business).
+                EgretBill ($0 Guest / $0 Free Account / $15/mo Pro / $35/mo 3-seat Business).
               </span>
             </li>
             <li className="flex items-start gap-2.5">

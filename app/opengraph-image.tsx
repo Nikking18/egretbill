@@ -327,9 +327,9 @@ export default function OpenGraphImage() {
             <span style={{ color: '#9FE870', fontSize: '22px' }}>·</span>
             <span>$0 Free Cloud (10/mo)</span>
             <span style={{ color: '#9FE870', fontSize: '22px' }}>·</span>
-            <span>$10/mo Pro</span>
+            <span>$15/mo Pro</span>
             <span style={{ color: '#9FE870', fontSize: '22px' }}>·</span>
-            <span>$19.99/mo Business</span>
+            <span>$35/mo Business</span>
           </div>
         </div>
       </div>

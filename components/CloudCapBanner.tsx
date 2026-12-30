@@ -154,7 +154,7 @@ export function NearFreeLimitBanner({
           <strong className="font-mono tabular-nums">
             {current} of {limit}
           </strong>{' '}
-          saved cloud {RESOURCE_LABEL[resource]}. Upgrade to Pro ($10/mo · $8/mo yearly) for unlimited storage.
+          saved cloud {RESOURCE_LABEL[resource]}. Upgrade to Pro ($15/mo · $12/mo yearly) for unlimited storage.
         </span>
       </div>
       <div className="flex items-center gap-2 shrink-0">
@@ -228,7 +228,7 @@ export function CloudCapAlert({
             href="/pricing"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors mt-1"
           >
-            <span>Upgrade to Pro ($10/mo · $8/mo yearly)</span>
+            <span>Upgrade to Pro ($15/mo · $12/mo yearly)</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>

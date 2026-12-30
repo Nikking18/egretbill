@@ -105,7 +105,7 @@ function getSignUpReasonBanner(
         headline: "You've used today's 2 free guest PDFs — keep going free",
         subtext: activePromo
           ? `Create a free account right now for 10 watermark-free PDFs/month & cloud sync, or upgrade to Pro (${proYearlyMo}/mo billed yearly with ${activePromo.code}) for unlimited exports.`
-          : 'Create a free account right now for 10 watermark-free PDFs/month & cloud sync, or upgrade to Pro ($8/mo billed yearly) for unlimited exports.',
+          : 'Create a free account right now for 10 watermark-free PDFs/month & cloud sync, or upgrade to Pro ($12/mo billed yearly) for unlimited exports.',
       };
     }
     case 'session_expired':
@@ -413,7 +413,7 @@ function SignUpContent() {
               >
                 {activePromo
                   ? `See Pro (${proYearlyMonthlyLabel}/mo yearly · ${activePromo.code})`
-                  : 'See Pro ($8/mo yearly)'}
+                  : 'See Pro ($12/mo yearly)'}
               </Link>
             </div>
           )}

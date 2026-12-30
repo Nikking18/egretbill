@@ -9,7 +9,6 @@ import {
   Check,
   FileSpreadsheet,
   Globe,
-  Info,
   Loader2,
   Lock,
   Mail,
@@ -147,8 +146,8 @@ function getComparisonRows(interval: BillingInterval): ComparisonRow[] {
       pro: '1 owner',
       business:
         interval === 'year'
-          ? '3 paid seats (+ $4/mo) + up to 5 free Accountant & Approver seats (6 roles)'
-          : '3 paid seats (+ $4.99/mo) + up to 5 free Accountant & Approver seats (6 roles)',
+          ? '3 paid seats (+ $5/mo) + up to 5 free Accountant & Approver seats (6 roles)'
+          : '3 paid seats (+ $7/mo) + up to 5 free Accountant & Approver seats (6 roles)',
     },
   ];
 }
@@ -645,65 +644,10 @@ export function PricingPageClient() {
           )}
         </section>
 
-        {/* 4 Tier Cards — Mobile-first conversion order (Pro -> Business -> Free -> Guest), desktop ladder (Guest -> Free -> Pro -> Business) */}
-        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
-          {/* 1. Guest */}
-          <div className="order-4 lg:order-1 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between space-y-6 shadow-2xs">
-            <div className="space-y-4">
-              <div>
-                <p className="text-xs font-semibold text-slate-500">No login needed</p>
-                <h2 className="text-xl font-bold text-slate-900 mt-1">Guest</h2>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Quick one-off invoices stored privately in your browser.
-                </p>
-              </div>
-              <div className="pt-3 border-t border-slate-100">
-                <div className="text-3xl font-bold font-mono tabular-nums text-slate-900">
-                  $0<span className="text-xs font-sans font-medium text-slate-500"> forever</span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">No account required</p>
-              </div>
-              <ul className="space-y-2.5 text-xs text-slate-700">
-                {[
-                  { text: '2 PDF downloads per day', limitation: false },
-                  { text: 'Subtle EgretBill watermark', limitation: true },
-                  { text: 'Browser-only local storage', limitation: false },
-                  { text: '3 classic invoice templates', limitation: false },
-                  { text: '1-click CSV Ledger & JSON backup', limitation: false },
-                ].map((f) => (
-                  <li key={f.text} className="flex items-start gap-2">
-                    {f.limitation ? (
-                      <Info
-                        className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Check
-                        className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className={f.limitation ? 'text-slate-500' : undefined}>{f.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <Link
-                href="/builder"
-                className="w-full py-2.5 px-4 text-center border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-semibold rounded-xl transition-colors min-h-[44px] inline-flex items-center justify-center"
-              >
-                Use as Guest
-              </Link>
-              <p className="text-[11px] text-slate-600 text-center leading-snug">
-                No signup · Saved locally in browser
-              </p>
-            </div>
-          </div>
-
-          {/* 2. Free Account */}
-          <div className="order-3 lg:order-2 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between space-y-6 shadow-2xs">
+        {/* 3 Tier Cards — Free, Pro (Most Popular), Business + sleek Guest Mode strip below */}
+        <section className="grid grid-cols-1 lg:grid-cols-3 max-w-5xl mx-auto gap-6 items-stretch">
+          {/* 1. Free Account */}
+          <div className="order-3 lg:order-1 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between space-y-6 shadow-2xs">
             <div className="space-y-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Personal cloud</p>
@@ -757,8 +701,8 @@ export function PricingPageClient() {
             </div>
           </div>
 
-          {/* 3. Pro (Most Popular) — Crisp Volt Ledger card, zero glow ring */}
-          <div className="order-1 lg:order-3 bg-white border-2 border-[#112A1F] rounded-2xl p-6 flex flex-col justify-between space-y-6 relative shadow-[0_12px_28px_rgba(11,31,22,0.1)]">
+          {/* 2. Pro (Most Popular) — Crisp Volt Ledger card, zero glow ring */}
+          <div className="order-1 lg:order-2 bg-white border-2 border-[#112A1F] rounded-2xl p-6 flex flex-col justify-between space-y-6 relative shadow-[0_12px_28px_rgba(11,31,22,0.1)]">
             <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3.5 py-0.5 bg-[#112A1F] text-[#9FE870] font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] rounded-full whitespace-nowrap">
               Most Popular
             </div>
@@ -888,8 +832,8 @@ export function PricingPageClient() {
             )}
           </div>
 
-          {/* 4. Business */}
-          <div className="order-2 lg:order-4 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between space-y-6 shadow-2xs">
+          {/* 3. Business */}
+          <div className="order-2 lg:order-3 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between space-y-6 shadow-2xs">
             <div className="space-y-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Teams &amp; agencies</p>
@@ -945,7 +889,7 @@ export function PricingPageClient() {
                         ? interval === 'year'
                           ? `3 incl. · +${formatUsdCents(applyPromoDiscountCents(Math.round(PLAN_PRICING.business.extraSeatYearlyCents! / 12), activePromo))}/mo (${formatUsdCents(applyPromoDiscountCents(PLAN_PRICING.business.extraSeatYearlyCents!, activePromo))}/yr) · ${activePromo.percentOff}% off`
                           : `3 incl. · +${formatUsdCents(applyPromoDiscountCents(PLAN_PRICING.business.extraSeatMonthlyCents!, activePromo))}/mo extra · ${activePromo.percentOff}% off`
-                        : `3 incl. · +${interval === 'year' ? '$4/mo ($48/yr)' : '$4.99/mo'} extra`}
+                        : `3 incl. · +${interval === 'year' ? '$5/mo ($60/yr)' : '$7/mo'} extra`}
                     </span>
                   </div>
                   <div className="inline-flex items-center gap-1.5">
@@ -1059,6 +1003,19 @@ export function PricingPageClient() {
           </div>
         </section>
 
+        {/* Sleek Guest Mode Strip */}
+        <div className="max-w-5xl mx-auto rounded-2xl border border-[#DCE6DF] bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <p className="text-xs sm:text-sm text-[#2F4338] leading-relaxed">
+            Just need one quick invoice? Try <strong className="font-bold text-[#0D1912]">Guest Mode</strong> free without signing up — 2 PDFs/day saved privately in your browser.
+          </p>
+          <Link
+            href="/builder"
+            className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] hover:bg-[#EFF5F0] text-xs font-bold text-[#112A1F] whitespace-nowrap shrink-0 transition-colors"
+          >
+            <span>Use as Guest →</span>
+          </Link>
+        </div>
+
         {/* Enhanced Trust Strip (single clear 7-day free trial offer for new subscribers) */}
         <section className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-2xs">
@@ -1159,14 +1116,14 @@ export function PricingPageClient() {
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <p className="text-xs font-bold text-slate-900">Solo Freelancers</p>
                   <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums">
-                    Save $168+/yr
+                    Save $120+/yr
                   </span>
                 </div>
                 <div className="pt-2 border-t border-slate-100">
                   <p className="text-xs font-semibold text-emerald-800">Pro Yearly</p>
                   <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                    $8<span className="text-xs font-sans font-medium text-slate-500">/mo</span>{' '}
-                    <span className="text-xs font-sans font-semibold text-slate-500">($96/yr)</span>
+                    $12<span className="text-xs font-sans font-medium text-slate-500">/mo</span>{' '}
+                    <span className="text-xs font-sans font-semibold text-slate-500">($144/yr)</span>
                   </p>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
@@ -1174,7 +1131,7 @@ export function PricingPageClient() {
                 </p>
               </div>
               <p className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 tabular-nums">
-                Invoice Simple Unlimited ($264/yr) or FreshBooks Lite ($276/yr, 5-client cap) vs EgretBill Pro ($96/yr)
+                Invoice Simple Unlimited ($264/yr) or FreshBooks Lite ($276/yr, 5-client cap) vs EgretBill Pro ($144/yr)
               </p>
             </div>
 
@@ -1183,22 +1140,22 @@ export function PricingPageClient() {
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <p className="text-xs font-bold text-slate-900">5-Person Teams</p>
                   <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums">
-                    Save $490–$750/yr
+                    Save $324–$732/yr
                   </span>
                 </div>
                 <div className="pt-2 border-t border-slate-100">
                   <p className="text-xs font-semibold text-slate-700">Business Yearly</p>
                   <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                    $24<span className="text-xs font-sans font-medium text-slate-500">/mo</span>{' '}
-                    <span className="text-xs font-sans font-semibold text-slate-500">($288/yr)</span>
+                    $38<span className="text-xs font-sans font-medium text-slate-500">/mo</span>{' '}
+                    <span className="text-xs font-sans font-semibold text-slate-500">($456/yr)</span>
                   </p>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  3 paid seats included + $4/seat/mo extra, plus up to 5 free Accountant &amp; Approver seats across 6 roles.
+                  3 paid seats included + $5/seat/mo extra, plus up to 5 free Accountant &amp; Approver seats across 6 roles.
                 </p>
               </div>
               <p className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 tabular-nums">
-                FreshBooks Plus + 4 seats ($1,044/yr) or QuickBooks Essentials/Plus ($780–$1,188/yr) vs EgretBill Business ($288/yr)
+                FreshBooks Plus + 4 seats ($1,044/yr) or QuickBooks Essentials/Plus ($780–$1,188/yr) vs EgretBill Business ($456/yr)
               </p>
             </div>
 
@@ -1329,7 +1286,7 @@ export function PricingPageClient() {
             <div className="space-y-1">
               <h2 className="text-sm font-bold text-slate-900">Optional EARLY25 Offer</h2>
               <p>
-                Standard list prices are $10/mo Pro ($96/yr) and $19.99/mo Business ($192/yr, 3
+                Standard list prices are $15/mo Pro ($144/yr) and $35/mo Business ($336/yr, 3
                 seats). Early adopters visiting via{' '}
                 <Link
                   href="/pricing?promo=EARLY25"
@@ -1337,8 +1294,8 @@ export function PricingPageClient() {
                 >
                   ?promo=EARLY25
                 </Link>{' '}
-                get 25% off at Dodo Payments checkout (Pro $7.50/mo or $72/yr; Business $14.99/mo
-                or $144/yr).
+                get 25% off at Dodo Payments checkout (Pro $11.25/mo or $108/yr; Business $26.25/mo
+                or $252/yr).
               </p>
             </div>
           </div>

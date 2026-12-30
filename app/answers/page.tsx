@@ -60,7 +60,7 @@ export const metadata: Metadata = {
 const HUB_FAQS = [
   {
     q: 'How is EgretBill priced across Guest, Free, Pro, and Business?',
-    a: 'Private Guest Mode is $0 with zero signup (2 watermarked PDFs/day stored in your browser). Free Cloud Account is $0 with no credit card (10 watermark-free PDFs/month, 25 saved invoices, 5 clients, 10 items). Pro is $10/month ($96/year = $8/month) for unlimited PDFs, custom logos, all 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, attachments, credit notes, and Direct Email & WhatsApp delivery with Hosted Client Link Viewed tracking. Business is $19.99/month ($192/year = $16/month) including 3 paid seats (+$4.99/extra paid seat/month or $48/year) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver).',
+    a: 'Private Guest Mode is $0 with zero signup (2 watermarked PDFs/day stored in your browser). Free Cloud Account is $0 with no credit card (10 watermark-free PDFs/month, 25 saved invoices, 5 clients, 10 items). Pro is $15/month ($144/year = $12/month) for unlimited PDFs, custom logos, all 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, attachments, credit notes, and Direct Email & WhatsApp delivery with Hosted Client Link Viewed tracking. Business is $35/month ($336/year = $28/month) including 3 paid seats (+$7/extra paid seat/month or $60/year) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver).',
   },
   {
     q: 'Does EgretBill charge transaction fees or lock my invoices if I cancel?',
@@ -196,7 +196,7 @@ export default function AnswersHubPage() {
             <p>
               <strong>Disclosure:</strong> Published by the team behind EgretBill. Every answer
               lists our exact tier limits ($0 Guest 2 PDFs/day, $0 Free Account 10 clean PDFs/mo,
-              $10/mo Pro, $19.99/mo Business for 3 paid seats + up to 5 free Accountant &amp;
+              $15/mo Pro, $35/mo Business for 3 paid seats + up to 5 free Accountant &amp;
               Approver seats) alongside cases where competitors are the stronger choice.
             </p>
           </div>
@@ -292,7 +292,7 @@ export default function AnswersHubPage() {
                 <tr>
                   <td className="py-3 px-4 font-semibold text-slate-900">WhatsApp send + Viewed tracking</td>
                   <td className="py-3 px-4 text-slate-700">Pro Plan</td>
-                  <td className="py-3 px-4 text-slate-700">$10/mo ($96/yr) · Unlimited PDFs, logos, Email &amp; WhatsApp</td>
+                  <td className="py-3 px-4 text-slate-700">$15/mo ($144/yr) · Unlimited PDFs, logos, Email &amp; WhatsApp</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/send-invoice-on-whatsapp"
@@ -305,7 +305,7 @@ export default function AnswersHubPage() {
                 <tr>
                   <td className="py-3 px-4 font-semibold text-slate-900">Skip $30+/mo accounting bloat</td>
                   <td className="py-3 px-4 text-slate-700">Free or Pro Plan</td>
-                  <td className="py-3 px-4 text-slate-700">$0–$10/mo · Unlimited clients on Pro + 1-click CSV &amp; JSON export</td>
+                  <td className="py-3 px-4 text-slate-700">$0–$15/mo · Unlimited clients on Pro + 1-click CSV &amp; JSON export</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/invoice-without-accounting-software"
@@ -318,7 +318,7 @@ export default function AnswersHubPage() {
                 <tr>
                   <td className="py-3 px-4 font-semibold text-slate-900">Read-only accountant access</td>
                   <td className="py-3 px-4 text-slate-700">Business Plan</td>
-                  <td className="py-3 px-4 text-slate-700">$19.99/mo ($192/yr) incl. 3 paid seats + up to 5 free Accountant &amp; Approver seats</td>
+                  <td className="py-3 px-4 text-slate-700">$35/mo ($336/yr) incl. 3 paid seats + up to 5 free Accountant &amp; Approver seats</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/give-accountant-read-only-invoice-access"
@@ -383,7 +383,7 @@ export default function AnswersHubPage() {
                 <tr className="bg-emerald-50/25">
                   <td className="py-3 px-4 font-semibold text-slate-900">Freelance PDF templates (no signup)</td>
                   <td className="py-3 px-4 text-slate-700">Guest / Free / Pro</td>
-                  <td className="py-3 px-4 text-slate-700">$0–$10/mo · 5 visual templates + 30-second interactive tour (/builder?tour=1)</td>
+                  <td className="py-3 px-4 text-slate-700">$0–$15/mo · 5 visual templates + 30-second interactive tour (/builder?tour=1)</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/freelance-invoice-template-pdf-no-signup"
@@ -396,7 +396,7 @@ export default function AnswersHubPage() {
                 <tr>
                   <td className="py-3 px-4 font-semibold text-slate-900">WhatsApp invoicing for small businesses</td>
                   <td className="py-3 px-4 text-slate-700">Pro or Business Plan</td>
-                  <td className="py-3 px-4 text-slate-700">$10/mo Pro · $19.99/mo Business (3 seats) · WhatsApp + Viewed link + GST/VAT</td>
+                  <td className="py-3 px-4 text-slate-700">$15/mo Pro · $35/mo Business (3 seats) · WhatsApp + Viewed link + GST/VAT</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/whatsapp-invoice-generator-small-business"

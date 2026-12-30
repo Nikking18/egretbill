@@ -474,11 +474,11 @@ export function LandingPage() {
                 </span>
                 <span className="text-[rgba(203,224,210,0.3)]" aria-hidden="true">·</span>
                 <span>
-                  <strong className="text-[#9FE870] tabular-nums">$10/mo</strong> Pro
+                  <strong className="text-[#9FE870] tabular-nums">$15/mo</strong> Pro
                 </span>
                 <span className="text-[rgba(203,224,210,0.3)]" aria-hidden="true">·</span>
                 <span>
-                  <strong className="text-white tabular-nums">$19.99/mo</strong> Business
+                  <strong className="text-white tabular-nums">$35/mo</strong> Business
                 </span>
                 <span className="text-[rgba(203,224,210,0.3)] hidden md:inline" aria-hidden="true">·</span>
                 <span className="hidden md:inline">18 ISO Currencies · 15-Col CSV Export</span>
@@ -727,7 +727,7 @@ export function LandingPage() {
               <div className="space-y-1">
                 <h3 className="font-bold text-[#0D1912]">Built for solo pros &amp; small teams</h3>
                 <p className="text-xs text-[#4A5D52] leading-relaxed">
-                  Business ($19.99/mo or $192/yr) includes 3 paid seats plus up to 5 free Accountant &amp; Approver seats across 6 roles with audit logs.
+                  Business ($35/mo or $336/yr) includes 3 paid seats plus up to 5 free Accountant &amp; Approver seats across 6 roles with audit logs.
                 </p>
               </div>
             </div>

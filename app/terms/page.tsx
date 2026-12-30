@@ -102,14 +102,14 @@ export default function TermsOfServicePage() {
               rendering on exported PDFs requires a Pro or Business subscription.
             </p>
             <p>
-              <strong>Pro Subscription ($10/mo or $96/yr):</strong> Unlocks unlimited clean PDF exports, unlimited cloud
+              <strong>Pro Subscription ($15/mo or $144/yr):</strong> Unlocks unlimited clean PDF exports, unlimited cloud
               invoices, clients, and reusable items, custom logo &amp; brand-color PDF exports, all 5 editorial templates
               (Classic, Minimal, Compact, Modern, Bold), hosted client invoice links with automatic Viewed tracking, and
               direct Email &amp; WhatsApp invoice delivery.
             </p>
             <p>
               <strong>
-                Business Subscription ($19.99/mo or $192/yr incl. 3 seats + $4.99/mo or $48/yr per extra seat):
+                Business Subscription ($35/mo or $336/yr incl. 3 seats + $7/mo or $60/yr per extra seat):
               </strong>{' '}
               Includes everything in Pro plus multi-user team workspaces with role-based permissions (Owner, Admin,
               Member, Viewer, Accountant, and Approver — up to 5 free Accountant &amp; Approver seats) and self-serve
@@ -121,7 +121,7 @@ export default function TermsOfServicePage() {
             <p>
               Paid plans are billed in advance on a monthly or annual basis via our Merchant of Record, Dodo Payments,
               which handles global payment processing and applicable sales tax, VAT, or GST. Business subscriptions
-              include 3 team seats in the base price ($19.99/mo or $192/yr); extra seats ($4.99/mo or $48/yr per seat)
+              include 3 team seats in the base price ($35/mo or $336/yr); extra seats ($7/mo or $60/yr per seat)
               are prorated automatically by Dodo Payments when added or removed mid-cycle.
             </p>
             <p>

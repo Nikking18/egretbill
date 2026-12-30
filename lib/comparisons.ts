@@ -56,10 +56,10 @@ export const MARKET_ALTERNATIVES_TABLE: CompetitorSummary[] = [
   {
     id: 'egretbill',
     name: 'EgretBill (egretbill.com)',
-    startingPrice: '$0 Guest & Free Account · $10/mo Pro ($8/mo yearly) · $19.99/mo Business (3 seats)',
+    startingPrice: '$0 Guest & Free Account · $15/mo Pro ($12/mo yearly) · $35/mo Business (3 seats)',
     noSignupMode: 'Yes — Private Guest Mode (browser storage, 2 PDFs/day)',
     watermarkPolicy: 'Small footer watermark in Guest Mode; 0 watermarks on Free Account (10 PDFs/mo) & paid plans',
-    teamPricing: '$19.99/mo ($192/yr) incl. 3 paid seats (+$4.99/extra paid seat/mo; $4/seat yearly) + up to 5 free Accountant & Approver seats across 6 roles',
+    teamPricing: '$35/mo ($336/yr) incl. 3 paid seats (+$7/extra paid seat/mo; $5/seat yearly) + up to 5 free Accountant & Approver seats across 6 roles',
     deliveryChannels: 'Server PDF, Hosted Client Link (Viewed tracking), Direct Email, WhatsApp, e-signed estimates, payable client statements & auto-receipts (Pro/Business)',
     bestFor: 'Freelancers, consultants, and small agencies wanting instant no-signup PDFs plus lean cloud billing & WhatsApp/email sending',
     keyLimit: 'Focused on invoicing and payment links — does not include double-entry bank feeds or payroll',
@@ -83,7 +83,7 @@ export const MARKET_ALTERNATIVES_TABLE: CompetitorSummary[] = [
     startingPrice: '$6.99/mo Essentials (3/mo) · $14.99/mo Plus (10/mo) · $21.99/mo Premium (unlimited)',
     noSignupMode: 'Limited — account required to save & send regularly',
     watermarkPolicy: 'Clean PDFs on paid subscriptions; free trial/limited exports',
-    teamPricing: 'Single-owner focused; no $4.99/seat multi-role agency workspace',
+    teamPricing: 'Single-owner focused; no $7/seat multi-role agency workspace',
     deliveryChannels: 'Email, SMS/link sharing, mobile app; no web-first private browser guest mode',
     bestFor: 'Mobile-first field contractors who prioritize estimates and on-site mobile signatures',
     keyLimit: 'Strict monthly invoice caps (3/mo on Essentials, 10/mo on Plus) until paying ~$21.99/mo',
@@ -119,7 +119,7 @@ export const MARKET_ALTERNATIVES_TABLE: CompetitorSummary[] = [
     startingPrice: '$0/mo software · ~2.99%–3.49% + fixed merchant fee (+ ~3%–4% FX spread on international)',
     noSignupMode: 'No — verified PayPal Business account required',
     watermarkPolicy: 'PayPal-branded layout and checkout framing',
-    teamPricing: 'PayPal Business user permissions; no dedicated $4.99/seat agency billing workspace',
+    teamPricing: 'PayPal Business user permissions; no dedicated $7/seat agency billing workspace',
     deliveryChannels: 'Email & PayPal payment link (PayPal/Venmo/card checkout); no native WhatsApp dispatch',
     bestFor: 'Sellers whose clients specifically want 1-click PayPal wallet, Venmo, or Pay Later checkout',
     keyLimit: 'Percentage merchant fees (~$150–$175+ on a $5,000 invoice) and rigid template design',
@@ -204,9 +204,9 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     title: 'EgretBill vs Wave Invoicing (2026): Honest Price, Privacy & Feature Comparison',
     metaTitle: 'EgretBill vs Wave (2026) — Lean 0%-Fee Alternative',
     metaDescription:
-      'Compare EgretBill (egretbill.com) and Wave in 2026: $0 no-signup Guest Mode, $10/mo Pro vs $19/mo Wave Pro, WhatsApp delivery, and 3-seat Business teams.',
+      'Compare EgretBill (egretbill.com) and Wave in 2026: $0 no-signup Guest Mode, $15/mo Pro vs $19/mo Wave Pro, WhatsApp delivery, and 3-seat Business teams.',
     directAnswer:
-      'EgretBill (www.egretbill.com) is the faster alternative to Wave when you want instant no-signup PDF invoicing, direct WhatsApp and email delivery, and $10/mo unlimited cloud billing without full accounting software. Choose Wave instead if you are a US or Canadian business that needs free double-entry bookkeeping and integrated payroll.',
+      'EgretBill (www.egretbill.com) is the faster alternative to Wave when you want instant no-signup PDF invoicing, direct WhatsApp and email delivery, and $15/mo unlimited cloud billing without full accounting software. Choose Wave instead if you are a US or Canadian business that needs free double-entry bookkeeping and integrated payroll.',
     lastUpdated: 'December 18, 2026',
     lastUpdatedIso: '2026-12-18',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -234,13 +234,13 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       },
       {
         criterion: 'Solo Paid Plan Price',
-        egretBill: '$10/mo ($96/yr = $8/mo) — Unlimited PDFs, custom logos, 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
+        egretBill: '$15/mo ($144/yr = $12/mo) — Unlimited PDFs, custom logos, 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
         competitor: '$19/mo ($190/yr) — Auto bank feeds, receipt scanning, reminders',
       },
       {
         criterion: 'Team Seats & Roles',
-        egretBill: '$19.99/mo ($192/yr) incl. 3 paid seats (+$4.99/extra paid seat/mo) + up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver)',
-        competitor: 'Collaborators available inside Pro / accounting workspace (no lightweight $4.99/seat tier)',
+        egretBill: '$35/mo ($336/yr) incl. 3 paid seats (+$7/extra paid seat/mo) + up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver)',
+        competitor: 'Collaborators available inside Pro / accounting workspace (no lightweight $7/seat tier)',
       },
       {
         criterion: 'Direct WhatsApp + Hosted Client Link',
@@ -262,7 +262,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       'You want to build and download a PDF invoice in under 60 seconds without creating an account.',
       'You operate across the US, Canada, UK, Australia, New Zealand, or Ireland and bill international clients in multiple currencies.',
       'Your clients respond faster on WhatsApp than email and you want instant Viewed-status tracking.',
-      'You want a clean $10/mo Pro plan or $19.99/mo 3-seat Business workspace (plus up to 5 free Accountant & Approver seats across 6 roles) instead of paying $19/mo for bookkeeping modules you do not use.',
+      'You want a clean $15/mo Pro plan or $35/mo 3-seat Business workspace (plus up to 5 free Accountant & Approver seats across 6 roles) instead of paying $19/mo for bookkeeping modules you do not use.',
     ],
     chooseCompetitorWhen: [
       'You are based in the US or Canada and want free double-entry bookkeeping, profit-and-loss statements, and bank reconciliation in the same login.',
@@ -272,7 +272,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     honestLimitsOfEgretBill: [
       'EgretBill does not connect to bank feeds or generate balance sheets / P&L tax filings.',
       'In Guest Mode without an account, PDFs are capped at 2 per day with a small egretbill.com footer watermark (creating a $0 Free Account removes the watermark for 10 PDFs/month).',
-      'Custom logo exports on PDFs require Pro ($10/mo) or Business ($19.99/mo); Free users can preview logos live before upgrading.',
+      'Custom logo exports on PDFs require Pro ($15/mo) or Business ($35/mo); Free users can preview logos live before upgrading.',
     ],
     faqs: [
       {
@@ -298,9 +298,9 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     title: 'EgretBill vs Invoice Simple (2026): Pricing, Invoice Limits & Watermarks Compared',
     metaTitle: 'EgretBill vs Invoice Simple (2026) — Save 54% Yearly',
     metaDescription:
-      'Compare EgretBill and Invoice Simple in 2026: $10/mo unlimited Pro vs $21.99/mo Invoice Simple Premium, $0 10-PDF Free Account vs 3-invoice Essentials cap.',
+      'Compare EgretBill and Invoice Simple in 2026: $15/mo unlimited Pro vs $21.99/mo Invoice Simple Premium, $0 10-PDF Free Account vs 3-invoice Essentials cap.',
     directAnswer:
-      'EgretBill (www.egretbill.com) gives freelancers 10 watermark-free PDFs per month for $0 and unlimited invoices for $10/mo ($8/mo billed yearly) — less than half the ~$21.99/mo Invoice Simple charges for unlimited invoicing. Choose Invoice Simple instead if you rely heavily on native iOS/Android mobile estimate signatures in the field.',
+      'EgretBill (www.egretbill.com) gives freelancers 10 watermark-free PDFs per month for $0 and unlimited invoices for $15/mo ($12/mo billed yearly) — saving ~$120/year vs the ~$21.99/mo Invoice Simple charges for unlimited invoicing. Choose Invoice Simple instead if you rely heavily on native iOS/Android mobile estimate signatures in the field.',
     lastUpdated: 'December 17, 2026',
     lastUpdatedIso: '2026-12-17',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -328,12 +328,12 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       },
       {
         criterion: 'Cost for Unlimited Invoices',
-        egretBill: '$10 / month ($96/yr = $8/mo on Pro — includes e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes & attachments)',
+        egretBill: '$15 / month ($144/yr = $12/mo on Pro — includes e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes & attachments)',
         competitor: '~$21.99 / month (Premium plan)',
       },
       {
         criterion: 'Multi-User Agency Plan',
-        egretBill: '$19.99/mo ($192/yr) incl. 3 paid seats + up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver)',
+        egretBill: '$35/mo ($336/yr) incl. 3 paid seats + up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver)',
         competitor: 'Primarily single-user contractor workflow',
       },
       {
@@ -349,7 +349,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     ],
     chooseEgretBillWhen: [
       'You send up to 10 invoices per month and want a permanent $0 watermark-free account instead of paying ~$14.99/mo.',
-      'You send more than 10 invoices per month and want unlimited PDFs, logos, 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable statements, Email, and WhatsApp for $10/mo ($8/mo yearly) instead of ~$21.99/mo.',
+      'You send more than 10 invoices per month and want unlimited PDFs, logos, 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable statements, Email, and WhatsApp for $15/mo ($12/mo yearly) instead of ~$21.99/mo.',
       'You prefer working fast on desktop or mobile web without installing an app or hitting strict 3-invoice/month caps.',
       'You have a small team (2–10+ people) and need shared workspaces with 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver) plus up to 5 free Accountant & Approver seats.',
     ],
@@ -360,13 +360,13 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     honestLimitsOfEgretBill: [
       'EgretBill is a responsive web app rather than a native iOS/Android App Store binary.',
       'EgretBill focuses on invoicing and does not include receipt photo OCR (typed and drawn client e-signatures work online via hosted estimate links on Pro and Business).',
-      'Custom logo exports on PDFs require Pro ($10/mo) or Business ($19.99/mo).',
+      'Custom logo exports on PDFs require Pro ($15/mo) or Business ($35/mo).',
     ],
     faqs: [
       {
         question: 'How much cheaper is EgretBill than Invoice Simple for unlimited invoicing?',
         answer:
-          'EgretBill Pro is $10/month ($96/year, or $8/month) for unlimited PDFs, custom logos, and direct email/WhatsApp sending — saving roughly $140–$165/year compared to Invoice Simple Premium (~$21.99/month standard list price).',
+          'EgretBill Pro is $15/month ($144/year, or $12/month) for unlimited PDFs, custom logos, and direct email/WhatsApp sending — saving roughly $120/year compared to Invoice Simple Premium (~$21.99/month standard list price).',
       },
       {
         question: 'Can I send 10 invoices per month without paying?',
@@ -411,12 +411,12 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       },
       {
         criterion: 'Unlimited Volume Upgrade',
-        egretBill: '$10/mo Pro ($8/mo yearly) — unlimited invoices, clients, custom logos, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
+        egretBill: '$15/mo Pro ($12/mo yearly) — unlimited invoices, clients, custom logos, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
         competitor: 'Free up to annual fair-use limits (~500/yr); scaling moves to Zoho Books / Zoho Billing',
       },
       {
         criterion: 'Team Seats & Accountant Access',
-        egretBill: '$19.99/mo ($192/yr) Business includes 3 paid seats (+$4.99/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver)',
+        egretBill: '$35/mo ($336/yr) Business includes 3 paid seats (+$7/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver)',
         competitor: 'Free includes up to 2–3 users; larger teams migrate to paid Zoho suites',
       },
       {
@@ -449,7 +449,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'Does EgretBill add a "Powered by" badge on Free Account PDFs?',
         answer:
-          'No. Only anonymous Guest Mode (zero signup) adds a small footer watermark. Creating a free account ($0, no credit card) removes the watermark completely for up to 10 PDFs per month, and Pro ($10/mo) removes all volume caps and unlocks custom logos.',
+          'No. Only anonymous Guest Mode (zero signup) adds a small footer watermark. Creating a free account ($0, no credit card) removes the watermark completely for up to 10 PDFs per month, and Pro ($15/mo) removes all volume caps and unlocks custom logos.',
       },
       {
         question: 'Does EgretBill lock my invoices if I stop paying?',
@@ -462,11 +462,11 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     slug: 'freshbooks-alternative',
     competitorName: 'FreshBooks',
     title: 'EgretBill vs FreshBooks (2026): Lean Invoicing vs Full Accounting Suites',
-    metaTitle: 'EgretBill vs FreshBooks (2026) — Save $150–$500/Yr',
+    metaTitle: 'EgretBill vs FreshBooks (2026) — Save $130–$440/Yr',
     metaDescription:
-      'Compare EgretBill vs FreshBooks (2026): unlimited clients at $10/mo vs $23/mo Lite (5-client cap), and $19.99/mo 3-seat Business teams.',
+      'Compare EgretBill vs FreshBooks (2026): unlimited clients at $15/mo vs $23/mo Lite (5-client cap), and $35/mo 3-seat Business teams.',
     directAnswer:
-      'EgretBill (www.egretbill.com) replaces FreshBooks for freelancers and agencies who only need fast, branded invoicing and team billing — offering unlimited clients at $10/mo (vs FreshBooks Lite at ~$23/mo capped at 5 clients) and 3 team seats for $19.99/mo (vs ~$45–$65+/mo on FreshBooks). Choose FreshBooks instead if you need full double-entry accounting, bank feeds, and time-tracked project profitability.',
+      'EgretBill (www.egretbill.com) replaces FreshBooks for freelancers and agencies who only need fast, branded invoicing and team billing — offering unlimited clients at $15/mo (vs FreshBooks Lite at ~$23/mo capped at 5 clients) and 3 team seats for $35/mo (vs ~$45–$65+/mo on FreshBooks). Choose FreshBooks instead if you need full double-entry accounting, bank feeds, and time-tracked project profitability.',
     lastUpdated: 'December 18, 2026',
     lastUpdatedIso: '2026-12-18',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -489,17 +489,17 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       },
       {
         criterion: 'Cost for Unlimited Billable Clients',
-        egretBill: '$10/mo Pro ($96/yr = $8/mo — includes e-signed estimates, deposits, recurring schedules, automated reminders, payable statements, auto-receipts, credit notes & attachments)',
+        egretBill: '$15/mo Pro ($144/yr = $12/mo — includes e-signed estimates, deposits, recurring schedules, automated reminders, payable statements, auto-receipts, credit notes & attachments)',
         competitor: '~$70/mo Premium (Lite caps at 5 clients; Plus caps at 50 clients)',
       },
       {
         criterion: '3-Person Agency Team Cost / Month',
-        egretBill: '$19.99/mo ($192/yr = $16/mo) — 3 paid seats included + up to 5 free Accountant & Approver seats across 6 roles',
+        egretBill: '$35/mo ($336/yr = $28/mo) — 3 paid seats included + up to 5 free Accountant & Approver seats across 6 roles',
         competitor: '~$45/mo (Lite + 2 users @ $11) to ~$65+/mo (Plus + 2 users)',
       },
       {
         criterion: 'Extra Team Seat Cost',
-        egretBill: '$4.99/seat/mo ($4/seat/mo billed yearly); Accountant & Approver seats are $0 (up to 5 free)',
+        egretBill: '$7/seat/mo ($5/seat/mo billed yearly); Accountant & Approver seats are $0 (up to 5 free)',
         competitor: '~$11/seat/mo',
       },
       {
@@ -515,7 +515,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     ],
     chooseEgretBillWhen: [
       'You have more than 5 clients and do not want to pay $43–$70/month just to lift FreshBooks client caps.',
-      'You run a 3–10 person agency and want predictable $19.99/mo + $4.99/seat billing instead of $11/user add-ons.',
+      'You run a 3–10 person agency and want predictable $35/mo + $7/seat billing instead of $11/user add-ons.',
       'You already have an external accountant or spreadsheet workflow and just want clean PDFs, branded links, and WhatsApp/Email delivery.',
       'You want a free-forever option for slow months without losing access to your invoice archive.',
     ],
@@ -531,12 +531,12 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'Why does FreshBooks cost more than EgretBill?',
         answer:
-          'FreshBooks bundles full double-entry accounting, time tracking, expense OCR, and project management into its $23–$70/month tiers. EgretBill focuses strictly on fast invoicing, hosted client links, Email/WhatsApp delivery, and lean team seats — keeping solo Pro at $10/month and 3-seat Business at $19.99/month.',
+          'FreshBooks bundles full double-entry accounting, time tracking, expense OCR, and project management into its $23–$70/month tiers. EgretBill focuses strictly on fast invoicing, hosted client links, Email/WhatsApp delivery, and lean team seats — keeping solo Pro at $15/month and 3-seat Business at $35/month.',
       },
       {
         question: 'Can my bookkeeper or accountant view our invoices without editing them?',
         answer:
-          'Yes. The Business plan ($19.99/month, 3 paid seats included) includes 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver) plus up to 5 free Accountant & Approver seats so your outside bookkeeper costs $0.',
+          'Yes. The Business plan ($35/month, 3 paid seats included) includes 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver) plus up to 5 free Accountant & Approver seats so your outside bookkeeper costs $0.',
       },
     ],
   },
@@ -579,7 +579,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Estimated Fee on a $5,000 Client Invoice',
         egretBill:
-          '$0 platform cut (ACH/SEPA/IBAN wire settles at ~$0; EgretBill is $0 Free or $10/mo Pro flat)',
+          '$0 platform cut (ACH/SEPA/IBAN wire settles at ~$0; EgretBill is $0 Free or $15/mo Pro flat)',
         competitor:
           '~$150–$175+ in US merchant fees (and ~$250–$350+ when cross-border currency conversion applies)',
       },
@@ -619,7 +619,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       'You send $1,000–$25,000+ B2B invoices where paying 2.99%–3.49% + FX markup costs hundreds per invoice, and you want clients to pay via ACH, SEPA/IBAN, Wise, or your Payment Link with 0% platform fees.',
       'You want clean, agency-grade PDF design (5 templates + custom logo and brand colors) instead of a generic PayPal receipt layout.',
       'Your clients communicate over WhatsApp and you want a Hosted Client Link that tracks live Viewed status, plus e-signed estimates, payable statements, and auto-receipts.',
-      'You want to start in under 60 seconds with zero signup, export 1-click CSV spreadsheets for your accountant, or invite up to 5 free Accountant & Approver seats ($19.99/mo Business incl. 3 paid seats).',
+      'You want to start in under 60 seconds with zero signup, export 1-click CSV spreadsheets for your accountant, or invite up to 5 free Accountant & Approver seats ($35/mo Business incl. 3 paid seats).',
     ],
     chooseCompetitorWhen: [
       'Your clients strongly prefer paying with 1-click PayPal balance, Venmo (US), or PayPal Pay Later directly inside the invoice and you accept ~2.99%–3.49% + fixed merchant fees.',
@@ -635,7 +635,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'How much can I save by switching from PayPal Invoicing to EgretBill?',
         answer:
-          'On a single $3,000 US invoice paid through PayPal Invoicing (~3.49% + $0.49), merchant fees take roughly $105.19. Issuing the same invoice on EgretBill ($0 Free Cloud or $10/month Pro / $96/year) with ACH, SEPA/IBAN, or Wise wire details saves more than an entire year of EgretBill Pro on one invoice alone.',
+          'On a single $3,000 US invoice paid through PayPal Invoicing (~3.49% + $0.49), merchant fees take roughly $105.19. Issuing the same invoice on EgretBill ($0 Free Cloud or $15/month Pro / $144/year) with ACH, SEPA/IBAN, or Wise wire details saves over 8 months of EgretBill Pro ($12/month billed yearly) on one invoice alone.',
       },
       {
         question: 'Can I still accept PayPal payments if I build invoices in EgretBill?',
@@ -652,12 +652,12 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
   {
     slug: 'quickbooks-invoicing-alternative',
     competitorName: 'QuickBooks Online',
-    title: 'EgretBill vs QuickBooks Online (2026): $10/mo Lean Invoicing vs $35+/mo Accounting Suites',
-    metaTitle: 'EgretBill vs QuickBooks (2026) — $10/Mo Alternative',
+    title: 'EgretBill vs QuickBooks Online (2026): $15/mo Lean Invoicing vs $35+/mo Accounting Suites',
+    metaTitle: 'EgretBill vs QuickBooks (2026) — $15/Mo Alternative',
     metaDescription:
-      'Compare EgretBill vs QuickBooks Online (2026): $0 Free, $10/mo Pro, or $19.99/mo Business vs ~$35–$38/mo Simple Start, plus CSV export.',
+      'Compare EgretBill vs QuickBooks Online (2026): $0 Free, $15/mo Pro, or $35/mo Business vs ~$35–$38/mo Simple Start, plus CSV export.',
     directAnswer:
-      'EgretBill (www.egretbill.com) is the faster, lower-cost alternative to QuickBooks Online when you only need professional PDF invoicing, WhatsApp/email delivery, and 1-click CSV ledger exports — priced at $0 Free, $10/month Pro ($96/year), or $19.99/month Business for 3 seats compared to QuickBooks Simple Start (~$35–$38/month standard list for 1 user) and Essentials (~$65–$75/month for 3 users). Choose QuickBooks Online instead if you need automated bank feeds, double-entry Profit & Loss and Balance Sheet accounting, inventory management, or integrated payroll.',
+      'EgretBill (www.egretbill.com) is the faster, lower-cost alternative to QuickBooks Online when you only need professional PDF invoicing, WhatsApp/email delivery, and 1-click CSV ledger exports — priced at $0 Free, $15/month Pro ($144/year), or $35/month Business for 3 seats compared to QuickBooks Simple Start (~$35–$38/month standard list for 1 user) and Essentials (~$65–$75/month for 3 users). Choose QuickBooks Online instead if you need automated bank feeds, double-entry Profit & Loss and Balance Sheet accounting, inventory management, or integrated payroll.',
     lastUpdated: 'December 18, 2026',
     lastUpdatedIso: '2026-12-18',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -683,12 +683,12 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Solo Unlimited Plan (Standard List)',
         egretBill:
-          '$10/mo ($96/yr = $8/mo) Pro — unlimited PDFs, invoices, clients, custom logos, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
+          '$15/mo ($144/yr = $12/mo) Pro — unlimited PDFs, invoices, clients, custom logos, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
         competitor: '~$35–$38/mo Simple Start (1 user; ~$420–$456/year at standard list)',
       },
       {
         criterion: '3-User Team Cost (Standard List)',
-        egretBill: '$19.99/mo ($192/yr = $16/mo) Business — 3 paid seats included (+$4.99/extra paid seat/mo) + up to 5 free Accountant & Approver seats across 6 roles',
+        egretBill: '$35/mo ($336/yr = $28/mo) Business — 3 paid seats included (+$7/extra paid seat/mo) + up to 5 free Accountant & Approver seats across 6 roles',
         competitor: '~$65–$75/mo Essentials (3 users; ~$780–$900/year at standard list)',
       },
       {
@@ -706,7 +706,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Multi-Currency & Direct WhatsApp Delivery',
         egretBill:
-          '18 ISO currencies (English) on all plans + direct WhatsApp & Hosted Viewed Link on Pro ($10/mo)',
+          '18 ISO currencies (English) on all plans + direct WhatsApp & Hosted Viewed Link on Pro ($15/mo)',
         competitor:
           'Multi-currency requires Essentials (~$65–$75/mo) or higher; no native WhatsApp dispatch',
       },
@@ -719,7 +719,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     ],
     chooseEgretBillWhen: [
       'You primarily need to create, brand, and send client invoices and hand a clean CSV ledger to your accountant — saving $320–$700+/year compared to QuickBooks Online.',
-      'You run a 2–5 person studio or agency and want $19.99/month Business (3 seats included) instead of paying ~$65–$75/month for QuickBooks Essentials just to add teammates.',
+      'You run a 2–5 person studio or agency and want $35/month Business (3 seats included) instead of paying ~$65–$75/month for QuickBooks Essentials just to add teammates.',
       'You bill international clients in 18 ISO currencies (USD, CAD, GBP, AUD, EUR, and more) without upgrading to a $65+/month multi-currency accounting tier.',
       'You want instant zero-signup invoicing, WhatsApp delivery with Viewed tracking, and 0% platform transaction fees via PayPal, Wise, UPI, IBAN, or your hosted payment link.',
     ],
@@ -742,7 +742,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'How much do freelancers and small agencies save switching from QuickBooks Online to EgretBill?',
         answer:
-          'A solo freelancer paying $96/year for EgretBill Pro (or $0 on Free Cloud for up to 10 clean PDFs/month) saves roughly $324–$456/year versus QuickBooks Simple Start (~$35–$38/month standard list). A 3-person agency paying $192/year for EgretBill Business saves roughly $588–$708/year versus QuickBooks Essentials (~$65–$75/month).',
+          'A solo freelancer paying $144/year for EgretBill Pro (or $0 on Free Cloud for up to 10 clean PDFs/month) saves roughly $276–$312/year versus QuickBooks Simple Start (~$35–$38/month standard list). A 3-person agency paying $336/year for EgretBill Business saves roughly $444–$564/year versus QuickBooks Essentials (~$65–$75/month).',
       },
       {
         question: 'What happens to my invoice history if I cancel EgretBill Pro or Business?',
@@ -785,14 +785,14 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Estimated Fee on a $4,000 Client Invoice',
         egretBill:
-          '$0 platform cut (ACH/SEPA/IBAN/Wise bank transfer settles at ~$0; flat $0 Free or $10/mo Pro subscription)',
+          '$0 platform cut (ACH/SEPA/IBAN/Wise bank transfer settles at ~$0; flat $0 Free or $15/mo Pro subscription)',
         competitor:
           '~$116–$140+ in card processing fees on a single $4,000 invoice (before any $20/mo Plus subscription)',
       },
       {
         criterion: 'Monthly Software Pricing',
         egretBill:
-          '$0 Guest (no signup) · $0 Free Cloud (10 clean PDFs/mo) · $10/mo Pro ($96/yr, incl. e-signed estimates, deposits, recurring, reminders & payable statements) · $19.99/mo Business (3 paid seats + 5 free Accountant & Approver seats)',
+          '$0 Guest (no signup) · $0 Free Cloud (10 clean PDFs/mo) · $15/mo Pro ($144/yr, incl. e-signed estimates, deposits, recurring, reminders & payable statements) · $35/mo Business (3 paid seats + 5 free Accountant & Approver seats)',
         competitor:
           '$0/mo Square Invoices Free (basic) · ~$20/mo Square Invoices Plus (custom branding, milestones & auto-reminders)',
       },
@@ -826,7 +826,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       'You send $1,000–$20,000+ B2B freelance, consulting, or agency invoices via ACH, SEPA/IBAN, Wise, or your Payment Link and want 0% platform fees instead of losing ~2.9%–3.5% per payment.',
       'You want to generate a crisp PDF in under 60 seconds with zero merchant-account onboarding, or run the 30-second interactive guided tour (/builder?tour=1).',
       'You need e-signed estimates, deposits, recurring invoices, automated reminders, payable statements, 1-click 15-column CSV exports, 18 ISO currencies, and direct WhatsApp sharing with live Viewed status.',
-      'You want unlimited custom-branded invoices for $10/month ($96/year) or a 3-seat Business workspace (+ up to 5 free Accountant & Approver seats) for $19.99/month instead of paying ~$20/month for Square Invoices Plus.',
+      'You want unlimited custom-branded invoices for $15/month ($144/year) or a 3-seat Business workspace (+ up to 5 free Accountant & Approver seats) for $35/month instead of paying ~$20/month for Square Invoices Plus.',
     ],
     chooseCompetitorWhen: [
       'You operate a retail shop, salon, food business, or local trade that relies on physical Square POS hardware, in-person card readers, or Tap to Pay at the counter.',
@@ -842,7 +842,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'Does EgretBill take a 2.9%–3.5% cut like Square Invoices?',
         answer:
-          'No. EgretBill charges 0% fees on client payments across every plan — Guest ($0), Free Cloud ($0), Pro ($10/month or $96/year), and Business ($19.99/month for 3 paid seats + up to 5 free Accountant & Approver seats). Paste your PayPal, Wise, Square, or bank checkout link into the Payment Link field so clients pay you directly without extra platform markups.',
+          'No. EgretBill charges 0% fees on client payments across every plan — Guest ($0), Free Cloud ($0), Pro ($15/month or $144/year), and Business ($35/month for 3 paid seats + up to 5 free Accountant & Approver seats). Paste your PayPal, Wise, Square, or bank checkout link into the Payment Link field so clients pay you directly without extra platform markups.',
       },
       {
         question: 'Can I start using EgretBill without passing merchant identity verification?',
@@ -852,19 +852,19 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'How does EgretBill compare to Square Invoices Plus ($20/month) for small teams?',
         answer:
-          'Square Invoices Plus costs ~$20/month on top of ~2.9%–3.5% card processing fees. EgretBill solo Pro is $10/month ($96/year) for unlimited invoices, all 5 templates, custom logos, e-signed estimates, recurring schedules, automated reminders, Email, and WhatsApp — and EgretBill Business is $19.99/month ($192/year) including 3 paid team seats plus up to 5 free Accountant & Approver seats across 6 roles.',
+          'Square Invoices Plus costs ~$20/month on top of ~2.9%–3.5% card processing fees. EgretBill solo Pro is $15/month ($144/year) for unlimited invoices, all 5 templates, custom logos, e-signed estimates, recurring schedules, automated reminders, Email, and WhatsApp — and EgretBill Business is $35/month ($336/year) including 3 paid team seats plus up to 5 free Accountant & Approver seats across 6 roles.',
       },
     ],
   },
   {
     slug: 'xero-invoicing-alternative',
     competitorName: 'Xero',
-    title: 'EgretBill vs Xero (2026): Unlimited $10/mo Invoicing vs 20-Invoice Caps & $47/mo Accounting',
+    title: 'EgretBill vs Xero (2026): Unlimited $15/mo Invoicing vs 20-Invoice Caps & $47/mo Accounting',
     metaTitle: 'EgretBill vs Xero (2026) — Unlimited vs 20-Cap',
     metaDescription:
-      'Compare EgretBill vs Xero (2026): $0 Free (10 PDFs/mo), $10/mo unlimited Pro vs Xero Early (~$20–$25/mo, 20-invoice cap), plus CSV export.',
+      'Compare EgretBill vs Xero (2026): $0 Free (10 PDFs/mo), $15/mo unlimited Pro vs Xero Early (~$20–$25/mo, 20-invoice cap), plus CSV export.',
     directAnswer:
-      'EgretBill (www.egretbill.com) is the faster, lower-cost alternative to Xero when you only need clean invoicing, WhatsApp/email delivery, and 1-click Xero-ready CSV exports — offering $0 Free Cloud (10 watermark-free PDFs/month), $10/month unlimited Pro ($96/year), and $19.99/month 3-seat Business compared to Xero Early/Starter (~$20–$25/month hard-capped at 20 invoices/month) and Xero Growing (~$47/month for unlimited invoices). Choose Xero instead if you need automated bank-feed double-entry bookkeeping, vendor bill management, Balance Sheet & P&L reporting, or integrated payroll.',
+      'EgretBill (www.egretbill.com) is the faster, lower-cost alternative to Xero when you only need clean invoicing, WhatsApp/email delivery, and 1-click Xero-ready CSV exports — offering $0 Free Cloud (10 watermark-free PDFs/month), $15/month unlimited Pro ($144/year), and $35/month 3-seat Business compared to Xero Early/Starter (~$20–$25/month hard-capped at 20 invoices/month) and Xero Growing (~$47/month for unlimited invoices). Choose Xero instead if you need automated bank-feed double-entry bookkeeping, vendor bill management, Balance Sheet & P&L reporting, or integrated payroll.',
     lastUpdated: 'December 18, 2026',
     lastUpdatedIso: '2026-12-18',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -889,14 +889,14 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Entry Paid Tier & Monthly Invoice Cap',
         egretBill:
-          '$10/mo Pro ($96/yr = $8/mo) — UNLIMITED invoices, PDFs, clients, custom logos, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, Email & WhatsApp',
+          '$15/mo Pro ($144/yr = $12/mo) — UNLIMITED invoices, PDFs, clients, custom logos, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, Email & WhatsApp',
         competitor:
           '~$20–$25/mo Xero Early/Starter — hard-capped at 20 invoices/month and 5 bills/month',
       },
       {
         criterion: 'Unlimited Monthly Invoicing Cost',
         egretBill:
-          '$10/mo Pro ($96/yr) solo · $19.99/mo ($192/yr) Business including 3 paid seats (+$4.99/extra paid seat/mo) + up to 5 free Accountant & Approver seats across 6 roles',
+          '$15/mo Pro ($144/yr) solo · $35/mo ($336/yr) Business including 3 paid seats (+$7/extra paid seat/mo) + up to 5 free Accountant & Approver seats across 6 roles',
         competitor:
           '~$47/mo Xero Growing (~$564/yr) for unlimited invoices · ~$80/mo Established (~$960/yr) for multi-currency',
       },
@@ -930,8 +930,8 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     ],
     chooseEgretBillWhen: [
       'You send more than 20 invoices/month and refuse to jump to Xero Growing (~$47/month, or ~$564/year) just to unlock unlimited client invoicing.',
-      'You bill international clients in multiple currencies (USD, EUR, GBP, AUD, CAD, NZD, etc.) and want multi-currency included on $0 Free and $10/month Pro instead of paying ~$80/month for Xero Established.',
-      'Your bookkeeper already runs Xero on their side and just needs clean monthly PDFs plus a 1-click 15-column CSV spreadsheet (or a free Business Accountant seat at $19.99/month for 3 paid team seats).',
+      'You bill international clients in multiple currencies (USD, EUR, GBP, AUD, CAD, NZD, etc.) and want multi-currency included on $0 Free and $15/month Pro instead of paying ~$80/month for Xero Established.',
+      'Your bookkeeper already runs Xero on their side and just needs clean monthly PDFs plus a 1-click 15-column CSV spreadsheet (or a free Business Accountant seat at $35/month for 3 paid team seats).',
       'You want zero-signup speed, 5 visual templates, 0% platform fees via the Payment Link field, and 1-click WhatsApp invoice sharing with live Viewed tracking.',
     ],
     chooseCompetitorWhen: [
@@ -942,23 +942,23 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     honestLimitsOfEgretBill: [
       'EgretBill is a dedicated invoicing tool, NOT a double-entry accounting ledger — it does not connect to bank feeds, reconcile bank statements, track vendor bills, or run payroll.',
       'Handing invoices to an accountant who uses Xero relies on EgretBill’s 1-click CSV spreadsheet export rather than a live two-way Xero API sync.',
-      'EgretBill Business includes 3 paid team seats (+ up to 5 free Accountant & Approver seats) for $19.99/month (+$4.99/extra paid seat/month), whereas Xero includes unlimited user seats inside its higher-priced accounting tiers.',
+      'EgretBill Business includes 3 paid team seats (+ up to 5 free Accountant & Approver seats) for $35/month (+$7/extra paid seat/month), whereas Xero includes unlimited user seats inside its higher-priced accounting tiers.',
     ],
     faqs: [
       {
         question: 'Why does Xero Early cap invoices at 20 per month?',
         answer:
-          'Xero’s entry Early/Starter plan (~$20–$25/month) restricts businesses to 20 invoices and quotes per month to encourage growing businesses to upgrade to Xero Growing (~$47/month). EgretBill Pro is $10/month ($96/year) for unlimited invoices and clients, with a $0 Free Cloud Account covering up to 10 watermark-free PDFs/month.',
+          'Xero’s entry Early/Starter plan (~$20–$25/month) restricts businesses to 20 invoices and quotes per month to encourage growing businesses to upgrade to Xero Growing (~$47/month). EgretBill Pro is $15/month ($144/year) for unlimited invoices and clients, with a $0 Free Cloud Account covering up to 10 watermark-free PDFs/month.',
       },
       {
         question: 'Can my accountant import EgretBill records into Xero?',
         answer:
-          'Yes. Every EgretBill plan (including $0 Guest Mode, $0 Free Cloud, $10/month Pro, and Business Accountant & Viewer seats) includes a 1-click 15-column CSV spreadsheet export with ISO dates, currency codes, clean symbol formatting, and spreadsheet formula protection ready to import into Xero or Excel.',
+          'Yes. Every EgretBill plan (including $0 Guest Mode, $0 Free Cloud, $15/month Pro, and Business Accountant & Viewer seats) includes a 1-click 15-column CSV spreadsheet export with ISO dates, currency codes, clean symbol formatting, and spreadsheet formula protection ready to import into Xero or Excel.',
       },
       {
         question: 'How much can a solo freelancer or 3-person studio save vs Xero?',
         answer:
-          'A solo freelancer on EgretBill Pro ($96/year) saves ~$468/year compared to Xero Growing (~$47/month, ~$564/year) — or ~$864/year compared to Xero Established (~$80/month) if you invoice in multiple currencies. A 3-person studio on EgretBill Business ($192/year) saves ~$372–$768/year while giving their bookkeeper a free Accountant seat.',
+          'A solo freelancer on EgretBill Pro ($144/year) saves ~$420/year compared to Xero Growing (~$47/month, ~$564/year) — or ~$816/year compared to Xero Established (~$80/month) if you invoice in multiple currencies. A 3-person studio on EgretBill Business ($336/year) saves ~$228–$624/year while giving their bookkeeper a free Accountant seat.',
       },
     ],
   },
@@ -968,9 +968,9 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     title: 'EgretBill vs BILL (2026): Lean Client Invoicing vs Per-User AP/AR Automation',
     metaTitle: 'EgretBill vs BILL (2026) — Lean AR Alternative',
     metaDescription:
-      'Compare EgretBill vs BILL (December 2026): $0 Guest/Free, $10/mo Pro, or $19.99/mo 3-seat Business vs $49–$89/user/mo BILL AP/AR tiers.',
+      'Compare EgretBill vs BILL (December 2026): $0 Guest/Free, $15/mo Pro, or $35/mo 3-seat Business vs $49–$89/user/mo BILL AP/AR tiers.',
     directAnswer:
-      'EgretBill (www.egretbill.com) is the lighter, lower-cost alternative to BILL when you only need client invoicing, PDF delivery, e-signed estimates, payable client statements, and 0% platform fees using the Payment Link field or bank instructions — starting at $0 Guest Mode, $0 Free Account, $10/mo Pro ($96/yr), or $19.99/mo Business (3 paid seats plus up to 5 free Accountant & Approver seats across 6 roles). Choose BILL instead when your finance team needs full accounts payable (AP) and accounts receivable (AR) automation, W-9 collection, multi-line AI bill coding, purchase orders with 2-way match, corporate cards, or 2-way QuickBooks/Xero/ERP sync.',
+      'EgretBill (www.egretbill.com) is the lighter, lower-cost alternative to BILL when you only need client invoicing, PDF delivery, e-signed estimates, payable client statements, and 0% platform fees using the Payment Link field or bank instructions — starting at $0 Guest Mode, $0 Free Account, $15/mo Pro ($144/yr), or $35/mo Business (3 paid seats plus up to 5 free Accountant & Approver seats across 6 roles). Choose BILL instead when your finance team needs full accounts payable (AP) and accounts receivable (AR) automation, W-9 collection, multi-line AI bill coding, purchase orders with 2-way match, corporate cards, or 2-way QuickBooks/Xero/ERP sync.',
     lastUpdated: 'December 23, 2026',
     lastUpdatedIso: '2026-12-23',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -996,7 +996,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Solo / Entry Paid Tier',
         egretBill:
-          '$10/mo Pro ($96/yr = $8/mo) — unlimited PDFs, invoices & clients, custom logos, 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
+          '$15/mo Pro ($144/yr = $12/mo) — unlimited PDFs, invoices & clients, custom logos, 5 templates, e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Email & WhatsApp',
         competitor:
           '$49/user/month Essentials — AP/AR basics, 6 standard roles, W-9 Agent, Procurement add-on, QBO/Xero via manual CSV import/export (no AI Invoice Coding Agent)',
       },
@@ -1010,7 +1010,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Team Seats & Approval Controls',
         egretBill:
-          '$19.99/mo Business ($192/yr) incl. 3 paid seats (+$4.99/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), invoice approval workflows & audit logs',
+          '$35/mo Business ($336/yr) incl. 3 paid seats (+$7/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), invoice approval workflows & audit logs',
         competitor:
           '$89/user/month Corporate — custom approval policies, discounts for approver-only users, Procurement included (POs/2-way match), SSO, multi-entity/multi-location',
       },
@@ -1044,7 +1044,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     chooseEgretBillWhen: [
       'You only send outbound client invoices (AR) and do not need accounts payable (AP) bill pay, mailed checks, vendor W-9 collection, or POs.',
       'You want to generate PDFs immediately for $0 in Guest Mode (2 watermarked PDFs/day) or keep a $0 Free Account (10 clean PDFs/mo) before committing to a paid plan.',
-      'You want flat, predictable team pricing ($19.99/mo Business incl. 3 paid seats plus up to 5 free Accountant & Approver seats across 6 roles) instead of $49–$89/user/month subscriptions.',
+      'You want flat, predictable team pricing ($35/mo Business incl. 3 paid seats plus up to 5 free Accountant & Approver seats across 6 roles) instead of $49–$89/user/month subscriptions.',
       'You prefer 0% platform fees by adding your own ACH/SEPA/IBAN wire details or pasting your checkout URL into the Payment Link field directly on invoices.',
     ],
     chooseCompetitorWhen: [
@@ -1074,7 +1074,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'What is the cheapest EgretBill plan for a small team with an Accountant and Approver?',
         answer:
-          'EgretBill Business is $19.99/month ($192/year) and includes 3 paid seats (+$4.99/extra paid seat/mo, $4/seat/mo yearly) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver). EgretBill focuses strictly on client invoicing — it does not replace BILL for vendor bill pay, POs, or ERP sync.',
+          'EgretBill Business is $35/month ($336/year) and includes 3 paid seats (+$7/extra paid seat/mo, $5/seat/mo yearly) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver). EgretBill focuses strictly on client invoicing — it does not replace BILL for vendor bill pay, POs, or ERP sync.',
       },
     ],
   },
@@ -1084,9 +1084,9 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     title: 'EgretBill vs Invoice2go (2026): Permanent Free Tier & 0% Fees vs Annual Plans',
     metaTitle: 'EgretBill vs Invoice2go (2026) — Free Plan vs Paid',
     metaDescription:
-      'Compare EgretBill vs Invoice2go from BILL (December 2026): $0 Guest/Free, $10/mo Pro & 0% fees vs $79.99–$449.99/yr Invoice2go plans.',
+      'Compare EgretBill vs Invoice2go from BILL (December 2026): $0 Guest/Free, $15/mo Pro & 0% fees vs $79.99–$449.99/yr Invoice2go plans.',
     directAnswer:
-      'EgretBill (www.egretbill.com) is the lower-cost alternative to Invoice2go (from BILL) when you want a permanent $0 free plan (2 watermarked PDFs/day in Guest Mode or 10 clean PDFs/month on a Free Account), unlimited invoicing with e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, and auto-receipts at $10/mo ($96/yr), and 0% platform fees using the Payment Link field or bank instructions. Choose Invoice2go instead if you want built-in card processing (2.9%–3.5%) and free ACH inside the invoice, QuickBooks or Xero integration (Professional+), and phone support (Premium).',
+      'EgretBill (www.egretbill.com) is the lower-cost alternative to Invoice2go (from BILL) when you want a permanent $0 free plan (2 watermarked PDFs/day in Guest Mode or 10 clean PDFs/month on a Free Account), unlimited invoicing with e-signed estimates, deposits, recurring schedules, automated reminders, payable client statements, and auto-receipts at $15/mo ($144/yr), and 0% platform fees using the Payment Link field or bank instructions. Choose Invoice2go instead if you want built-in card processing (2.9%–3.5%) and free ACH inside the invoice, QuickBooks or Xero integration (Professional+), and phone support (Premium).',
     lastUpdated: 'December 23, 2026',
     lastUpdatedIso: '2026-12-23',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -1117,21 +1117,21 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Entry Paid Tier & Invoice Cap',
         egretBill:
-          '$0 Free Account covers 10 clean PDFs/mo (25 saved invoices); $10/mo Pro ($96/yr) is unlimited and includes e-signed estimates, deposits, payable statements, auto-receipts, automated reminders, recurring schedules, attachments & credit notes',
+          '$0 Free Account covers 10 clean PDFs/mo (25 saved invoices); $15/mo Pro ($144/yr) is unlimited and includes e-signed estimates, deposits, payable statements, auto-receipts, automated reminders, recurring schedules, attachments & credit notes',
         competitor:
           'Starter — $79.99/yr (30 invoices/yr) or $7.99/mo (2 invoices/mo); free ACH transfers, 3.5% card processing fee',
       },
       {
         criterion: 'Mid-Tier Price & Accounting Sync',
         egretBill:
-          '$10/mo Pro ($96/yr) unlimited; 1-click 15-column CSV spreadsheet export & JSON backup (no live QBO/Xero API sync)',
+          '$15/mo Pro ($144/yr) unlimited; 1-click 15-column CSV spreadsheet export & JSON backup (no live QBO/Xero API sync)',
         competitor:
           'Professional — $119.99/yr (100 invoices/yr) or $11.99/mo (5 invoices/mo); 3.0% card fee, QuickBooks & Xero integration, advanced reports',
       },
       {
         criterion: 'Unlimited Invoices Price',
         egretBill:
-          '$10/mo Pro ($96/yr) solo · $19.99/mo Business ($192/yr) incl. 3 paid seats plus up to 5 free Accountant & Approver seats across 6 roles',
+          '$15/mo Pro ($144/yr) solo · $35/mo Business ($336/yr) incl. 3 paid seats plus up to 5 free Accountant & Approver seats across 6 roles',
         competitor:
           'Premium — $449.99/yr or $44.99/mo (unlimited invoices); 2.9% card fee, recurring invoices, phone support',
       },
@@ -1145,7 +1145,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Team Roles & Ownership Transfer',
         egretBill:
-          '6 granular roles on Business ($19.99/mo incl. 3 paid seats + up to 5 free Accountant and Approver seats)',
+          '6 granular roles on Business ($35/mo incl. 3 paid seats + up to 5 free Accountant and Approver seats)',
         competitor:
           'Only 2 coarse roles ("Access to everything" vs "Limited access"); ownership transfer requires a support ticket',
       },
@@ -1166,7 +1166,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Recurring Invoices & Phone Support',
         egretBill:
-          'Automated recurring invoice schedules, automated payment reminders + 1-Click Duplicate Invoice (Pro/Business, starting at $10/mo or $96/yr) and email support; no phone support',
+          'Automated recurring invoice schedules, automated payment reminders + 1-Click Duplicate Invoice (Pro/Business, starting at $15/mo or $144/yr) and email support; no phone support',
         competitor:
           'Recurring invoices and phone support included on Premium ($449.99/yr or $44.99/mo)',
       },
@@ -1179,21 +1179,21 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     ],
     chooseEgretBillWhen: [
       'You want a permanent $0 option (2 watermarked PDFs/day without signup, or 10 clean PDFs/month on a Free Account) instead of a 30-day card-required trial.',
-      'You send more than 2–5 invoices per month (or more than 100/year) and want unlimited invoicing with e-signed estimates, deposits, recurring schedules, automated reminders, and payable statements for $96/year ($10/mo monthly) instead of Invoice2go Premium at $449.99/year ($44.99/mo).',
+      'You send more than 2–5 invoices per month (or more than 100/year) and want unlimited invoicing with e-signed estimates, deposits, recurring schedules, automated reminders, and payable statements for $144/year ($15/mo monthly) instead of Invoice2go Premium at $449.99/year ($44.99/mo).',
       'You want to keep full read/export access to individual invoices in PDF, CSV, and JSON if you ever stop paying.',
-      'You accept bank transfers, PayPal, Wise, or Square through the Payment Link field at 0% platform fees and want WhatsApp delivery plus Business team seats ($19.99/mo incl. 3 paid seats + up to 5 free Accountant & Approver seats).',
+      'You accept bank transfers, PayPal, Wise, or Square through the Payment Link field at 0% platform fees and want WhatsApp delivery plus Business team seats ($35/mo incl. 3 paid seats + up to 5 free Accountant & Approver seats).',
     ],
     chooseCompetitorWhen: [
       'You want built-in credit card acceptance (2.9%–3.5% by tier) and free ACH transfers directly inside your invoicing product without setting up an external payment link.',
       'You need QuickBooks and Xero integration plus advanced reporting (Professional at $119.99/yr or $11.99/mo).',
-      'You depend on live phone support (Premium at $449.99/yr or $44.99/mo) — EgretBill includes automated recurring invoice schedules on Pro/Business starting at $10/mo ($96/yr), with email support only.',
+      'You depend on live phone support (Premium at $449.99/yr or $44.99/mo) — EgretBill includes automated recurring invoice schedules on Pro/Business starting at $15/mo ($144/yr), with email support only.',
       'You specifically want a product backed by BILL with an established mobile-app ecosystem and a 30-day money-back guarantee.',
     ],
     honestLimitsOfEgretBill: [
       'EgretBill has no built-in card processing or free ACH checkout — paste your checkout URL into the Payment Link field or add bank instructions and mark invoices Paid once settled.',
       'EgretBill has no accounts payable (AP) / vendor bills, no receipt OCR, no double-entry accounting, no live QuickBooks/Xero API sync (CSV export only), and no payroll.',
       'EgretBill is a responsive web app and does not ship a native iOS/Android mobile app.',
-      'EgretBill provides email support and automated recurring invoice schedules on Pro/Business (starting at $10/mo or $96/yr), but does not include live phone support.',
+      'EgretBill provides email support and automated recurring invoice schedules on Pro/Business (starting at $15/mo or $144/yr), but does not include live phone support.',
     ],
     faqs: [
       {
@@ -1209,7 +1209,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'How does unlimited invoicing pricing compare between EgretBill and Invoice2go?',
         answer:
-          'EgretBill Pro costs $10/mo ($96/yr) for unlimited invoices and PDFs (0% platform fee via the Payment Link field or bank instructions, plus e-signed estimates, recurring schedules, automated reminders, and payable statements), and Business is $19.99/mo ($192/yr) including 3 paid seats plus up to 5 free Accountant & Approver seats. Invoice2go Premium for unlimited invoices is $44.99/mo or $449.99/yr (with 2.9% card processing, recurring invoices, and phone support).',
+          'EgretBill Pro costs $15/mo ($144/yr) for unlimited invoices and PDFs (0% platform fee via the Payment Link field or bank instructions, plus e-signed estimates, recurring schedules, automated reminders, and payable statements), and Business is $35/mo ($336/yr) including 3 paid seats plus up to 5 free Accountant & Approver seats. Invoice2go Premium for unlimited invoices is $44.99/mo or $449.99/yr (with 2.9% card processing, recurring invoices, and phone support).',
       },
     ],
   },
