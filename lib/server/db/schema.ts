@@ -1115,3 +1115,44 @@ export const agentActions = pgTable(
     index('agent_actions_entity_idx').on(t.entityType, t.entityId),
   ]
 );
+
+// ============================================================================
+// 15. WAVE 3 RELEASE 2 — SIMPLE EXPENSE & RECEIPT LOG
+// ============================================================================
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    createdByUserId: text('created_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    clientId: uuid('client_id').references(() => clients.id, {
+      onDelete: 'set null',
+    }),
+    rebilledInvoiceId: uuid('rebilled_invoice_id').references(() => invoices.id, {
+      onDelete: 'set null',
+    }),
+    expenseDate: date('expense_date', { mode: 'string' }).notNull(),
+    vendor: text('vendor').notNull(),
+    category: text('category').notNull().default('Other'),
+    description: text('description').notNull().default(''),
+    currencyCode: char('currency_code', { length: 3 }).notNull().default('USD'),
+    amountMu: bigint('amount_mu', { mode: 'number' }).notNull().default(0),
+    taxMu: bigint('tax_mu', { mode: 'number' }).notNull().default(0),
+    isBillable: boolean('is_billable').notNull().default(false),
+    receiptStorageKey: text('receipt_storage_key'),
+    receiptFileName: text('receipt_file_name'),
+    receiptContentType: text('receipt_content_type'),
+    receiptSizeBytes: integer('receipt_size_bytes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('expenses_org_date_idx').on(t.organizationId, t.expenseDate),
+    index('expenses_org_client_idx').on(t.organizationId, t.clientId),
+    index('expenses_org_category_idx').on(t.organizationId, t.category),
+  ]
+);

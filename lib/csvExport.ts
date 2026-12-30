@@ -780,3 +780,87 @@ export function downloadInvoicesCsv(
 
   return { filename, rowCount: invoices.length, format };
 }
+
+export const EXPENSES_CSV_HEADERS = [
+  'Date',
+  'Vendor',
+  'Category',
+  'Description',
+  'Currency',
+  'Amount',
+  'Tax Paid',
+  'Billable',
+  'Client',
+  'Rebilled Invoice',
+  'Receipt File',
+] as const;
+
+export const EXPENSES_BY_CATEGORY_CSV_HEADERS = [
+  'Currency',
+  'Category',
+  'Count',
+  'Total',
+  'Tax Paid',
+] as const;
+
+export interface ExpenseCsvRow {
+  expenseDate: string;
+  vendor: string;
+  category: string;
+  description?: string;
+  currencyCode: string;
+  amount: number;
+  tax: number;
+  isBillable: boolean;
+  clientName?: string | null;
+  rebilledInvoiceNumber?: string | null;
+  receiptFileName?: string | null;
+}
+
+export function serializeExpensesToCsv(expenses: readonly ExpenseCsvRow[]): string {
+  const rows = expenses.map((e) => {
+    const cc = (e.currencyCode || 'USD').trim().toUpperCase();
+    return [
+      e.expenseDate,
+      e.vendor,
+      e.category,
+      e.description || '',
+      cc,
+      formatCsvAmount(e.amount, cc),
+      formatCsvAmount(e.tax, cc),
+      e.isBillable ? 'Yes' : 'No',
+      e.clientName || '',
+      e.rebilledInvoiceNumber || '',
+      e.receiptFileName || '',
+    ];
+  });
+  return buildCsvDocument(EXPENSES_CSV_HEADERS, rows);
+}
+
+export function serializeExpensesByCategoryToCsv(expenses: readonly ExpenseCsvRow[]): string {
+  const buckets = new Map<
+    string,
+    { currencyCode: string; category: string; count: number; total: number; tax: number }
+  >();
+  for (const e of expenses) {
+    const cc = (e.currencyCode || 'USD').trim().toUpperCase();
+    const cat = e.category || 'Other';
+    const key = `${cc}::${cat}`;
+    const b = buckets.get(key) ?? { currencyCode: cc, category: cat, count: 0, total: 0, tax: 0 };
+    b.count += 1;
+    b.total += e.amount;
+    b.tax += e.tax;
+    buckets.set(key, b);
+  }
+  const sorted = Array.from(buckets.values()).sort(
+    (a, b) => a.currencyCode.localeCompare(b.currencyCode) || a.category.localeCompare(b.category)
+  );
+  const rows = sorted.map((b) => [
+    b.currencyCode,
+    b.category,
+    String(b.count),
+    formatCsvAmount(b.total, b.currencyCode),
+    formatCsvAmount(b.tax, b.currencyCode),
+  ]);
+  return buildCsvDocument(EXPENSES_BY_CATEGORY_CSV_HEADERS, rows);
+}

@@ -754,6 +754,7 @@ export function PricingPageClient() {
                   'Direct Email, WhatsApp & Hosted Viewed Links',
                   'E-signed estimates, deposits & 1-click convert',
                   'No-Login Client Hub, optional auto late fees & estimate agreements',
+                  'Simple Expense & Receipt Log (bundled into Tax Prep ZIP)',
                   'Recurring invoices, reminders, payable statements, auto-receipts, credit notes & attachments',
                   'Autopilot Co-Pilot, 1-tap Interac/Zelle/Check logging & installable PWA',
                 ].map((f) => (

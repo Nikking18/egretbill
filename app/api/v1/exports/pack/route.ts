@@ -3,6 +3,8 @@ import {
   serializeClientAnnualSummaryToCsv,
   serializeClientsToCsv,
   serializeCreditNotesToCsv,
+  serializeExpensesByCategoryToCsv,
+  serializeExpensesToCsv,
   serializeInvoicesCsvByFormat,
   serializePaymentsToCsv,
   serializeQuarterlyTaxToCsv,
@@ -41,6 +43,7 @@ import {
   type ZipEntryInput,
 } from '../../../../../lib/server/zipWriter';
 import { serializeCreditNote, serializePayment } from '../../../../../lib/server/payments';
+import { serializeExpense } from '../../../../../lib/server/expenses';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -357,6 +360,71 @@ export async function GET(req: Request) {
       name: 'ledgers/clients.csv',
       data: clientsCsv,
     });
+
+    // 4. Optional Simple Expense & Receipt Log (bundled when expenses exist in period)
+    const expConditions = [eq(schema.expenses.organizationId, ctx.organization.id)];
+    if (period.startDate) {
+      expConditions.push(gte(schema.expenses.expenseDate, period.startDate));
+    }
+    if (period.endDate) {
+      expConditions.push(lte(schema.expenses.expenseDate, period.endDate));
+    }
+    const expenseRows = await db
+      .select()
+      .from(schema.expenses)
+      .where(and(...expConditions))
+      .orderBy(asc(schema.expenses.expenseDate), asc(schema.expenses.createdAt));
+
+    if (expenseRows.length > 0) {
+      const serializedExpenses = expenseRows.map((exp) =>
+        serializeExpense(
+          exp,
+          exp.clientId ? clientNameById.get(exp.clientId) ?? null : null,
+          exp.rebilledInvoiceId ? invMetaById.get(exp.rebilledInvoiceId)?.invoiceNumber ?? null : null
+        )
+      );
+      zipEntries.push({
+        name: 'expenses.csv',
+        data: serializeExpensesToCsv(serializedExpenses),
+      });
+      zipEntries.push({
+        name: 'expenses-by-category.csv',
+        data: serializeExpensesByCategoryToCsv(serializedExpenses),
+      });
+      for (const exp of expenseRows) {
+        if (!exp.receiptStorageKey) continue;
+        const sizeHint = Math.max(0, exp.receiptSizeBytes ?? 0);
+        if (attachmentBytesIncluded + sizeHint > MAX_EXPORT_ATTACHMENTS_BYTES) {
+          attachmentsOmitted += 1;
+          continue;
+        }
+        try {
+          const stored = await storage.get(exp.receiptStorageKey);
+          if (!stored) continue;
+          if (attachmentBytesIncluded + stored.body.byteLength > MAX_EXPORT_ATTACHMENTS_BYTES) {
+            attachmentsOmitted += 1;
+            continue;
+          }
+          attachmentBytesIncluded += stored.body.byteLength;
+          const ext =
+            exp.receiptContentType === 'image/png'
+              ? 'png'
+              : exp.receiptContentType === 'image/jpeg'
+                ? 'jpg'
+                : exp.receiptContentType === 'image/webp'
+                  ? 'webp'
+                  : 'pdf';
+          const safeVendor = exp.vendor.trim().replace(/\s+/g, '-').slice(0, 32);
+          const safeEntry = sanitizeZipEntryName(`${exp.expenseDate}-${safeVendor}-${exp.id.slice(0, 8)}.${ext}`);
+          zipEntries.push({
+            name: `receipts/${safeEntry}`,
+            data: stored.body,
+          });
+        } catch {
+          attachmentsOmitted += 1;
+        }
+      }
+    }
 
     if (truncated || attachmentsOmitted > 0) {
       const noticeLines = [
