@@ -571,7 +571,7 @@ export function SendInvoiceModal({
                   </span>
                 ) : (
                   <span className="px-2.5 py-0.5 text-[11px] font-bold bg-emerald-100 text-emerald-900 rounded-full tabular-nums">
-                    $8/mo billed yearly · Save 20%
+                    $12/mo billed yearly · Save 20%
                   </span>
                 )}
               </div>
@@ -595,9 +595,9 @@ export function SendInvoiceModal({
                       Deliver polished invoices in 1 click and see when your client views them —
                       just{' '}
                       <strong className="text-slate-900">
-                        $8/mo billed yearly ($96/yr · Save 20%)
+                        $12/mo billed yearly ($144/yr · Save 20%)
                       </strong>{' '}
-                      or $10/mo monthly.
+                      or $15/mo monthly.
                     </>
                   )}
                 </p>
@@ -645,7 +645,7 @@ export function SendInvoiceModal({
                   <span>
                     {activePromo
                       ? `Upgrade to Pro — ${proYearlyMoLabel}/mo billed yearly (${activePromo.code})`
-                      : 'Upgrade to Pro — $8/mo billed yearly'}
+                      : 'Upgrade to Pro — $12/mo billed yearly'}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>

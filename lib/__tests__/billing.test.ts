@@ -60,51 +60,51 @@ describe('Stage 3 Billing: pricing, webhooks, idempotency & sync', () => {
 
   it('computes Pro and Business (3 included + extra seats) pricing accurately', () => {
     expect(computePlanCostCents('pro', 'month')).toEqual({
-      baseCents: 1000,
+      baseCents: 1500,
       extraSeats: 0,
       extraSeatsCents: 0,
-      totalCents: 1000,
-      effectiveMonthlyCents: 1000,
+      totalCents: 1500,
+      effectiveMonthlyCents: 1500,
     });
 
     expect(computePlanCostCents('pro', 'year')).toEqual({
-      baseCents: 9600,
+      baseCents: 14400,
       extraSeats: 0,
       extraSeatsCents: 0,
-      totalCents: 9600,
-      effectiveMonthlyCents: 800,
+      totalCents: 14400,
+      effectiveMonthlyCents: 1200,
     });
 
     expect(computePlanCostCents('business', 'month', 3)).toEqual({
-      baseCents: 1999,
+      baseCents: 3500,
       extraSeats: 0,
       extraSeatsCents: 0,
-      totalCents: 1999,
-      effectiveMonthlyCents: 1999,
+      totalCents: 3500,
+      effectiveMonthlyCents: 3500,
     });
 
-    // 5 seats = 3 included ($19.99) + 2 extra ($4.99 * 2 = $9.98) = $29.97
+    // 5 seats = 3 included ($35) + 2 extra ($7 * 2 = $14) = $49
     expect(computePlanCostCents('business', 'month', 5)).toEqual({
-      baseCents: 1999,
+      baseCents: 3500,
       extraSeats: 2,
-      extraSeatsCents: 998,
-      totalCents: 2997,
-      effectiveMonthlyCents: 2997,
+      extraSeatsCents: 1400,
+      totalCents: 4900,
+      effectiveMonthlyCents: 4900,
     });
 
-    // 5 seats yearly = $192 + 2 * $48 = $288 ($24/mo)
+    // 5 seats yearly = $336 + 2 * $60 = $456 ($38/mo)
     expect(computePlanCostCents('business', 'year', 5)).toEqual({
-      baseCents: 19200,
+      baseCents: 33600,
       extraSeats: 2,
-      extraSeatsCents: 9600,
-      totalCents: 28800,
-      effectiveMonthlyCents: 2400,
+      extraSeatsCents: 12000,
+      totalCents: 45600,
+      effectiveMonthlyCents: 3800,
     });
 
     expect(clampBusinessSeats(1)).toBe(BUSINESS_INCLUDED_SEATS);
     expect(clampBusinessSeats(999)).toBe(100);
-    expect(formatUsdCents(1000)).toBe('$10');
-    expect(formatUsdCents(1999)).toBe('$19.99');
+    expect(formatUsdCents(1500)).toBe('$15');
+    expect(formatUsdCents(3500)).toBe('$35');
   });
 
   it('processes subscription upgrades, seat updates, 7-day grace period, recovery, and cancellation idempotently', async () => {

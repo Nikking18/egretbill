@@ -52,8 +52,8 @@ describe('Blog scaling, editorial queue & AI-SEO endpoints', () => {
     const body = await res.text();
     expect(body).toContain('Private Guest Mode');
     expect(body).toContain('Free Cloud Account');
-    expect(body).toContain('$10/month');
-    expect(body).toContain('$19.99/month');
+    expect(body).toContain('$15/month');
+    expect(body).toContain('$35/month');
     expect(body).toContain('EARLY25');
     expect(body).toContain('Dodo Payments');
     expect(body).not.toMatch(/Stripe/i);

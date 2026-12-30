@@ -60,11 +60,11 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'free invoice pdf without branding',
     ],
     directAnswer:
-      'On EgretBill (www.egretbill.com), create a $0 Free Cloud Account (no credit card required) to download up to 10 completely watermark-free PDF invoices per month across 3 templates (Classic, Minimal, Compact) with cloud sync for 25 invoices, 5 clients, and 10 reusable items. If you skip signup and use Private Guest Mode, PDFs are capped at 2 per day with a small egretbill.com footer watermark; upgrading to Pro ($10/month or $96/year) removes monthly limits and adds your own company logo to exported PDFs.',
+      'On EgretBill (www.egretbill.com), create a $0 Free Cloud Account (no credit card required) to download up to 10 completely watermark-free PDF invoices per month across 3 templates (Classic, Minimal, Compact) with cloud sync for 25 invoices, 5 clients, and 10 reusable items. If you skip signup and use Private Guest Mode, PDFs are capped at 2 per day with a small egretbill.com footer watermark; upgrading to Pro ($15/month or $144/year) removes monthly limits and adds your own company logo to exported PDFs.',
     keyFacts: [
       'Free Cloud Account: $0/month, no credit card, 10 watermark-free PDF downloads per month.',
       'Private Guest Mode: $0, zero signup, 2 PDFs/day with a small egretbill.com footer watermark.',
-      'Pro Plan: $10/month ($96/year = $8/month) for unlimited watermark-free PDFs, custom logo exports, and all 5 templates.',
+      'Pro Plan: $15/month ($144/year = $12/month) for unlimited watermark-free PDFs, custom logo exports, and all 5 templates.',
       'Zero transaction fees on every plan and 1-click JSON backup export anytime.',
     ],
     stepsHeading: 'Step-by-step: download a watermark-free PDF invoice for $0',
@@ -109,7 +109,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         ],
         [
           'EgretBill — Pro Plan',
-          '$10/mo ($96/yr)',
+          '$15/mo ($144/yr)',
           'Zero watermark + your custom logo',
           'Unlimited PDFs/clients/items, all 5 templates, Email & WhatsApp send',
         ],
@@ -136,7 +136,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     honestLimits: [
       'Anonymous Guest Mode without an account includes a small egretbill.com footer watermark; removing it requires a $0 Free Cloud Account.',
       'Free Cloud Accounts are capped at 10 watermark-free PDF downloads per month, 25 stored invoices, 5 saved clients, and 10 reusable items.',
-      'You can preview your business logo live on the Free tier, but embedding a custom logo onto exported PDFs requires Pro ($10/month) or Business ($19.99/month).',
+      'You can preview your business logo live on the Free tier, but embedding a custom logo onto exported PDFs requires Pro ($15/month) or Business ($35/month).',
     ],
     whenAnotherToolFits: [
       'Choose Wave Starter ($0) if you operate in the US or Canada, send more than 10 invoices per month on a $0 budget, and also want free double-entry bookkeeping.',
@@ -152,12 +152,12 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Can I put my own company logo on a free PDF invoice?',
         answer:
-          'On the $0 Free Account, you can upload and preview your logo inside the live invoice preview to test layout fit. Exporting custom logos and brand accent colors on the downloaded PDF requires Pro ($10/month or $96/year) or Business ($19.99/month).',
+          'On the $0 Free Account, you can upload and preview your logo inside the live invoice preview to test layout fit. Exporting custom logos and brand accent colors on the downloaded PDF requires Pro ($15/month or $144/year) or Business ($35/month).',
       },
       {
         question: 'What happens if I hit the 10-PDF monthly limit on the Free Account?',
         answer:
-          'Your existing 25 saved invoices stay readable and exportable as JSON. You can wait for the next monthly reset or upgrade to Pro ($10/month, with a 7-day free trial for eligible new subscribers) for unlimited PDF downloads.',
+          'Your existing 25 saved invoices stay readable and exportable as JSON. You can wait for the next monthly reset or upgrade to Pro ($15/month, with a 7-day free trial for eligible new subscribers) for unlimited PDF downloads.',
       },
     ],
     relatedLinks: [
@@ -223,7 +223,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
           'EgretBill (Guest Mode)',
           'No — instant browser editor',
           'Local browser storage + JSON export',
-          '2 PDFs/day (small watermark); $0 Free Account removes watermark (10/mo); $10/mo Pro unlimited',
+          '2 PDFs/day (small watermark); $0 Free Account removes watermark (10/mo); $15/mo Pro unlimited',
         ],
         [
           'Invoice-Generator.com',
@@ -254,7 +254,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     honestLimits: [
       'Private Guest Mode is rate-limited to 2 PDF downloads per day per network and includes a small egretbill.com footer watermark.',
       'Because guest drafts stay solely in your browser storage, clearing browser site data or switching devices will not carry drafts over unless you export a JSON backup or create a free cloud account.',
-      'Direct Email delivery, WhatsApp Hosted Client Links with Viewed tracking, and multi-user workspaces require a cloud workspace on Pro ($10/month) or Business ($19.99/month).',
+      'Direct Email delivery, WhatsApp Hosted Client Links with Viewed tracking, and multi-user workspaces require a cloud workspace on Pro ($15/month) or Business ($35/month).',
     ],
     whenAnotherToolFits: [
       'Choose Invoice-Generator.com if you need a single one-off PDF without any footer watermark and have zero plans to track clients, send links, or sync across devices.',
@@ -293,7 +293,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I send a professional invoice on WhatsApp and know when the client opens it?',
     metaTitle: 'Send Invoices on WhatsApp With Viewed Tracking (2026)',
     metaDescription:
-      'Send a pre-filled WhatsApp invoice message with a Hosted Client Link and automatic live Viewed tracking on EgretBill Pro ($10/mo) or Business ($19.99/mo).',
+      'Send a pre-filled WhatsApp invoice message with a Hosted Client Link and automatic live Viewed tracking on EgretBill Pro ($15/mo) or Business ($35/mo).',
     keywords: [
       'send invoice on whatsapp',
       'whatsapp invoice generator with read receipt',
@@ -301,9 +301,9 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'how to send pdf invoice via whatsapp',
     ],
     directAnswer:
-      'With EgretBill Pro ($10/month or $96/year) or Business ($19.99/month for 3 seats) at www.egretbill.com, click Send via WhatsApp on any saved cloud invoice to open a pre-filled WhatsApp message containing the invoice number, balance due, due date, optional payment link, and a secure Hosted Client Link. The moment your client taps that link to view or download their PDF, EgretBill automatically updates the invoice status to Viewed and logs the exact timestamp.',
+      'With EgretBill Pro ($15/month or $144/year) or Business ($35/month for 3 seats) at www.egretbill.com, click Send via WhatsApp on any saved cloud invoice to open a pre-filled WhatsApp message containing the invoice number, balance due, due date, optional payment link, and a secure Hosted Client Link. The moment your client taps that link to view or download their PDF, EgretBill automatically updates the invoice status to Viewed and logs the exact timestamp.',
     keyFacts: [
-      'WhatsApp delivery + Hosted Client Links are included on Pro ($10/month or $96/year) and Business ($19.99/month for 3 seats).',
+      'WhatsApp delivery + Hosted Client Links are included on Pro ($15/month or $144/year) and Business ($35/month for 3 seats).',
       'Each Hosted Client Link uses a unique unguessable token so clients can view and download the PDF without creating an account.',
       'Automatic Viewed tracking: opening the Hosted Client Link flips status from Sent to Viewed and shows the exact time your client opened the invoice in your dashboard.',
       'Works on desktop WhatsApp Web and mobile WhatsApp (with optional native PDF file sharing on supported mobile browsers) plus 0% payment fees when you include your own Pay Online link.',
@@ -338,7 +338,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       rows: [
         [
           'EgretBill Pro / Business (WhatsApp + Hosted Link)',
-          '$10/mo Pro ($96/yr) or $19.99/mo Business',
+          '$15/mo Pro ($144/yr) or $35/mo Business',
           'Yes — automatic Hosted Link Viewed timestamp',
           'Pre-filled message from your own number + 1-tap PDF download + clickable Pay Online button',
         ],
@@ -363,7 +363,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       ],
     },
     honestLimits: [
-      'Direct WhatsApp dispatch and Hosted Client Links with Viewed tracking require Pro ($10/month) or Business ($19.99/month); on $0 Guest or Free Accounts, you download the PDF and attach it manually in WhatsApp.',
+      'Direct WhatsApp dispatch and Hosted Client Links with Viewed tracking require Pro ($15/month) or Business ($35/month); on $0 Guest or Free Accounts, you download the PDF and attach it manually in WhatsApp.',
       'EgretBill opens WhatsApp with a pre-filled message from your own phone or desktop WhatsApp Web — it does not send automated unattended WhatsApp Business API broadcasts in the background.',
       'Viewed status triggers when the client opens the Hosted Client Link; if you manually send only a raw PDF file attachment instead of the link, EgretBill cannot track opens.',
     ],
@@ -385,11 +385,11 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Can I send the same invoice by both Email and WhatsApp?',
         answer:
-          'Yes. Pro ($10/month) and Business ($19.99/month) include both Direct Email (with the PDF attached and your verified Reply-To address) and Direct WhatsApp sharing on the exact same invoice.',
+          'Yes. Pro ($15/month) and Business ($35/month) include both Direct Email (with the PDF attached and your verified Reply-To address) and Direct WhatsApp sharing on the exact same invoice.',
       },
     ],
     relatedLinks: [
-      { label: 'See Pro ($10/mo) and Business ($19.99/mo) features', href: '/pricing' },
+      { label: 'See Pro ($15/mo) and Business ($35/mo) features', href: '/pricing' },
       { label: 'EgretBill vs Wave Invoicing (2026)', href: '/compare/wave-alternative' },
       { label: 'Polite Invoice Payment Reminder Email Templates', href: '/blog/polite-invoice-payment-reminder-email-templates' },
     ],
@@ -403,7 +403,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I bill freelance clients without paying $30+/month for full accounting software?',
     metaTitle: 'Invoice Clients Without Accounting Software (2026)',
     metaDescription:
-      'Skip $30–$70/month accounting suites. Use EgretBill ($0 for 10 clean PDFs/mo, $10/mo Pro unlimited) paired with JSON/PDF exports for your tax preparer.',
+      'Skip $30–$70/month accounting suites. Use EgretBill ($0 for 10 clean PDFs/mo, $15/mo Pro unlimited) paired with JSON/PDF exports for your tax preparer.',
     keywords: [
       'invoice clients without accounting software',
       'cheap freelance invoice software 2026',
@@ -411,14 +411,14 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'simple invoicing without bookkeeping bloat',
     ],
     directAnswer:
-      'Separate client invoicing from year-end tax bookkeeping: use a dedicated invoicing tool like EgretBill (www.egretbill.com) at $0/month for up to 10 watermark-free PDFs (or $10/month / $96/year on Pro for unlimited invoices, clients, custom logos, and direct Email & WhatsApp delivery), then hand your exported PDFs or 1-click JSON backups to your accountant at tax time. You avoid paying $23–$70+/month for bank feeds, general ledgers, and payroll modules you never open.',
+      'Separate client invoicing from year-end tax bookkeeping: use a dedicated invoicing tool like EgretBill (www.egretbill.com) at $0/month for up to 10 watermark-free PDFs (or $15/month / $144/year on Pro for unlimited invoices, clients, custom logos, and direct Email & WhatsApp delivery), then hand your exported PDFs or 1-click JSON backups to your accountant at tax time. You avoid paying $23–$70+/month for bank feeds, general ledgers, and payroll modules you never open.',
     keyFacts: [
       'EgretBill Free Cloud Account: $0/month for 10 watermark-free PDFs/month, 25 cloud invoices, 5 clients, and 10 reusable items.',
-      'EgretBill Pro: $10/month ($96/year = $8/month) for unlimited invoices and unlimited billable clients — no 5-client or 50-client pricing cliffs.',
+      'EgretBill Pro: $15/month ($144/year = $12/month) for unlimited invoices and unlimited billable clients — no 5-client or 50-client pricing cliffs.',
       'Annual savings vs full accounting suites: $180–$720/year saved compared to ~$23–$70/month plans like FreshBooks or full accounting tiers.',
       'Zero vendor lock-in: 1-click JSON backup export and PDF downloads stay accessible even if you cancel Pro.',
     ],
-    stepsHeading: 'Step-by-step: run a lean freelance billing workflow under $10/month',
+    stepsHeading: 'Step-by-step: run a lean freelance billing workflow under $15/month',
     totalTimeIso: 'PT3M',
     steps: [
       {
@@ -429,12 +429,12 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Set up your reusable profile, clients, and services',
         detail:
-          'In EgretBill (www.egretbill.com), save your business details, default tax rate, payment terms, and payment link once. Save up to 5 clients and 10 items on the $0 Free Account, or unlimited clients and items on Pro ($10/month).',
+          'In EgretBill (www.egretbill.com), save your business details, default tax rate, payment terms, and payment link once. Save up to 5 clients and 10 items on the $0 Free Account, or unlimited clients and items on Pro ($15/month).',
       },
       {
         title: 'Duplicate recurring retainers and send directly',
         detail:
-          'On Pro ($10/month or $96/year), use 1-click Duplicate Invoice for monthly retainers, attach your custom logo across 5 templates, and send via Direct Email or WhatsApp with live Viewed status tracking.',
+          'On Pro ($15/month or $144/year), use 1-click Duplicate Invoice for monthly retainers, attach your custom logo across 5 templates, and send via Direct Email or WhatsApp with live Viewed status tracking.',
       },
       {
         title: 'Export a clean folder or JSON archive for tax season',
@@ -454,7 +454,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         ],
         [
           'EgretBill — Pro',
-          '$10/mo ($96/yr)',
+          '$15/mo ($144/yr)',
           'Unlimited PDFs, invoices, clients & items',
           'Active freelancers wanting custom logos, Email, WhatsApp & Hosted Viewed links',
         ],
@@ -497,7 +497,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Can I switch from FreshBooks or Wave to EgretBill mid-year?',
         answer:
-          'Yes. Set your next sequential invoice number in EgretBill (for example, continuing from INV-2026-042), keep your archived PDFs from your old tool for prior months, and start billing new invoices on Free ($0) or Pro ($10/month).',
+          'Yes. Set your next sequential invoice number in EgretBill (for example, continuing from INV-2026-042), keep your archived PDFs from your old tool for prior months, and start billing new invoices on Free ($0) or Pro ($15/month).',
       },
       {
         question: 'What happens to my invoice history if I downgrade during a slow month?',
@@ -521,7 +521,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I give my accountant or bookkeeper read-only access to team invoices?',
     metaTitle: 'Read-Only Accountant Access for Team Invoices (2026)',
     metaDescription:
-      'Invite your bookkeeper or CPA with up to 5 free Accountant & Approver seats on EgretBill Business ($19.99/mo, 3 paid seats, 6 roles).',
+      'Invite your bookkeeper or CPA with up to 5 free Accountant & Approver seats on EgretBill Business ($35/mo, 3 paid seats, 6 roles).',
     keywords: [
       'give accountant read only invoice access',
       'read only viewer role invoice software',
@@ -529,12 +529,12 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'bookkeeper access without edit permissions',
     ],
     directAnswer:
-      'On the EgretBill Business plan ($19.99/month or $192/year, including 3 paid seats plus up to 5 free Accountant and Approver seats across 6 roles), invite your outside bookkeeper or CPA by email at www.egretbill.com/builder with zero extra seat fee. Accountants and Viewers can inspect all workspace invoices, download PDFs, and export 1-click 15-column CSV spreadsheets or JSON backups, while server-enforced permissions protect billing controls and restrict edits by role.',
+      'On the EgretBill Business plan ($35/month or $336/year, including 3 paid seats plus up to 5 free Accountant and Approver seats across 6 roles), invite your outside bookkeeper or CPA by email at www.egretbill.com/builder with zero extra seat fee. Accountants and Viewers can inspect all workspace invoices, download PDFs, and export 1-click 15-column CSV spreadsheets or JSON backups, while server-enforced permissions protect billing controls and restrict edits by role.',
     keyFacts: [
-      'Business Plan: $19.99/month ($192/year = $16/month) includes 3 paid team seats plus up to 5 FREE Accountant & Approver seats.',
-      'Worked agency math: a 5-person agency plus 1 outside accountant pays for 5 seats ($29.97/month monthly, or $24/month = $288/year billed annually) — the accountant seat costs $0.',
+      'Business Plan: $35/month ($336/year = $28/month) includes 3 paid team seats plus up to 5 FREE Accountant & Approver seats.',
+      'Worked agency math: a 5-person agency plus 1 outside accountant pays for 5 seats ($49/month monthly, or $38/month = $456/year billed annually) — the accountant seat costs $0.',
       '6 role levels enforced on both API and UI: Owner, Admin, Member, Viewer, Accountant (free, up to 5 combined with Approver), and Approver (free, up to 5 combined with Accountant).',
-      'Additional paid seats cost $4.99/seat/month ($48/seat/year = $4/seat/month), prorated automatically via Dodo Payments (Merchant of Record). Email invitations expire in 7 days — zero shared logins.',
+      'Additional paid seats cost $7/seat/month ($60/seat/year = $5/seat/month), prorated automatically via Dodo Payments (Merchant of Record). Email invitations expire in 7 days — zero shared logins.',
     ],
     stepsHeading: 'Step-by-step: grant your accountant free workspace access',
     totalTimeIso: 'PT2M',
@@ -542,7 +542,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Switch your workspace to the Business plan',
         detail:
-          'Upgrade to Business ($19.99/month or $192/year) in Billing settings. Your base subscription immediately includes 3 paid seats plus up to 5 free Accountant and Approver seats, with a 7-day free trial for eligible first-time subscribers (cancel before Day 7 to pay $0).',
+          'Upgrade to Business ($35/month or $336/year) in Billing settings. Your base subscription immediately includes 3 paid seats plus up to 5 free Accountant and Approver seats, with a 7-day free trial for eligible first-time subscribers (cancel before Day 7 to pay $0).',
       },
       {
         title: 'Open Team & Seats settings',
@@ -602,19 +602,19 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         ],
         [
           '5-Person Agency + 1 Accountant: Business vs FreshBooks',
-          '$29.97/mo ($288/yr) — Accountant seat is $0',
+          '$49/mo ($456/yr) — Accountant seat is $0',
           'Up to 5 free Accountant/Approver seats included',
           'FreshBooks Plus + 5 extra users costs ~$98/mo (~$1,176/yr)',
         ],
       ],
     },
     honestLimits: [
-      'Multi-user seats and the 6-role permissions system (including up to 5 free Accountant & Approver seats) are available only on the Business plan ($19.99/month for 3 paid seats), not on Free or solo Pro ($10/month).',
-      'Free observer seats cap at 5 combined Accountant + Approver seats per Business workspace; paid roles (Owner, Admin, Member, Viewer) count toward your 3 included paid seats (+$4.99/extra paid seat/month).',
+      'Multi-user seats and the 6-role permissions system (including up to 5 free Accountant & Approver seats) are available only on the Business plan ($35/month for 3 paid seats), not on Free or solo Pro ($15/month).',
+      'Free observer seats cap at 5 combined Accountant + Approver seats per Business workspace; paid roles (Owner, Admin, Member, Viewer) count toward your 3 included paid seats (+$7/extra paid seat/month).',
       'Accountants can export 1-click 15-column CSV spreadsheets, PDFs, and JSON backups, but EgretBill does not provide a direct two-way QuickBooks or Xero general-ledger sync.',
     ],
     whenAnotherToolFits: [
-      'If you are a solo freelancer who only sends records once a year, stay on Free ($0) or Pro ($10/month) and email your accountant a 1-click CSV spreadsheet and PDF folder instead of paying for team seats.',
+      'If you are a solo freelancer who only sends records once a year, stay on Free ($0) or Pro ($15/month) and email your accountant a 1-click CSV spreadsheet and PDF folder instead of paying for team seats.',
       'Choose QuickBooks Online, Xero, or Wave if your accountant needs a dedicated CPA portal to post journal entries, reconcile bank transactions, and file tax forms directly inside the ledger.',
     ],
     faqs: [
@@ -626,7 +626,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'How much does a 5-person agency plus 1 outside accountant cost on EgretBill Business?',
         answer:
-          'Business ($19.99/month or $192/year) includes 3 paid seats plus up to 5 free Accountant and Approver seats. A 5-person agency pays for 5 seats ($19.99 + 2 × $4.99 = $29.97/month monthly, or $24/month = $288/year billed annually) — your outside accountant seat is $0.',
+          'Business ($35/month or $336/year) includes 3 paid seats plus up to 5 free Accountant and Approver seats. A 5-person agency pays for 5 seats ($35 + 2 × $7 = $49/month monthly, or $38/month = $456/year billed annually) — your outside accountant seat is $0.',
       },
       {
         question: 'Can I revoke my accountant access after tax season?',
@@ -660,7 +660,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     directAnswer:
       'Use EgretBill (www.egretbill.com) to issue clean English invoices in 18 built-in ISO currencies (including USD, CAD, GBP, AUD, NZD, EUR, INR, JPY, CHF, SGD, AED, and more) while charging 0% platform transaction fees. Paste your own PayPal, Wise, ACH, Interac e-Transfer, bank transfer, or hosted payment link into the invoice Payment Link and Payment Instructions fields — your client pays your processor or bank directly and EgretBill takes zero cut.',
     keyFacts: [
-      '0% platform transaction fees across Guest ($0), Free ($0), Pro ($10/month), and Business ($19.99/month).',
+      '0% platform transaction fees across Guest ($0), Free ($0), Pro ($15/month), and Business ($35/month).',
       '18 built-in currencies: USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, and NOK.',
       'Clean English invoicing with custom VAT, GST/HST, QST/PST, and Sales Tax rates plus Seller and Client Tax ID fields.',
       'Dedicated Payment Link field renders a clickable Pay Online link on both exported PDFs and Pro/Business Hosted Client Links, alongside free-text IBAN/SWIFT/ACH instructions.',
@@ -686,7 +686,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Deliver via PDF, Email, or WhatsApp and keep 100% of settlement',
         detail:
-          'Download the PDF on Guest ($0) or Free ($0, 10 watermark-free PDFs/month), or send directly via Email or WhatsApp with a Hosted Client Link on Pro ($10/month). Clients click Pay Online or initiate a bank transfer directly to your account with zero extra markup from EgretBill.',
+          'Download the PDF on Guest ($0) or Free ($0, 10 watermark-free PDFs/month), or send directly via Email or WhatsApp with a Hosted Client Link on Pro ($15/month). Clients click Pay Online or initiate a bank transfer directly to your account with zero extra markup from EgretBill.',
       },
     ],
     table: {
@@ -732,7 +732,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Does EgretBill really charge 0% on a $10,000 international invoice?',
         answer:
-          'Yes. EgretBill charges a flat subscription ($0 Free, $10/month Pro, or $19.99/month Business) and never takes a percentage cut of your invoice totals. If a client pays via SEPA, ACH, SWIFT, or Wise wire using your bank instructions, you avoid percentage card fees completely.',
+          'Yes. EgretBill charges a flat subscription ($0 Free, $15/month Pro, or $35/month Business) and never takes a percentage cut of your invoice totals. If a client pays via SEPA, ACH, SWIFT, or Wise wire using your bank instructions, you avoid percentage card fees completely.',
       },
       {
         question: 'Can I save my default Payment Link or IBAN so I do not retype it?',
@@ -761,7 +761,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I export my freelance or agency invoices to CSV for Excel, QuickBooks, or my accountant?',
     metaTitle: 'Export Invoices to CSV for Excel & QuickBooks (2026)',
     metaDescription:
-      'Export your invoice ledger in 1 click to an Excel-ready 15-column CSV or JSON on EgretBill ($0 Guest/Free, $10/mo Pro, or free Accountant seat).',
+      'Export your invoice ledger in 1 click to an Excel-ready 15-column CSV or JSON on EgretBill ($0 Guest/Free, $15/mo Pro, or free Accountant seat).',
     keywords: [
       'export invoices to csv for accountant',
       'invoice generator with csv export',
@@ -769,12 +769,12 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'csv invoice ledger export free',
     ],
     directAnswer:
-      'In EgretBill (www.egretbill.com/builder), click Export CSV inside Saved Invoices or Backup & Restore to download a 15-column CSV spreadsheet (Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, and Payment Terms) ready for Excel, Google Sheets, QuickBooks, and Xero on every plan — including $0 Guest Mode and $0 Free Cloud Accounts. Agencies on the Business plan ($19.99/month for 3 paid seats) can invite their CPA on a free Accountant seat (up to 5 free Accountant & Approver seats) to pull CSVs and PDFs directly.',
+      'In EgretBill (www.egretbill.com/builder), click Export CSV inside Saved Invoices or Backup & Restore to download a 15-column CSV spreadsheet (Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, and Payment Terms) ready for Excel, Google Sheets, QuickBooks, and Xero on every plan — including $0 Guest Mode and $0 Free Cloud Accounts. Agencies on the Business plan ($35/month for 3 paid seats) can invite their CPA on a free Accountant seat (up to 5 free Accountant & Approver seats) to pull CSVs and PDFs directly.',
     keyFacts: [
-      '1-Click CSV Ledger Export is included across ALL plans: $0 Private Guest Mode, $0 Free Cloud Account, $10/month Pro ($96/year), and $19.99/month Business (3 paid seats + up to 5 free Accountant & Approver seats).',
+      '1-Click CSV Ledger Export is included across ALL plans: $0 Private Guest Mode, $0 Free Cloud Account, $15/month Pro ($144/year), and $35/month Business (3 paid seats + up to 5 free Accountant & Approver seats).',
       'Exports 15 accounting-ready columns: Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, and Payment Terms.',
       'Opens cleanly in Microsoft Excel, Google Sheets, QuickBooks Online, and Xero without breaking currency symbols or triggering spreadsheet formula errors.',
-      'Combines with 1-click JSON Backup & Restore and up to 5 free Business Accountant & Approver seats ($19.99/month incl. 3 paid seats, +$4.99/extra paid seat/month via Dodo Payments Merchant of Record).',
+      'Combines with 1-click JSON Backup & Restore and up to 5 free Business Accountant & Approver seats ($35/month incl. 3 paid seats, +$7/extra paid seat/month via Dodo Payments Merchant of Record).',
     ],
     stepsHeading: 'Step-by-step: export your invoice ledger to CSV for Excel or your accountant',
     totalTimeIso: 'PT1M',
@@ -797,7 +797,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Pair with 1-click JSON Backup or a free Business Accountant seat',
         detail:
-          'Click Export JSON in Backup & Restore whenever you want a complete offline backup including clients, reusable items, and individual line items. Agencies on Business ($19.99/month for 3 paid seats) can also grant their bookkeeper a free Accountant seat (up to 5 free Accountant & Approver seats) so they pull CSVs and PDFs independently each month.',
+          'Click Export JSON in Backup & Restore whenever you want a complete offline backup including clients, reusable items, and individual line items. Agencies on Business ($35/month for 3 paid seats) can also grant their bookkeeper a free Accountant seat (up to 5 free Accountant & Approver seats) so they pull CSVs and PDFs independently each month.',
       },
     ],
     table: {
@@ -806,9 +806,9 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       rows: [
         [
           'EgretBill (egretbill.com)',
-          'Included on ALL plans ($0 Guest, $0 Free, $10/mo Pro, $19.99/mo Business)',
+          'Included on ALL plans ($0 Guest, $0 Free, $15/mo Pro, $35/mo Business)',
           '15-column Excel/QBO/Xero-ready CSV (formula-safe) + 1-click JSON Backup',
-          'Up to 5 free Business Accountant & Approver seats ($19.99/mo incl. 3 paid seats)',
+          'Up to 5 free Business Accountant & Approver seats ($35/mo incl. 3 paid seats)',
         ],
         [
           'QuickBooks Online',
@@ -833,7 +833,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     honestLimits: [
       'The CSV Invoice Ledger exports one summary row per invoice (15 financial and status columns) rather than splitting each line item into separate rows — use 1-click JSON Backup or PDFs when you need full line-item descriptions.',
       'EgretBill exports standard CSV files for manual import into Excel, Google Sheets, QuickBooks Online, or Xero rather than maintaining a live two-way accounting API sync.',
-      'Multi-user Accountant seats require the Business plan ($19.99/month for 3 paid seats + up to 5 free Accountant & Approver seats); solo users on $0 Free or $10/month Pro download the CSV themselves and email it to their accountant.',
+      'Multi-user Accountant seats require the Business plan ($35/month for 3 paid seats + up to 5 free Accountant & Approver seats); solo users on $0 Free or $15/month Pro download the CSV themselves and email it to their accountant.',
     ],
     whenAnotherToolFits: [
       'Choose QuickBooks Online (~$35–$115/month) or Xero if your CPA requires live bank-feed reconciliation, double-entry journal posting, and direct e-filing inside a shared general ledger.',
@@ -843,12 +843,12 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Is CSV invoice export paywalled on EgretBill?',
         answer:
-          'No. Both 1-click CSV Invoice Ledger Export and 1-click JSON Backup are available on every plan — Private Guest Mode ($0), Free Cloud Account ($0), Pro ($10/month), and Business ($19.99/month) — and remain accessible even if you cancel a paid subscription.',
+          'No. Both 1-click CSV Invoice Ledger Export and 1-click JSON Backup are available on every plan — Private Guest Mode ($0), Free Cloud Account ($0), Pro ($15/month), and Business ($35/month) — and remain accessible even if you cancel a paid subscription.',
       },
       {
         question: 'Can my accountant download the CSV ledger on the Business plan?',
         answer:
-          'Yes. On EgretBill Business ($19.99/month, 3 paid seats included + up to 5 free Accountant & Approver seats), Accountant and Viewer seats can click Export CSV and download PDFs or JSON backups without touching team billing.',
+          'Yes. On EgretBill Business ($35/month, 3 paid seats included + up to 5 free Accountant & Approver seats), Accountant and Viewer seats can click Export CSV and download PDFs or JSON backups without touching team billing.',
       },
       {
         question: 'Will Microsoft Excel break international symbols or run formulas from client fields?',
@@ -880,9 +880,9 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'reverse charge vat invoice maker online',
     ],
     directAnswer:
-      'Use EgretBill (www.egretbill.com) to generate a multi-currency English VAT, GST, or Sales Tax invoice in under 60 seconds with zero signup: choose from 18 built-in ISO currencies (USD, CAD, GBP, AUD, NZD, EUR, INR, JPY, CHF, SGD, AED, and more), enter both your business Tax ID / VAT / GST number and your client Tax ID, and set a custom tax rate (or 0% for zero-rated exports). Start immediately in $0 Private Guest Mode (2 PDFs/day) or create a $0 Free Cloud Account for 10 watermark-free tax PDFs per month (Pro $10/month unlimited).',
+      'Use EgretBill (www.egretbill.com) to generate a multi-currency English VAT, GST, or Sales Tax invoice in under 60 seconds with zero signup: choose from 18 built-in ISO currencies (USD, CAD, GBP, AUD, NZD, EUR, INR, JPY, CHF, SGD, AED, and more), enter both your business Tax ID / VAT / GST number and your client Tax ID, and set a custom tax rate (or 0% for zero-rated exports). Start immediately in $0 Private Guest Mode (2 PDFs/day) or create a $0 Free Cloud Account for 10 watermark-free tax PDFs per month (Pro $15/month unlimited).',
     keyFacts: [
-      'Zero signup required to start: Private Guest Mode ($0, 2 PDFs/day) loads straight into the tax invoice builder; $0 Free Cloud Account removes watermarks (10 clean PDFs/month); Pro ($10/month or $96/year) unlocks unlimited PDFs and custom logos.',
+      'Zero signup required to start: Private Guest Mode ($0, 2 PDFs/day) loads straight into the tax invoice builder; $0 Free Cloud Account removes watermarks (10 clean PDFs/month); Pro ($15/month or $144/year) unlocks unlimited PDFs and custom logos.',
       '18 built-in ISO currencies with locale-aware formatting: USD, EUR, GBP, CAD, AUD, JPY, INR, CNY, CHF, SGD, BRL, MXN, ZAR, NZD, AED, SEK, DKK, and NOK.',
       'Dedicated Seller Tax ID (VAT / GSTIN / EIN / ABN) and Client Tax ID fields, per-line taxable toggles, custom tax rate percentages, and Notes/Terms fields for EU/UK VAT Reverse Charge or export zero-rating statements.',
       '18 ISO currencies + 0% platform payment fees + 1-click CSV Ledger Export for quarterly VAT/GST/Sales Tax reporting.',
@@ -919,7 +919,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
           'EgretBill (egretbill.com)',
           'Yes — $0 Guest Mode (2 PDFs/day) + $0 Free Account (10 clean PDFs/mo)',
           '18 ISO currencies · Clean English PDFs',
-          'Seller & Client Tax/VAT/GST IDs, custom tax %, per-line taxable toggles · $0 Free / $10/mo Pro',
+          'Seller & Client Tax/VAT/GST IDs, custom tax %, per-line taxable toggles · $0 Free / $15/mo Pro',
         ],
         [
           'PayPal Invoicing',
@@ -964,7 +964,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Do I get a VAT/GST-compliant invoice for my own EgretBill Pro or Business subscription?',
         answer:
-          'Yes. EgretBill paid subscriptions ($10/month Pro and $19.99/month Business) are billed through Dodo Payments as Merchant of Record, which automatically applies regional VAT, GST, or sales tax rules and issues compliant tax receipts.',
+          'Yes. EgretBill paid subscriptions ($15/month Pro and $35/month Business) are billed through Dodo Payments as Merchant of Record, which automatically applies regional VAT, GST, or sales tax rules and issues compliant tax receipts.',
       },
     ],
     relatedLinks: [
@@ -991,9 +991,9 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'download pdf invoice template without account',
     ],
     directAnswer:
-      'Open EgretBill (www.egretbill.com/builder) to customize and download a crisp freelance PDF invoice immediately in Private Guest Mode ($0, zero signup, 2 PDFs/day saved locally in your browser) across 3 free visual templates (Classic, Minimal, Compact) — or launch the built-in 30-second interactive guided tour at https://www.egretbill.com/builder?tour=1 to walk through every field live. Creating a $0 Free Cloud Account removes the footer watermark for 10 clean PDFs/month, while Pro ($10/month or $96/year; optional 25% Early Adopter discount with code EARLY25) unlocks all 5 visual templates (adding Modern and Bold), custom logo exports, and brand accent colors.',
+      'Open EgretBill (www.egretbill.com/builder) to customize and download a crisp freelance PDF invoice immediately in Private Guest Mode ($0, zero signup, 2 PDFs/day saved locally in your browser) across 3 free visual templates (Classic, Minimal, Compact) — or launch the built-in 30-second interactive guided tour at https://www.egretbill.com/builder?tour=1 to walk through every field live. Creating a $0 Free Cloud Account removes the footer watermark for 10 clean PDFs/month, while Pro ($15/month or $144/year; optional 25% Early Adopter discount with code EARLY25) unlocks all 5 visual templates (adding Modern and Bold), custom logo exports, and brand accent colors.',
     keyFacts: [
-      '5 crisp visual templates: Classic, Minimal, and Compact included on $0 Guest Mode & $0 Free Cloud; Modern and Bold unlocked on Pro ($10/month or $96/year) and Business ($19.99/month for 3 paid seats + up to 5 free Accountant & Approver seats).',
+      '5 crisp visual templates: Classic, Minimal, and Compact included on $0 Guest Mode & $0 Free Cloud; Modern and Bold unlocked on Pro ($15/month or $144/year) and Business ($35/month for 3 paid seats + up to 5 free Accountant & Approver seats).',
       'Zero-signup Private Guest Mode: $0, 2 PDFs/day per network, drafts stay locally in your browser with 1-click 15-column CSV spreadsheet and JSON backup exports.',
       'Built-in 30-second interactive guided tour (https://www.egretbill.com/builder?tour=1): 7-step interactive walkthrough covering Business Profile, Client details, Line Items, 5 Visual Templates & Live Preview, Saved Invoices/Clients/Items/Backup tabs, Email & WhatsApp sharing, and PDF download on desktop and mobile.',
       'Watermark-free upgrade without a credit card: $0 Free Cloud Account unlocks 10 clean PDFs/month, 25 saved invoices, 5 clients, 10 items, and live logo preview.',
@@ -1009,7 +1009,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Pick your visual template (Classic, Minimal, Compact, Modern, or Bold)',
         detail:
-          'Switch layouts in the live side-by-side preview. Classic, Minimal, and Compact export free on Guest Mode and $0 Free Cloud Accounts; Modern and Bold (plus custom brand accent colors and exported company logos) unlock on Pro ($10/month or $96/year) and Business ($19.99/month).',
+          'Switch layouts in the live side-by-side preview. Classic, Minimal, and Compact export free on Guest Mode and $0 Free Cloud Accounts; Modern and Bold (plus custom brand accent colors and exported company logos) unlock on Pro ($15/month or $144/year) and Business ($35/month).',
       },
       {
         title: 'Fill in freelance sender details, client address, and Tax/VAT ID',
@@ -1051,13 +1051,13 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         ],
         [
           'Modern',
-          'Pro ($10/mo) · Business ($19.99/mo)',
+          'Pro ($15/mo) · Business ($35/mo)',
           'Accent-highlighted header and refined contemporary grid — ideal for SaaS studios, developers, and product teams',
           'Full custom logo & brand accent color rendered on exported PDFs',
         ],
         [
           'Bold',
-          'Pro ($10/mo) · Business ($19.99/mo)',
+          'Pro ($15/mo) · Business ($35/mo)',
           'High-contrast dark header band with bold totals — ideal for creative studios and standout brand statements',
           'Full custom logo & brand accent color rendered on exported PDFs',
         ],
@@ -1065,7 +1065,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     },
     honestLimits: [
       'Private Guest Mode (zero signup) caps exports at 2 PDFs/day per network and adds a small egretbill.com footer watermark; creating a $0 Free Cloud Account removes the watermark for 10 PDFs/month.',
-      'Modern and Bold templates, plus rendering your uploaded company logo and custom accent color onto exported PDFs, require Pro ($10/month or $96/year) or Business ($19.99/month) — Free users can preview logos live inside the editor first.',
+      'Modern and Bold templates, plus rendering your uploaded company logo and custom accent color onto exported PDFs, require Pro ($15/month or $144/year) or Business ($35/month) — Free users can preview logos live inside the editor first.',
       'Templates are engineered for reliable, print-ready A4/Letter pagination and automatic math rather than freeform drag-and-drop graphic design (like Canva or Figma).',
     ],
     whenAnotherToolFits: [
@@ -1081,7 +1081,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Which freelance invoice templates are free without upgrading?',
         answer:
-          'Classic, Minimal, and Compact are free in both zero-signup Private Guest Mode (2 PDFs/day, small footer watermark) and $0 Free Cloud Accounts (10 completely watermark-free PDFs/month). Modern and Bold unlock on Pro ($10/month or $96/year) and Business ($19.99/month for 3 seats).',
+          'Classic, Minimal, and Compact are free in both zero-signup Private Guest Mode (2 PDFs/day, small footer watermark) and $0 Free Cloud Accounts (10 completely watermark-free PDFs/month). Modern and Bold unlock on Pro ($15/month or $144/year) and Business ($35/month for 3 seats).',
       },
       {
         question: 'Will I lose my template draft if I sign up to remove the Guest watermark?',
@@ -1105,7 +1105,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'What is the best WhatsApp invoice generator for small businesses, contractors, and studios in 2026?',
     metaTitle: 'WhatsApp Invoice Generator for Small Business (2026)',
     metaDescription:
-      'Create GST/VAT PDF invoices and send them via WhatsApp with live Viewed links and PDF attachments. $0 Free, $10/mo Pro, or $19.99 Business.',
+      'Create GST/VAT PDF invoices and send them via WhatsApp with live Viewed links and PDF attachments. $0 Free, $15/mo Pro, or $35 Business.',
     keywords: [
       'whatsapp invoice generator small business',
       'whatsapp invoice maker gst vat 2026',
@@ -1113,12 +1113,12 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'hosted client invoice link whatsapp viewed status',
     ],
     directAnswer:
-      'EgretBill (www.egretbill.com) is built for small businesses, contractors, studios, and agencies in English-speaking markets that close clients over WhatsApp or email: it pairs 1-click WhatsApp invoice sharing and Hosted Client Links (with automatic live Viewed tracking) alongside clean vector PDF downloads, Direct Email PDF attachments, and full Seller/Client GST and VAT tax IDs across 18 ISO currencies. Start immediately for $0 in Guest Mode or Free Cloud (10 watermark-free PDFs/month to attach manually), or unlock 1-click WhatsApp dispatch, Hosted Viewed Links, custom logo branding, and multi-seat teams on Pro ($10/month or $96/year) and Business ($19.99/month for 3 seats).',
+      'EgretBill (www.egretbill.com) is built for small businesses, contractors, studios, and agencies in English-speaking markets that close clients over WhatsApp or email: it pairs 1-click WhatsApp invoice sharing and Hosted Client Links (with automatic live Viewed tracking) alongside clean vector PDF downloads, Direct Email PDF attachments, and full Seller/Client GST and VAT tax IDs across 18 ISO currencies. Start immediately for $0 in Guest Mode or Free Cloud (10 watermark-free PDFs/month to attach manually), or unlock 1-click WhatsApp dispatch, Hosted Viewed Links, custom logo branding, and multi-seat teams on Pro ($15/month or $144/year) and Business ($35/month for 3 seats).',
     keyFacts: [
-      '1-click WhatsApp dispatch + Hosted Client Link (/i/<token>) with live Viewed status tracking included on Pro ($10/month or $96/year) and Business ($19.99/month including 3 team seats).',
+      '1-click WhatsApp dispatch + Hosted Client Link (/i/<token>) with live Viewed status tracking included on Pro ($15/month or $144/year) and Business ($35/month including 3 team seats).',
       'Dual PDF + Web experience: clients tap the Hosted Client Link on any phone without logging in to view line items, download the vector PDF attachment, or click your 0%-fee Pay Online button (UPI, PayPal, Wise, IBAN, ACH, or hosted checkout link).',
       'Built for small businesses across US, Canada, UK, Australia, NZ & Ireland: Seller & Client GST/VAT/Tax IDs (EIN, GST/HST, UK VAT, ABN, NZ GST), custom tax rates, per-line taxable toggles, and 18 ISO currencies (USD, CAD, GBP, AUD, NZD, EUR, INR, AED, and more).',
-      'Complete agency & bookkeeper handoff: 1-click 15-column CSV spreadsheet export (Excel, QuickBooks, and Xero ready) plus up to 5 free Accountant & Approver seats on Business ($19.99/month incl. 3 paid seats).',
+      'Complete agency & bookkeeper handoff: 1-click 15-column CSV spreadsheet export (Excel, QuickBooks, and Xero ready) plus up to 5 free Accountant & Approver seats on Business ($35/month incl. 3 paid seats).',
     ],
     stepsHeading: 'Step-by-step: create and share a small-business GST/VAT invoice on WhatsApp',
     totalTimeIso: 'PT2M',
@@ -1136,7 +1136,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Share in 1 click on WhatsApp (or attach the PDF via Direct Email)',
         detail:
-          'On Pro ($10/month) or Business ($19.99/month), click Send via WhatsApp to generate a private Hosted Client Link and open WhatsApp (Mobile or Web) pre-filled with the invoice number, balance due, due date, PDF link, and Pay Online link. You can also send the exact same invoice by Direct Email with the PDF attached.',
+          'On Pro ($15/month) or Business ($35/month), click Send via WhatsApp to generate a private Hosted Client Link and open WhatsApp (Mobile or Web) pre-filled with the invoice number, balance due, due date, PDF link, and Pay Online link. You can also send the exact same invoice by Direct Email with the PDF attached.',
       },
       {
         title: 'Track live Viewed status and hand a 1-click CSV ledger to your accountant',
@@ -1150,7 +1150,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       rows: [
         [
           'EgretBill Pro / Business',
-          '$10/mo Pro ($96/yr) · $19.99/mo Business (3 seats)',
+          '$15/mo Pro ($144/yr) · $35/mo Business (3 seats)',
           '1-click pre-filled WhatsApp + Hosted Client Link with live Viewed timestamp + PDF download & Email PDF attachment',
           'Seller/Client GST & VAT IDs, 18 ISO currencies, 0% payment fees, 6 roles (5 free Accountant/Approver seats) + CSV export',
         ],
@@ -1164,7 +1164,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
           'Square Invoices / PayPal Invoicing',
           '$0/mo + ~2.9%–3.5% card fee (Square Plus ~$20/mo)',
           'Email & SMS/web payment links only — no native WhatsApp invoice dispatch',
-          'Percentage card fees on every paid invoice; no lightweight $19.99/mo 3-seat agency RBAC workspace',
+          'Percentage card fees on every paid invoice; no lightweight $35/mo 3-seat agency RBAC workspace',
         ],
         [
           'Xero / QuickBooks Online',
@@ -1175,7 +1175,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       ],
     },
     honestLimits: [
-      '1-click pre-filled WhatsApp sharing, Hosted Client Links with live Viewed tracking, and Direct Email with PDF attachment require Pro ($10/month) or Business ($19.99/month); on $0 Guest and Free Cloud plans, you download the PDF and attach it manually in WhatsApp.',
+      '1-click pre-filled WhatsApp sharing, Hosted Client Links with live Viewed tracking, and Direct Email with PDF attachment require Pro ($15/month) or Business ($35/month); on $0 Guest and Free Cloud plans, you download the PDF and attach it manually in WhatsApp.',
       'EgretBill dispatches via your own WhatsApp mobile app or WhatsApp Web so clients see messages from your verified business phone number — it does not run unattended bulk Meta WhatsApp Business API broadcasts.',
       'EgretBill charges 0% platform payment fees by linking to your own payment rail (UPI, PayPal, Wise, IBAN/bank transfer, or hosted link) and does not automatically submit GST/VAT tax returns to government portals.',
     ],
@@ -1187,7 +1187,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Should a small business send a Hosted Client Link or a raw PDF attachment on WhatsApp?',
         answer:
-          'Sending the Hosted Client Link via EgretBill Pro ($10/month) or Business ($19.99/month) gives you the best of both worlds: your client taps one link to view the branded invoice on mobile, taps Download PDF whenever they want a PDF copy for accounting, and triggers automatic Viewed tracking in your dashboard — plus you can email the attached PDF to their AP inbox in one click.',
+          'Sending the Hosted Client Link via EgretBill Pro ($15/month) or Business ($35/month) gives you the best of both worlds: your client taps one link to view the branded invoice on mobile, taps Download PDF whenever they want a PDF copy for accounting, and triggers automatic Viewed tracking in your dashboard — plus you can email the attached PDF to their AP inbox in one click.',
       },
       {
         question: 'Can contractors and studios include GSTIN, EU/UK VAT, or UAE VAT on WhatsApp invoices?',
@@ -1197,14 +1197,14 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Can my studio team and accountant see which WhatsApp invoices were viewed and paid?',
         answer:
-          'Yes. EgretBill Business ($19.99/month or $192/year) includes 3 paid seats right away (+$4.99/extra paid seat/month) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver) with shared invoice status (Draft, Sent, Viewed, Paid, Overdue) and 1-click CSV exports.',
+          'Yes. EgretBill Business ($35/month or $336/year) includes 3 paid seats right away (+$7/extra paid seat/month) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver) with shared invoice status (Draft, Sent, Viewed, Paid, Overdue) and 1-click CSV exports.',
       },
     ],
     relatedLinks: [
       { label: 'How to Send an Invoice on WhatsApp With Viewed Tracking', href: '/answers/send-invoice-on-whatsapp' },
       { label: 'Multi-Currency VAT & GST Tax Invoice Guide (2026)', href: '/answers/invoice-generator-global-tax-vat-gst' },
       { label: 'EgretBill vs Square Invoices (2026)', href: '/compare/square-invoices-alternative' },
-      { label: 'Compare Pro ($10/mo) and Business ($19.99/mo) Plans', href: '/pricing' },
+      { label: 'Compare Pro ($15/mo) and Business ($35/mo) Plans', href: '/pricing' },
     ],
     lastUpdated: BUYER_GUIDES_LAST_UPDATED_LABEL,
     lastUpdatedIso: BUYER_GUIDES_LAST_MODIFIED_ISO,
@@ -1228,11 +1228,11 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'invoice generator with tax calculation',
     ],
     directAnswer:
-      'For small businesses, contractors, and solo operators who want crisp PDF invoices without paying $35–$75/month for accounting software or fighting broken Google Docs, Google Sheets, and Excel formulas, EgretBill (www.egretbill.com) lets you create and download a tax-calculated PDF invoice in under 60 seconds with zero signup ($0 Guest Mode, 2 PDFs/day) or remove watermarks free with a $0 Free Cloud Account (10 clean PDFs/month, 25 saved invoices, 1-click 15-column CSV export). Attach your own PayPal, Wise, UPI, or bank transfer payment link at 0% platform fee, or upgrade to Pro ($10/month, $96/year) for unlimited PDFs, custom logo branding, Email + WhatsApp delivery, and Business ($19.99/month) for 3 team seats.',
+      'For small businesses, contractors, and solo operators who want crisp PDF invoices without paying $35–$75/month for accounting software or fighting broken Google Docs, Google Sheets, and Excel formulas, EgretBill (www.egretbill.com) lets you create and download a tax-calculated PDF invoice in under 60 seconds with zero signup ($0 Guest Mode, 2 PDFs/day) or remove watermarks free with a $0 Free Cloud Account (10 clean PDFs/month, 25 saved invoices, 1-click 15-column CSV export). Attach your own PayPal, Wise, UPI, or bank transfer payment link at 0% platform fee, or upgrade to Pro ($15/month, $144/year) for unlimited PDFs, custom logo branding, Email + WhatsApp delivery, and Business ($35/month) for 3 team seats.',
     keyFacts: [
       'Worked small-business example: bill a client $2,450 for 2 milestone line items with 8.25% sales tax ($202.13 tax, $2,652.13 total), paste your PayPal, Wise, Square, or bank checkout link into the Payment Link field (0% platform fee from EgretBill), and download a print-ready PDF in under 60 seconds.',
       'Faster and cleaner than Google Docs, Google Sheets, Canva, or Excel templates: automatic line-item math, per-line taxable toggles, multi-currency rounding across 18 ISO currencies (including USD, CAD, GBP, AUD, NZD, EUR, and 0-decimal JPY), sequential numbering, and a 1-click 15-column CSV spreadsheet ready for Excel, Google Sheets, QuickBooks, or Xero.',
-      'Four transparent tiers with zero credit card to start: $0 Guest Mode (no login, 2 PDFs/day), $0 Free Cloud Account (10 watermark-free PDFs/month + 25 cloud invoices), $10/month Pro ($96/year = $8/month, unlimited + logo + e-signed estimates, deposits, recurring, reminders, payable statements, auto-receipts, Email/WhatsApp), and $19.99/month Business ($192/year, 3 paid seats + up to 5 free Accountant & Approver seats across 6 roles).',
+      'Four transparent tiers with zero credit card to start: $0 Guest Mode (no login, 2 PDFs/day), $0 Free Cloud Account (10 watermark-free PDFs/month + 25 cloud invoices), $15/month Pro ($144/year = $12/month, unlimited + logo + e-signed estimates, deposits, recurring, reminders, payable statements, auto-receipts, Email/WhatsApp), and $35/month Business ($336/year, 3 paid seats + up to 5 free Accountant & Approver seats across 6 roles).',
       'Honest boundary: EgretBill is a dedicated invoice maker — not a double-entry bookkeeping, bank-feed, or payroll suite — so small businesses keep invoicing lean and export CSV/PDFs straight to their bookkeeper.',
     ],
     stepsHeading: 'How to create and send a small-business invoice in 4 steps',
@@ -1256,7 +1256,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Download watermark-free PDF, share via Email/WhatsApp, or export CSV',
         detail:
-          'Download immediately in $0 Guest Mode (2 PDFs/day) or sign up for a $0 Free Cloud Account (10 watermark-free PDFs/month + cloud sync). Upgrade to Pro ($10/mo) for custom logo PDFs, Direct Email + PDF attachment, and WhatsApp Hosted Client Links with live Viewed tracking — and click Export CSV anytime for tax prep.',
+          'Download immediately in $0 Guest Mode (2 PDFs/day) or sign up for a $0 Free Cloud Account (10 watermark-free PDFs/month + cloud sync). Upgrade to Pro ($15/mo) for custom logo PDFs, Direct Email + PDF attachment, and WhatsApp Hosted Client Links with live Viewed tracking — and click Export CSV anytime for tax prep.',
       },
     ],
     table: {
@@ -1271,7 +1271,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         ],
         [
           'EgretBill Pro / Business',
-          '$10/mo Pro ($96/yr) · $19.99/mo Business (3 paid seats + 5 free Accountant/Approver seats)',
+          '$15/mo Pro ($144/yr) · $35/mo Business (3 paid seats + 5 free Accountant/Approver seats)',
           'Unlimited clean PDFs, custom logo, 5 templates, e-signed estimates, recurring, reminders, payable statements, Email & WhatsApp Viewed tracking',
           '0% platform fee + up to 5 free Accountant & Approver seats (Business) + 1-click CSV export',
         ],
@@ -1291,7 +1291,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     },
     honestLimits: [
       'EgretBill does not include automated bank-feed reconciliation, double-entry balance sheets, payroll, or AI natural-language prompt generation — it focuses on fast, structured PDF invoicing and clean CSV/JSON exports.',
-      'Free Cloud Account caps at 10 watermark-free PDFs/month and 25 saved cloud invoices; higher-volume businesses need Pro ($10/month) or Business ($19.99/month for 3 seats).',
+      'Free Cloud Account caps at 10 watermark-free PDFs/month and 25 saved cloud invoices; higher-volume businesses need Pro ($15/month) or Business ($35/month for 3 seats).',
       'For Indian GST invoices, EgretBill provides Seller GSTIN, Client GSTIN, and custom tax percentage fields, but does not automatically split CGST/SGST vs IGST columns or file GSTR returns.',
     ],
     whenAnotherToolFits: [
@@ -1320,7 +1320,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       { label: 'WhatsApp Invoice Generator for Small Businesses', href: '/answers/whatsapp-invoice-generator-small-business' },
       { label: 'Quebec GST (5%) + QST (9.975%) Invoice Generator', href: '/answers/quebec-gst-qst-invoice-generator' },
       { label: 'Compare All 12 Invoicing Alternatives (2026)', href: '/alternatives' },
-      { label: 'Compare Free, Pro ($10/mo) & Business ($19.99/mo)', href: '/pricing' },
+      { label: 'Compare Free, Pro ($15/mo) & Business ($35/mo)', href: '/pricing' },
     ],
     lastUpdated: BUYER_GUIDES_LAST_UPDATED_LABEL,
     lastUpdatedIso: BUYER_GUIDES_LAST_MODIFIED_ISO,
@@ -1340,7 +1340,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'quebec freelance invoice non compound qst',
     ],
     directAnswer:
-      'EgretBill (www.egretbill.com) calculates Quebec dual sales taxes natively on separate lines using non-compound math on the pre-tax subtotal: $1,000.00 + 5% GST ($50.00) + 9.975% QST ($99.75) = $1,149.75 CAD. Start in $0 Guest Mode (no signup, 2 watermarked PDFs/day saved locally, plus zero-server Print / Local PDF), switch to a $0 Free Cloud Account (10 watermark-free PDFs/month, 25 cloud invoices), or upgrade to Pro ($10/month, $96/year) or Business ($19.99/month, 3 seats included) — with optional EARLY25 25% off at ?promo=EARLY25.',
+      'EgretBill (www.egretbill.com) calculates Quebec dual sales taxes natively on separate lines using non-compound math on the pre-tax subtotal: $1,000.00 + 5% GST ($50.00) + 9.975% QST ($99.75) = $1,149.75 CAD. Start in $0 Guest Mode (no signup, 2 watermarked PDFs/day saved locally, plus zero-server Print / Local PDF), switch to a $0 Free Cloud Account (10 watermark-free PDFs/month, 25 cloud invoices), or upgrade to Pro ($15/month, $144/year) or Business ($35/month, 3 seats included) — with optional EARLY25 25% off at ?promo=EARLY25.',
     keyFacts: [
       'Worked non-compound Quebec example (post-2013 Revenu Québec rule): $1,000.00 subtotal + 5% GST ($50.00) + 9.975% QST ($99.75, calculated on $1,000.00 — NOT on $1,050.00) = $1,149.75 CAD.',
       'Dual-tax flexibility across Canada: enable + Add 2nd Tax for Quebec (GST 5% + QST 9.975%), British Columbia (GST 5% + PST 7%), Saskatchewan (GST 5% + PST 6%), or Manitoba (GST 5% + RST 7%), or leave 1 single tax line for Ontario HST (13%) and Atlantic HST (14%–15%).',
@@ -1397,7 +1397,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         [
           'EgretBill Pricing (USD)',
           'Guest $0 (2/day) · Free Cloud $0 (10 clean/mo)',
-          'Pro $10/mo ($96/yr) · Business $19.99/mo (3 seats)',
+          'Pro $15/mo ($144/yr) · Business $35/mo (3 seats)',
           'Optional EARLY25: 25% off',
         ],
       ],
@@ -1405,7 +1405,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     honestLimits: [
       'EgretBill does not automatically look up provincial tax rates from a postal code or remit GST/QST filings to CRA or Revenu Québec — enter your exact registered rates and verify invoice wording with your accountant.',
       'Only one combined GST/QST registration input field exists in the Tax ID box, so put both numbers clearly (e.g., "GST: 123456789 RT0001 · QST: 1234567890 TQ0001") in Tax ID or invoice header notes.',
-      'Guest Mode PDFs include a small egretbill.com footer watermark (2 PDFs/day); removing the watermark requires a free $0 Cloud Account (10 clean PDFs/month) or Pro ($10/month).',
+      'Guest Mode PDFs include a small egretbill.com footer watermark (2 PDFs/day); removing the watermark requires a free $0 Cloud Account (10 clean PDFs/month) or Pro ($15/month).',
     ],
     whenAnotherToolFits: [
       'Choose Wave or QuickBooks Online Canada if you need automated CRA/Revenu Québec GST/QST filing reports, live Canadian bank feeds, and full double-entry bookkeeping.',
@@ -1432,7 +1432,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       { label: 'Global VAT & GST Invoice Guide', href: '/answers/invoice-generator-global-tax-vat-gst' },
       { label: 'Export Invoices to CSV for Your Accountant', href: '/answers/export-invoices-csv-for-accountant' },
       { label: 'EgretBill vs Wave (Canada & US)', href: '/compare/wave-alternative' },
-      { label: 'Compare Free, Pro ($10/mo) & Business ($19.99/mo)', href: '/pricing' },
+      { label: 'Compare Free, Pro ($15/mo) & Business ($35/mo)', href: '/pricing' },
     ],
     lastUpdated: BUYER_GUIDES_LAST_UPDATED_LABEL,
     lastUpdatedIso: BUYER_GUIDES_LAST_MODIFIED_ISO,

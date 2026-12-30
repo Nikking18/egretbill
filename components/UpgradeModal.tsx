@@ -148,7 +148,7 @@ export function UpgradeModal({
           title: 'Unlock unlimited watermark-free PDFs',
           subtitle: activePromo
             ? `You have reached your daily Guest limit (2 PDFs/day with a subtle EgretBill watermark). Upgrade to Pro from ${proYearlyDiscountedMo}/mo billed yearly (${proYearlyDiscountedTotal}/yr with ${activePromo.code}) or ${proMonthlyDiscounted}/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.`
-            : 'You have reached your daily Guest limit (2 PDFs/day with a subtle EgretBill watermark). Upgrade to Pro from $8/mo billed yearly ($96/yr · Save 20%) or $10/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.',
+            : 'You have reached your daily Guest limit (2 PDFs/day with a subtle EgretBill watermark). Upgrade to Pro from $12/mo billed yearly ($144/yr · Save 20%) or $15/mo monthly for unlimited clean PDFs, custom logos on export, and Email & WhatsApp send.',
         }
       : REASON_COPY[reason];
 
@@ -327,7 +327,7 @@ export function UpgradeModal({
                         : `Billed ${formatUsdCents(proDiscountedTotalCents)}/mo`}
                     </>
                   ) : interval === 'year' ? (
-                    'Billed $96/year · Save 20% ($24/yr off)'
+                    'Billed $144/year · Save 20% ($36/yr off)'
                   ) : (
                     'Billed monthly · Cancel anytime'
                   )}
@@ -445,7 +445,7 @@ export function UpgradeModal({
                     <span className="font-normal text-slate-600">
                       {activePromo
                         ? `(${formatUsdCents(bizDiscountedTotalCents)}/yr · ${activePromo.percentOff}% off)`
-                        : '($192/yr · Save 20%)'}
+                        : '($336/yr · Save 20%)'}
                     </span>
                   ) : activePromo ? (
                     <span className="font-semibold text-emerald-700">
@@ -454,7 +454,7 @@ export function UpgradeModal({
                   ) : null}
                 </p>
                 <p className="text-slate-600 mt-0.5">
-                  Includes 3 paid seats (+{interval === 'year' ? '$4/seat/mo ($48/yr)' : '$4.99/seat/mo'}{' '}
+                  Includes 3 paid seats (+{interval === 'year' ? '$5/seat/mo ($60/yr)' : '$7/seat/mo'}{' '}
                   extra) plus up to 5 free Accountant &amp; Approver seats across 6 roles.
                 </p>
               </div>

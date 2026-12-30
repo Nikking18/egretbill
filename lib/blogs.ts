@@ -287,7 +287,7 @@ export const BLOG_POSTS: BlogPost[] = [
     date: 'December 9, 2026',
     summary: 'See how Guest Mode (2 watermarked PDFs/day, zero signup) keeps drafts on your device with browser PDF printing, while optional Free Cloud (10 clean PDFs/mo), Pro, and Business add sync and backups.',
     content: {
-      intro: 'Most invoicing apps force you to create an account and hand over client details before downloading a single PDF. At egretbill.com/builder, you choose how your records are stored: keep drafts on your own device in Private Guest Mode ($0, no signup, 2 watermarked PDFs/day, or local browser print-to-PDF), or switch to an optional Free Cloud Account ($0, 10 watermark-free PDFs/month), Pro ($10/month), or Business ($19.99/month, 3 paid seats + up to 5 free Accountant & Approver seats) when you need cross-device sync.',
+      intro: 'Most invoicing apps force you to create an account and hand over client details before downloading a single PDF. At egretbill.com/builder, you choose how your records are stored: keep drafts on your own device in Private Guest Mode ($0, no signup, 2 watermarked PDFs/day, or local browser print-to-PDF), or switch to an optional Free Cloud Account ($0, 10 watermark-free PDFs/month), Pro ($15/month), or Business ($35/month, 3 paid seats + up to 5 free Accountant & Approver seats) when you need cross-device sync.',
       sections: [
         {
           heading: '1. Why Privacy-First Architecture Matters for Financial Records',
@@ -322,8 +322,8 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'When you want access across laptop and phone—or clean watermark-free PDFs—sign in with a quick email verification code (no password to manage, no credit card required for Free).',
           bullets: [
             'Free Account ($0): 10 watermark-free PDFs/month plus cloud sync for up to 25 invoices, 5 clients, and 10 reusable items',
-            'Pro ($10/mo or $96/yr): Unlimited clean PDFs, custom logo & brand-color PDF exports, all 5 templates, e-signed estimates, deposits, recurring invoices, automated reminders, payable client statements, auto-receipts, credit notes, file attachments, Hosted Client Links with Viewed tracking, and Direct Email & WhatsApp Delivery',
-            'Business ($19.99/mo or $192/yr incl. 3 paid seats): Workspace-isolated team collaboration with 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver — plus up to 5 free Accountant & Approver seats), approval workflows, and workspace audit logs',
+            'Pro ($15/mo or $144/yr): Unlimited clean PDFs, custom logo & brand-color PDF exports, all 5 templates, e-signed estimates, deposits, recurring invoices, automated reminders, payable client statements, auto-receipts, credit notes, file attachments, Hosted Client Links with Viewed tracking, and Direct Email & WhatsApp Delivery',
+            'Business ($35/mo or $336/yr incl. 3 paid seats): Workspace-isolated team collaboration with 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver — plus up to 5 free Accountant & Approver seats), approval workflows, and workspace audit logs',
           ],
           proTip: 'Eligible first-time Pro and Business subscribers get a 7-day free trial (cancel anytime before Day 7 to pay $0).',
         },
@@ -781,7 +781,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'You should never lose access to invoices you already created simply because your billing volume changed or you downgraded plans.',
           bullets: [
             'Start Free Without a Card: Guest Mode offers 2 watermarked PDFs/day; a Free Account unlocks 10 clean watermark-free PDFs/month plus 25 invoices, 5 clients, and 10 items',
-            'Zero Deletion on Downgrade: If you ever cancel Pro ($10/mo) or Business ($19.99/mo), your workspace returns to Free and we never delete your saved invoices, clients, or items',
+            'Zero Deletion on Downgrade: If you ever cancel Pro ($15/mo) or Business ($35/mo), your workspace returns to Free and we never delete your saved invoices, clients, or items',
           ],
         },
         {
@@ -837,7 +837,7 @@ export const BLOG_POSTS: BlogPost[] = [
                 '$0 Guest (2 PDFs/day, no signup) · $0 Free Cloud (10 PDFs/mo, 25 invoices)',
                 'Small footer in Guest; 0 on Free Cloud+',
                 '0% (Payment Link field)',
-                '$10/mo Pro ($96/yr) · $19.99/mo Business (3 paid + 5 free Accountant/Approver seats)',
+                '$15/mo Pro ($144/yr) · $35/mo Business (3 paid + 5 free Accountant/Approver seats)',
               ],
               [
                 'Wave Starter',
@@ -910,8 +910,8 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'EgretBill is built for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland who want fast PDFs without paying $23–$70/month for accounting bloat.',
           bullets: [
             'What Is Free: Private Guest Mode ($0, zero signup, 2 watermarked PDFs/day saved in your browser, 3 templates) and Free Cloud Account ($0, no card, 10 watermark-free PDFs/month, 25 invoices, 5 clients, 10 items, 1-click 15-column CSV & JSON export)',
-            'Paid Plans ($10/mo Pro or $96/yr): Unlimited watermark-free PDFs, custom logos, all 5 templates, e-signed estimates, deposits, 1-click estimate-to-invoice conversion, recurring schedules, automated payment reminders (-3d/+1d/+7d/+14d), payable client statements, auto-emailed PDF receipts, file attachments, credit notes, Email + WhatsApp delivery, and 0% platform fees via the Payment Link field',
-            'Team Plan ($19.99/mo Business or $192/yr): Includes 3 paid seats (+$4.99/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), invoice approval workflows, and workspace audit logs',
+            'Paid Plans ($15/mo Pro or $144/yr): Unlimited watermark-free PDFs, custom logos, all 5 templates, e-signed estimates, deposits, 1-click estimate-to-invoice conversion, recurring schedules, automated payment reminders (-3d/+1d/+7d/+14d), payable client statements, auto-emailed PDF receipts, file attachments, credit notes, Email + WhatsApp delivery, and 0% platform fees via the Payment Link field',
+            'Team Plan ($35/mo Business or $336/yr): Includes 3 paid seats (+$7/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), invoice approval workflows, and workspace audit logs',
             'Honest Limits: Dedicated to invoicing — no double-entry bank feeds, no receipt OCR, no built-in card processing (uses your Payment Link or bank details), and no native iOS/Android app',
           ],
           proTip: 'On a $4,000 invoice paid by bank transfer or your Payment Link, EgretBill costs $0 in platform fees compared to $116–$140 in 2.9%–3.5% invoicing app markups.',
@@ -992,7 +992,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: 'How to Pick the Right Generator in 30 Seconds',
           body: 'Match the tool to what you actually need this month rather than overpaying for unused features.',
           bullets: [
-            'Pick EgretBill (egretbill.com) if you want zero-signup speed, 10 watermark-free PDFs/mo for $0, 0% fees via the Payment Link field, e-signed estimates, automated reminders, payable statements ($10/mo Pro), or 3 paid seats + 5 free Accountant/Approver seats ($19.99/mo Business)',
+            'Pick EgretBill (egretbill.com) if you want zero-signup speed, 10 watermark-free PDFs/mo for $0, 0% fees via the Payment Link field, e-signed estimates, automated reminders, payable statements ($15/mo Pro), or 3 paid seats + 5 free Accountant/Approver seats ($35/mo Business)',
             'Pick Wave Starter if you are in the US or Canada and want free double-entry bookkeeping with your invoices',
             'Pick Zoho Invoice if you send 20–40 invoices/mo for $0 and already run Zoho CRM',
             'Pick Square Invoices if you take in-person tap-to-pay cards on a physical counter reader',
@@ -1021,7 +1021,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'QuickBooks Online Essentials (3 users): ~$65–$75/month = ~$780–$900/year at standard list pricing',
             'FreshBooks Plus (50 clients, 1 user) + 2 extra team seats ($11/user/mo): ~$65/month = ~$780/year (more if you also add a paid seat for an external collaborator)',
-            'EgretBill Business (3 paid team seats + up to 5 free Accountant & Approver seats): $192/year billed annually ($19.99/month monthly) — saving $588–$708/year while keeping your bookkeeper seat at $0',
+            'EgretBill Business (3 paid team seats + up to 5 free Accountant & Approver seats): $336/year billed annually ($35/month monthly) — saving $444–$564/year while keeping your bookkeeper seat at $0',
             'Renewal creep: legacy accounting suites regularly raise list rates once intro promos expire, and canceling can restrict access to past tax years',
           ],
           proTip: 'Divide your annual software bill by the invoices you issue. On a $780/year suite sending 180 invoices, you spend $4.33 per invoice before payment fees.',
@@ -1049,8 +1049,8 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'When an outside accountant handles year-end filings, a dedicated invoicing workspace covers daily billing at a fraction of the annual cost.',
           bullets: [
             'Start Free Without Friction: Private Guest Mode (2 watermarked PDFs/day) or Free Cloud Account (10 watermark-free PDFs/month, 25 invoices, 5 clients, 10 items, 1-click CSV & JSON export)',
-            'Solo Unlimited (Pro — $10/mo or $96/yr): Unlimited PDFs, custom logos, all 5 templates, e-signed estimates, deposits, recurring schedules, automated payment reminders, payable client statements, auto-receipts, file attachments, credit notes, Email & WhatsApp send, and 0%-fee Payment Links',
-            'Small Teams (Business — $19.99/mo or $192/yr): 3 paid seats (+$4.99/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), approval workflows, and workspace audit logs',
+            'Solo Unlimited (Pro — $15/mo or $144/yr): Unlimited PDFs, custom logos, all 5 templates, e-signed estimates, deposits, recurring schedules, automated payment reminders, payable client statements, auto-receipts, file attachments, credit notes, Email & WhatsApp send, and 0%-fee Payment Links',
+            'Small Teams (Business — $35/mo or $336/yr): 3 paid seats (+$7/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), approval workflows, and workspace audit logs',
           ],
         },
         {
@@ -1141,7 +1141,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'Click Download PDF to generate a print-ready vector PDF in ~1–2 seconds, or use Print / Local PDF to save straight from your browser.',
           bullets: [
             'No Stored Guest Files: Your invoice renders over encrypted HTTPS into a sharp vector PDF without storing generated files on our servers',
-            'Optional Direct Delivery (Pro): Upgrade to Pro ($10/mo or $96/yr) to send invoices directly via Email or WhatsApp, or share a Hosted Client Link with automatic Viewed tracking',
+            'Optional Direct Delivery (Pro): Upgrade to Pro ($15/mo or $144/yr) to send invoices directly via Email or WhatsApp, or share a Hosted Client Link with automatic Viewed tracking',
           ],
         },
         {
@@ -1450,7 +1450,7 @@ export const BLOG_POSTS: BlogPost[] = [
             'Automated Recurring Invoice Schedules (Pro & Business): Turn any saved invoice into a weekly, biweekly, monthly, or quarterly schedule so new invoices generate automatically on the 25th or 1st',
             'Automated Payment Reminders (-3d, +1d, +7d, +14d): Automatically nudge clients 3 days before the due date and on overdue milestones without awkward manual emails',
             'Hosted Client Links, Auto-Receipts & Payable Statements: Clients view and pay through your 0%-fee Payment Link, get an automatic PDF receipt when funds clear, and can see open balances on one statement link',
-            '1-Click Duplicate & Free Accountant Seats: Use 1-Click Duplicate for one-off overage bills ($150/hr), and invite up to 5 free Accountant & Approver seats on Business ($19.99/mo incl. 3 paid seats)',
+            '1-Click Duplicate & Free Accountant Seats: Use 1-Click Duplicate for one-off overage bills ($150/hr), and invite up to 5 free Accountant & Approver seats on Business ($35/mo incl. 3 paid seats)',
           ],
         },
         {
@@ -1774,7 +1774,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'On EgretBill (www.egretbill.com/builder), you can test how your logo looks across layouts before deciding whether to upgrade.',
           bullets: [
             'Live Logo Preview (Guest & Free): Upload your PNG or JPEG logo in Settings to see it live across Classic, Minimal, and Compact — and preview Modern and Bold in real time',
-            'Custom Logo & Brand-Color PDF Exports (Pro — $10/mo or $96/yr): Embed your logo and custom brand accent color into every exported PDF across all 5 templates, alongside e-signed estimates, recurring schedules, automated reminders, payable client statements, and Email & WhatsApp delivery',
+            'Custom Logo & Brand-Color PDF Exports (Pro — $15/mo or $144/yr): Embed your logo and custom brand accent color into every exported PDF across all 5 templates, alongside e-signed estimates, recurring schedules, automated reminders, payable client statements, and Email & WhatsApp delivery',
             '7-Day Free Trial on Pro & Business: Eligible first-time paid subscribers can test unlimited branded PDFs for 7 days (cancel before Day 7 to pay $0)',
           ],
         },
@@ -2059,7 +2059,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'Configure CAD and tax numbers once: In a tool like EgretBill (egretbill.com/builder), choose CAD (C$), enter your 15-character GST/HST account in Seller Tax ID (prints on the PDF as \'Tax ID / VAT / GST/HST\'), and add your buyer\'s tax ID if helpful.',
             'Use dual-tax fields for BC, SK, MB, or QC: Turn on the secondary tax line so 5% GST and 9.975% QST (or 7% BC PST) calculate separately on the pre-tax subtotal without compounding. One honest caveat: the quick-add Atlantic HST preset still defaults to 15%, so if you bill a Nova Scotia client, type 14 directly into the tax rate box.',
-            'Plan limits in plain terms: Guest Mode needs no signup (2 watermarked PDFs/day saved in your browser). A $0 Free Cloud Account gives you 10 watermark-free PDFs/month (up to 25 invoices, 5 clients, and 10 items) plus the Canada (CRA) view in Tax Prep (egretbill.com/tax-prep) for T2125 totals, GST/HST/QST collected, the $30,000 meter, CPA summary PDFs, and CSV/ZIP exports. Unlimited PDFs and custom logos on PDFs cost money (Pro is $10/month or $96/year).',
+            'Plan limits in plain terms: Guest Mode needs no signup (2 watermarked PDFs/day saved in your browser). A $0 Free Cloud Account gives you 10 watermark-free PDFs/month (up to 25 invoices, 5 clients, and 10 items) plus the Canada (CRA) view in Tax Prep (egretbill.com/tax-prep) for T2125 totals, GST/HST/QST collected, the $30,000 meter, CPA summary PDFs, and CSV/ZIP exports. Unlimited PDFs and custom logos on PDFs cost money (Pro is $15/month or $144/year).',
             'Export a single backup after every quarter: Save your PDFs alongside a CSV export so you can hand one clean folder to your bookkeeper or CPA.',
           ],
         },
@@ -2183,7 +2183,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'Does an invoicing tool file Form 1099-NEC with the IRS for you? No. You still submit 1099-NECs through the free IRS IRIS portal, a payroll provider, or your CPA. Clean cash-basis invoicing records just cut January reconciliation from a lost weekend down to ten minutes.',
           bullets: [
             'Example workflow: In EgretBill (egretbill.com/builder), you can issue USD invoices with ACH bank instructions or paste your own checkout URL into the Payment Link field with 0% platform fees. A freelance preset lives at egretbill.com/tools/invoice-generator-freelancer, and the CSV export steps are at egretbill.com/answers/export-invoices-csv-for-accountant.',
-            'Free vs. paid limits: Guest Mode ($0, no account) allows 2 watermarked PDFs/day saved in your browser. A $0 Free Cloud Account includes 10 watermark-free PDFs/month (up to 25 invoices, 5 clients, and 10 items) plus US Tax Prep (egretbill.com/tax-prep) with Schedule C Line 1 totals, Q1 to Q4 breakdowns, 2026 $2,000 1099-NEC tracking (cash collected from clients and outbound vendor payments you log), a CPA summary PDF, 20-column standard / QuickBooks Online / Xero CSV exports, and a CPA ZIP pack. Unlimited PDFs and custom logos on exported PDFs cost money (Pro is $10/month or $96/year).',
+            'Free vs. paid limits: Guest Mode ($0, no account) allows 2 watermarked PDFs/day saved in your browser. A $0 Free Cloud Account includes 10 watermark-free PDFs/month (up to 25 invoices, 5 clients, and 10 items) plus US Tax Prep (egretbill.com/tax-prep) with Schedule C Line 1 totals, Q1 to Q4 breakdowns, 2026 $2,000 1099-NEC tracking (cash collected from clients and outbound vendor payments you log), a CPA summary PDF, 20-column standard / QuickBooks Online / Xero CSV exports, and a CPA ZIP pack. Unlimited PDFs and custom logos on exported PDFs cost money (Pro is $15/month or $144/year).',
             'Practical caveats: Keep signed Form W-9 PDFs stored securely outside your invoice PDFs. Also note that the Tax ID box prints on PDFs under \'Tax ID / VAT / GST/HST\', so enter a business EIN there, never your personal SSN.',
             'How long to keep IRS records: Save invoices, bank statements, 1099s, and W-9s for at least 3 years after filing your original return (or 2 years after paying the tax, whichever is later, if claiming a refund). Keep employment tax records for 4 years, 6 years if over 25% of gross income went unreported, and 7 years for bad-debt or worthless-securities claims. Hold equipment or property purchase invoices until the limit expires after the year you sell or dispose of the asset.',
           ],

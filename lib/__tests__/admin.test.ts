@@ -142,7 +142,7 @@ describe('Founder Admin Panel: sole Super Admin lockdown & MRR calculations', ()
       )
     ).toBe(0);
 
-    // Pro Monthly -> $10.00 (1000 cents)
+    // Pro Monthly -> $15.00 (1500 cents)
     expect(
       estimateOrgMrrCents(
         {
@@ -154,9 +154,9 @@ describe('Founder Admin Panel: sole Super Admin lockdown & MRR calculations', ()
         },
         now
       )
-    ).toBe(1000);
+    ).toBe(1500);
 
-    // Pro Yearly -> $8.00/mo (800 cents)
+    // Pro Yearly -> $12.00/mo (1200 cents)
     expect(
       estimateOrgMrrCents(
         {
@@ -168,9 +168,9 @@ describe('Founder Admin Panel: sole Super Admin lockdown & MRR calculations', ()
         },
         now
       )
-    ).toBe(800);
+    ).toBe(1200);
 
-    // Business Monthly (5 seats = 3 incl. $19.99 + 2 extra * $4.99 = $29.97 -> 2997 cents)
+    // Business Monthly (5 seats = 3 incl. $35 + 2 extra * $7 = $49 -> 4900 cents)
     expect(
       estimateOrgMrrCents(
         {
@@ -182,9 +182,9 @@ describe('Founder Admin Panel: sole Super Admin lockdown & MRR calculations', ()
         },
         now
       )
-    ).toBe(2997);
+    ).toBe(4900);
 
-    // Business Yearly (5 seats = $16 + 2 * $4 = $24/mo -> 2400 cents)
+    // Business Yearly (5 seats = $28 + 2 * $5 = $38/mo -> 3800 cents)
     expect(
       estimateOrgMrrCents(
         {
@@ -196,6 +196,6 @@ describe('Founder Admin Panel: sole Super Admin lockdown & MRR calculations', ()
         },
         now
       )
-    ).toBe(2400);
+    ).toBe(3800);
   });
 });

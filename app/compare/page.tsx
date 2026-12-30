@@ -15,7 +15,7 @@ export const revalidate = 300;
 export const metadata: Metadata = {
   title: 'EgretBill vs Top 10 Invoicing Apps (2026 Comparison)',
   description:
-    'Compare EgretBill (0% fees, $0 free tier, $8/mo yearly Pro) vs Wave, QuickBooks, FreshBooks, Xero, Zoho, PayPal, Square, Invoice Simple, BILL & Invoice2go.',
+    'Compare EgretBill (0% fees, $0 free tier, $12/mo yearly Pro) vs Wave, QuickBooks, FreshBooks, Xero, Zoho, PayPal, Square, Invoice Simple, BILL & Invoice2go.',
   keywords: [
     'compare invoice generators 2026',
     'egretbill vs wave',

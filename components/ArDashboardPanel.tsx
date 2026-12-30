@@ -764,7 +764,7 @@ export function ArDashboardPanel() {
           <div className="flex items-start sm:items-center gap-2.5 text-xs">
             <Sparkles className="w-4 h-4 text-[#1A6E35] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
             <span>
-              <strong className="font-bold">Free workspace:</strong> Upgrade to Pro ($8/mo billed yearly) for unlimited PDFs, automated reminders, and recurring retainers.
+              <strong className="font-bold">Free workspace:</strong> Upgrade to Pro ($12/mo billed yearly) for unlimited PDFs, automated reminders, and recurring retainers.
             </span>
           </div>
           <Link

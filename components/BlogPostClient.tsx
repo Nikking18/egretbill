@@ -321,7 +321,7 @@ export function BlogPostClient({ slug }: BlogPostClientProps) {
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-700 shrink-0" aria-hidden="true" />
               </div>
               <p className="text-[11px] text-slate-600 leading-relaxed">
-                $0 Guest Mode, $0 Free Account (10 clean PDFs/mo), $10/mo Pro, and $19.99/mo Business (3 seats).
+                $0 Guest Mode, $0 Free Account (10 clean PDFs/mo), $15/mo Pro, and $35/mo Business (3 seats).
               </p>
             </Link>
             <Link

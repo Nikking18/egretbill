@@ -1112,7 +1112,7 @@ function BillingSettingsContent() {
                           off)
                         </>
                       ) : (
-                        'or $96/yr ($8/mo billed yearly · Save 20%)'
+                        'or $144/yr ($12/mo billed yearly · Save 20%)'
                       )}
                     </span>
                   </div>
@@ -1186,7 +1186,7 @@ function BillingSettingsContent() {
                           off)
                         </>
                       ) : (
-                        'or $192/yr ($16/mo billed yearly · Save 20%)'
+                        'or $336/yr ($28/mo billed yearly · Save 20%)'
                       )}
                     </span>
                   </div>

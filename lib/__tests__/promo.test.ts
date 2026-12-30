@@ -45,26 +45,26 @@ describe('Early Adopter 25% marketing promo (EARLY25)', () => {
   it('calculates 25% discounts accurately for multi-seat Business plans (5-seat & 10-seat)', () => {
     const promo = normalizePromoCode('EARLY25');
 
-    // Business 5 seats yearly: $192 base + 2*$48 extra = $288/yr ($24/mo) -> $216/yr ($18/mo)
+    // Business 5 seats yearly: $336 base + 2*$60 extra = $456/yr ($38/mo) -> $342/yr ($28.50/mo)
     const biz5Year = computePlanCostCents('business', 'year', 5);
-    expect(biz5Year.totalCents).toBe(28800);
-    expect(biz5Year.effectiveMonthlyCents).toBe(2400);
-    expect(applyPromoDiscountCents(biz5Year.totalCents, promo)).toBe(21600);
-    expect(applyPromoDiscountCents(biz5Year.effectiveMonthlyCents, promo)).toBe(1800);
-    expect(formatUsdCents(applyPromoDiscountCents(biz5Year.totalCents, promo))).toBe('$216');
-    expect(formatUsdCents(applyPromoDiscountCents(biz5Year.effectiveMonthlyCents, promo))).toBe('$18');
+    expect(biz5Year.totalCents).toBe(45600);
+    expect(biz5Year.effectiveMonthlyCents).toBe(3800);
+    expect(applyPromoDiscountCents(biz5Year.totalCents, promo)).toBe(34200);
+    expect(applyPromoDiscountCents(biz5Year.effectiveMonthlyCents, promo)).toBe(2850);
+    expect(formatUsdCents(applyPromoDiscountCents(biz5Year.totalCents, promo))).toBe('$342');
+    expect(formatUsdCents(applyPromoDiscountCents(biz5Year.effectiveMonthlyCents, promo))).toBe('$28.50');
 
-    // Business 5 seats monthly: $19.99 base + 2*$4.99 extra = $29.97/mo -> $22.48/mo
+    // Business 5 seats monthly: $35 base + 2*$7 extra = $49/mo -> $36.75/mo
     const biz5Month = computePlanCostCents('business', 'month', 5);
-    expect(biz5Month.totalCents).toBe(2997);
-    expect(applyPromoDiscountCents(biz5Month.totalCents, promo)).toBe(2248);
-    expect(formatUsdCents(applyPromoDiscountCents(biz5Month.totalCents, promo))).toBe('$22.48');
+    expect(biz5Month.totalCents).toBe(4900);
+    expect(applyPromoDiscountCents(biz5Month.totalCents, promo)).toBe(3675);
+    expect(formatUsdCents(applyPromoDiscountCents(biz5Month.totalCents, promo))).toBe('$36.75');
 
-    // Business 10 seats yearly: $192 base + 7*$48 extra = $528/yr ($44/mo) -> $396/yr ($33/mo)
+    // Business 10 seats yearly: $336 base + 7*$60 extra = $756/yr ($63/mo) -> $567/yr ($47.25/mo)
     const biz10Year = computePlanCostCents('business', 'year', 10);
-    expect(biz10Year.totalCents).toBe(52800);
-    expect(applyPromoDiscountCents(biz10Year.totalCents, promo)).toBe(39600);
-    expect(applyPromoDiscountCents(biz10Year.effectiveMonthlyCents, promo)).toBe(3300);
+    expect(biz10Year.totalCents).toBe(75600);
+    expect(applyPromoDiscountCents(biz10Year.totalCents, promo)).toBe(56700);
+    expect(applyPromoDiscountCents(biz10Year.effectiveMonthlyCents, promo)).toBe(4725);
   });
 
   it('parses promo code and utm source from Cookie header safely including malformed cookies', () => {

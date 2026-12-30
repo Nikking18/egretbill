@@ -74,7 +74,7 @@ export default function RefundPolicyPage() {
 
           <Section title="1. 7-day free trial (pay $0 if you cancel before Day 7)">
             <p>
-              Eligible first-time Pro ($10/mo or $96/yr) and Business ($19.99/mo or $192/yr) subscribers receive a{' '}
+              Eligible first-time Pro ($15/mo or $144/yr) and Business ($35/mo or $336/yr) subscribers receive a{' '}
               <strong>7-day free trial</strong> (card verified upfront by Dodo Payments, $0 charged today). Cancel
               anytime before Day 7 inside{' '}
               <Link href="/settings/billing" className="text-emerald-700 underline font-medium">
@@ -113,8 +113,8 @@ export default function RefundPolicyPage() {
 
           <Section title="3. Business team seat adjustments">
             <p>
-              Business subscriptions include 3 team seats in the base plan. When you add or reduce extra seats ($4.99/mo
-              or $48/yr per seat), Dodo Payments automatically calculates a fair proration for the remaining days in your billing
+              Business subscriptions include 3 team seats in the base plan. When you add or reduce extra seats ($7/mo
+              or $60/yr per seat), Dodo Payments automatically calculates a fair proration for the remaining days in your billing
               period. Credits from seat reductions are applied automatically toward your next invoice.
             </p>
           </Section>

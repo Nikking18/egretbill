@@ -682,7 +682,7 @@ export default function TeamSettingsPage() {
   const hasExistingTeamAccess = team.members.length > 1 || team.invitations.length > 0;
   const allocatedSeats = team.seats.activeMembers + team.seats.pendingInvites;
   const minAdjustableSeats = Math.max(BUSINESS_INCLUDED_SEATS, allocatedSeats);
-  const extraSeatRate = team.organization.billingInterval === 'year' ? '$48/yr' : '$4.99/mo';
+  const extraSeatRate = team.organization.billingInterval === 'year' ? '$60/yr' : '$7/mo';
 
   return (
     <VoltAppShell
@@ -836,7 +836,7 @@ export default function TeamSettingsPage() {
                   {upgradeInterval === 'year' ? (
                     activePromo ? (
                       <>
-                        <span className="line-through text-slate-400 mr-1.5">$16/mo ($192/yr)</span>
+                        <span className="line-through text-slate-400 mr-1.5">$28/mo ($336/yr)</span>
                         <strong className="text-emerald-800">
                           {formatUsdCents(bizYearlyMonthlyDiscounted)}/mo billed yearly ({formatUsdCents(bizYearlyDiscounted)}/yr · {activePromo.percentOff}% off with {activePromo.code})
                         </strong>{' '}
@@ -844,13 +844,13 @@ export default function TeamSettingsPage() {
                       </>
                     ) : (
                       <>
-                        <strong>$16/mo billed yearly ($192/yr · Save 20%)</strong> with{' '}
-                        <strong>3 team seats included</strong>. Add extra seats anytime for $48/yr ($4/mo) per seat.
+                        <strong>$28/mo billed yearly ($336/yr · Save 20%)</strong> with{' '}
+                        <strong>3 team seats included</strong>. Add extra seats anytime for $60/yr ($5/mo) per seat.
                       </>
                     )
                   ) : activePromo ? (
                     <>
-                      <span className="line-through text-slate-400 mr-1.5">$19.99/month</span>
+                      <span className="line-through text-slate-400 mr-1.5">$35/month</span>
                       <strong className="text-emerald-800">
                         {formatUsdCents(bizMonthlyDiscounted)}/month
                       </strong>{' '}
@@ -859,8 +859,8 @@ export default function TeamSettingsPage() {
                     </>
                   ) : (
                     <>
-                      Starts at <strong>$19.99/month</strong> (or <strong>$192/year · Save 20%</strong>) with{' '}
-                      <strong>3 team seats included</strong>. Add extra seats anytime for $4.99/mo per seat.
+                      Starts at <strong>$35/month</strong> (or <strong>$336/year · Save 20%</strong>) with{' '}
+                      <strong>3 team seats included</strong>. Add extra seats anytime for $7/mo per seat.
                     </>
                   )}
                 </p>

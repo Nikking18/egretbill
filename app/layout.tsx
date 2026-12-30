@@ -40,7 +40,7 @@ const martianMono = Martian_Mono({
 });
 
 const DESCRIPTION =
-  'Free PDF invoice generator for small businesses & freelancers. 2/day no signup, 10/mo clean, or $10/mo Pro with 0% platform fee on Payment Links.';
+  'Free PDF invoice generator for small businesses & freelancers. 2/day no signup, 10/mo clean, or $15/mo Pro with 0% platform fee on Payment Links.';
 
 export const viewport: Viewport = {
   themeColor: '#112A1F',
@@ -92,7 +92,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'EgretBill — Invoice & Billing Software, 0% Platform Fee',
     description:
-      'Create and download PDF invoices in 60s with 0% platform fee on direct bank transfers & Payment Links. $0 no-signup Guest Mode, $0 Free Account (10 clean PDFs/mo), $10/mo Pro unlimited.',
+      'Create and download PDF invoices in 60s with 0% platform fee on direct bank transfers & Payment Links. $0 no-signup Guest Mode, $0 Free Account (10 clean PDFs/mo), $15/mo Pro unlimited.',
     url: 'https://www.egretbill.com',
     siteName: 'EgretBill',
     locale: 'en_US',
@@ -102,7 +102,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'EgretBill — Invoice & Billing Software, 0% Platform Fee',
     description:
-      'Build PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10/mo clean), $10/mo Pro unlimited.',
+      'Build PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10/mo clean), $15/mo Pro unlimited.',
   },
   robots: {
     index: true,
@@ -166,10 +166,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         featureList: [
           'Private Guest Mode with zero account signup (2 PDFs/day stored in browser)',
           'Free Cloud Account with 10 watermark-free PDFs/month and 25 cloud invoices',
-          'Pro Plan ($10/mo or $96/yr) with unlimited PDFs, custom logos, all 5 templates, estimates with client e-signatures, deposits, payable client statements, auto-receipts, automated reminders, recurring invoices, attachments, credit notes, and 0% platform fee Payment Links',
+          'Pro Plan ($15/mo or $144/yr) with unlimited PDFs, custom logos, all 5 templates, estimates with client e-signatures, deposits, payable client statements, auto-receipts, automated reminders, recurring invoices, attachments, credit notes, and 0% platform fee Payment Links',
           'Direct Email delivery with PDF attachment and Hosted Client Links with live Viewed tracking',
           'Direct WhatsApp invoice sharing',
-          'Business Plan ($19.99/mo or $192/yr) with 3 paid seats included plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver), approval workflows, and audit logs',
+          'Business Plan ($35/mo or $336/yr) with 3 paid seats included plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver), approval workflows, and audit logs',
           '1-click 15-column CSV Invoice Ledger Export (Excel, QuickBooks, and Xero ready) and 1-click JSON backup portability',
           'Interactive 30-second guided product tour (https://www.egretbill.com/builder?tour=1) across desktop and mobile Edit/Preview views',
           'Multi-currency support (18 ISO currencies), clean English invoice PDFs, and dual, inclusive, or withholding tax calculations',
@@ -193,18 +193,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {
             '@type': 'Offer',
             name: 'Pro Plan',
-            price: '10.00',
+            price: '15.00',
             priceCurrency: 'USD',
             description:
-              'Unlimited watermark-free PDFs, custom logo exports, all 5 templates, e-signed estimates, deposits, recurring invoices, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Hosted Client Links, Direct Email & WhatsApp, and 0% platform fee Payment Links ($96/year billed annually).',
+              'Unlimited watermark-free PDFs, custom logo exports, all 5 templates, e-signed estimates, deposits, recurring invoices, automated reminders, payable client statements, auto-receipts, credit notes, attachments, Hosted Client Links, Direct Email & WhatsApp, and 0% platform fee Payment Links ($144/year billed annually).',
           },
           {
             '@type': 'Offer',
             name: 'Business Plan',
-            price: '19.99',
+            price: '35.00',
             priceCurrency: 'USD',
             description:
-              'Everything in Pro plus 3 paid team seats included (+$4.99/extra paid seat/month; $192/year billed annually), up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), approval workflows, and audit logs.',
+              'Everything in Pro plus 3 paid team seats included (+$7/extra paid seat/month; $336/year billed annually), up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), approval workflows, and audit logs.',
           },
         ],
       },

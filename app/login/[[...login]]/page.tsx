@@ -202,7 +202,7 @@ function getLoginReasonBanner(
         headline: "You've used today's 2 free guest PDFs",
         subtext: activePromo
           ? `Sign in free for 10 watermark-free PDFs/month & cloud sync, or upgrade to Pro (${proYearlyMo}/mo billed yearly with ${activePromo.code}) for unlimited exports.`
-          : 'Sign in free for 10 watermark-free PDFs/month & cloud sync, or upgrade to Pro ($8/mo billed yearly) for unlimited exports.',
+          : 'Sign in free for 10 watermark-free PDFs/month & cloud sync, or upgrade to Pro ($12/mo billed yearly) for unlimited exports.',
       };
     }
     case 'session_expired':

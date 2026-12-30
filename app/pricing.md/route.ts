@@ -37,8 +37,8 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
 - Platform payment fees: 0%
 
 ## Pro
-- Price: $10/month billed monthly | $96/year billed annually ($8/month — save 20%)
-- Early Adopter Promo (optional code EARLY25): $7.50/month | $72/year ($6/month)
+- Price: $15/month billed monthly | $144/year billed annually ($12/month — save 20%)
+- Early Adopter Promo (optional code EARLY25): $11.25/month | $108/year ($9/month)
 - Free Trial: 7-day free trial for eligible first-time subscribers (card verified upfront, $0 charged before Day 7)
 - PDF Downloads: Unlimited watermark-free PDFs
 - Cloud Limits: Unlimited invoices, clients, and reusable items
@@ -49,10 +49,10 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
 - Platform payment fees: 0%
 
 ## Business
-- Price: $19.99/month billed monthly | $192/year billed annually ($16/month — save 20%)
-- Early Adopter Promo (optional code EARLY25): $14.99/month | $144/year ($12/month)
+- Price: $35/month billed monthly | $336/year billed annually ($28/month — save 20%)
+- Early Adopter Promo (optional code EARLY25): $26.25/month | $252/year ($21/month)
 - Included Paid Seats: 3 paid team seats
-- Extra Paid Seats: +$4.99/seat/month | +$48/seat/year ($4/seat/month), automatically prorated
+- Extra Paid Seats: +$7/seat/month | +$60/seat/year ($5/seat/month), automatically prorated
 - Free Collaboration Seats: Up to 5 free Accountant and Approver seats
 - Roles (6 total): Owner, Admin, Member, Viewer, Accountant, Approver
 - Governance: Multi-step invoice approval workflow, immutable workspace audit logs, soft-void protections, Autopilot Co-Pilot & Trust Dial controls, and 2026 Tax Prep packs

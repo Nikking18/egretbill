@@ -16,16 +16,16 @@ export interface PlanPricing {
 
 export const PLAN_PRICING: Record<PaidPlan, PlanPricing> = {
   pro: {
-    monthlyCents: 1000, // $10.00 / mo
-    yearlyCents: 9600, // $96.00 / yr ($8/mo, 20% off)
+    monthlyCents: 1500, // $15.00 / mo
+    yearlyCents: 14400, // $144.00 / yr ($12/mo, 20% off)
     includedSeats: 1,
   },
   business: {
-    monthlyCents: 1999, // $19.99 / mo (includes 3 seats)
-    yearlyCents: 19200, // $192.00 / yr ($16/mo, 20% off, includes 3 seats)
+    monthlyCents: 3500, // $35.00 / mo (includes 3 seats)
+    yearlyCents: 33600, // $336.00 / yr ($28/mo, 20% off, includes 3 seats)
     includedSeats: BUSINESS_INCLUDED_SEATS,
-    extraSeatMonthlyCents: 499, // $4.99 / extra seat / mo
-    extraSeatYearlyCents: 4800, // $48.00 / extra seat / yr ($4/mo)
+    extraSeatMonthlyCents: 700, // $7.00 / extra seat / mo
+    extraSeatYearlyCents: 6000, // $60.00 / extra seat / yr ($5/mo)
   },
 };
 
