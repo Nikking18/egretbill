@@ -605,7 +605,7 @@ export function PricingPageClient() {
             </div>
           )}
 
-          {session?.user && !hasActivePaidSub && isOwner && (
+          {session?.user && isOwner && effectivePlan !== 'business' && !hasActivePaidSub && (
             <div className="max-w-xl mx-auto rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs">
               <label className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed cursor-pointer">
                 <input
@@ -815,15 +815,37 @@ export function PricingPageClient() {
               </ul>
             </div>
 
-            {effectivePlan === 'pro' && hasActivePaidSub ? (
-              <button
-                type="button"
-                disabled={loadingAction !== null}
-                onClick={() => void handleOpenPortal()}
-                className="w-full py-2.5 px-4 bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[42px]"
-              >
-                <span>{loadingAction === 'portal' ? 'Opening...' : 'Manage Pro Plan'}</span>
-              </button>
+            {effectivePlan === 'pro' ? (
+              hasActivePaidSub ? (
+                <button
+                  type="button"
+                  disabled={loadingAction !== null}
+                  onClick={() => void handleOpenPortal()}
+                  className="w-full py-2.5 px-4 bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[42px]"
+                >
+                  <span>{loadingAction === 'portal' ? 'Opening...' : 'Manage Pro Plan'}</span>
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full py-2.5 px-4 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold rounded-xl inline-flex items-center justify-center gap-2 min-h-[44px] cursor-default"
+                  >
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Current Plan (Pro)</span>
+                  </button>
+                  <p className="text-[11px] text-slate-500 text-center leading-snug">
+                    Complimentary access · no recurring charge
+                  </p>
+                </div>
+              )
+            ) : effectivePlan === 'business' ? (
+              <div className="space-y-2">
+                <div className="w-full py-2.5 px-4 bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center min-h-[44px]">
+                  Included in Business
+                </div>
+              </div>
             ) : (
               <div className="space-y-2">
                 <button
@@ -961,13 +983,29 @@ export function PricingPageClient() {
               </ul>
             </div>
 
-            {effectivePlan === 'business' && hasActivePaidSub ? (
-              <Link
-                href="/settings/team"
-                className="w-full py-2.5 px-4 text-center bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors min-h-[42px] inline-flex items-center justify-center"
-              >
-                Manage Team &amp; Seats
-              </Link>
+            {effectivePlan === 'business' ? (
+              hasActivePaidSub ? (
+                <Link
+                  href="/settings/team"
+                  className="w-full py-2.5 px-4 text-center bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors min-h-[42px] inline-flex items-center justify-center"
+                >
+                  Manage Team &amp; Seats
+                </Link>
+              ) : (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full py-2.5 px-4 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold rounded-xl inline-flex items-center justify-center gap-2 min-h-[44px] cursor-default"
+                  >
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Current Plan (Business)</span>
+                  </button>
+                  <p className="text-[11px] text-slate-500 text-center leading-snug">
+                    Complimentary access · no recurring charge
+                  </p>
+                </div>
+              )
             ) : (
               <div className="space-y-2">
                 <button

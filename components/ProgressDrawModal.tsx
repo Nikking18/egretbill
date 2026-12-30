@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -33,6 +33,20 @@ export function ProgressDrawModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [percentInput, setPercentInput] = useState('30');
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const prevActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const raf = window.requestAnimationFrame(() => closeBtnRef.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
+      prevActive?.focus?.();
+    };
+  }, [open]);
   const [label, setLabel] = useState('');
 
   useEffect(() => {
@@ -154,6 +168,7 @@ export function ProgressDrawModal({
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close progress draw modal"
@@ -246,7 +261,7 @@ export function ProgressDrawModal({
                 <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
                   <div className="space-y-2">
                     <div className="flex flex-wrap gap-2">
-                      {QUICK_PERCENTS.filter((p) => p <= remainingPct).map((p) => (
+                      {QUICK_PERCENTS.filter((p) => p < remainingPct).map((p) => (
                         <button
                           key={p}
                           type="button"

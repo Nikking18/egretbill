@@ -307,7 +307,7 @@ export function TaxPrepClient() {
     triggerCsvDownload(csv, `egretbill-quarterly-${activeCode.toLowerCase()}-${taxYear}.csv`);
   };
 
-  if (authPending || (loading && !requiresAuth && authData?.user)) {
+  if (authPending || (loading && !summary && !requiresAuth && authData?.user)) {
     return (
       <div className="flex items-center justify-center py-20 text-[#4A5D52] gap-2.5 text-sm font-medium">
         <Loader2 className="w-4 h-4 animate-spin text-[#112A1F]" aria-hidden="true" />
@@ -387,8 +387,9 @@ export function TaxPrepClient() {
             Tax Prep Center
           </h1>
           <p className="text-sm text-[#4A5D52] mt-1 max-w-2xl">
-            Stop spending a Sunday digging through old PDFs. Review Cash vs. Accrual totals, Q1–Q4 estimated tax buckets,
-            client 1099-NEC totals, and hand your CPA one clean ZIP pack.
+            {filingProfile === 'ca'
+              ? 'Stop spending a Sunday digging through old PDFs. Review Cash vs. Accrual totals, Q1–Q4 estimated tax buckets, annual client totals, and hand your CPA one clean ZIP pack.'
+              : 'Stop spending a Sunday digging through old PDFs. Review Cash vs. Accrual totals, Q1–Q4 estimated tax buckets, client 1099-NEC totals, and hand your CPA one clean ZIP pack.'}
           </p>
         </div>
 
@@ -424,7 +425,7 @@ export function TaxPrepClient() {
             value={taxYear}
             onChange={(e) => setTaxYear(Number(e.target.value))}
             aria-label="Select tax year"
-            className="h-10 rounded-full border border-[#D4DFD7] bg-white px-3.5 text-xs font-mono font-bold text-[#0D1912]"
+            className="h-10 leading-normal py-0 rounded-full border border-[#D4DFD7] bg-white px-3.5 text-xs font-mono font-bold text-[#0D1912]"
           >
             {listTaxYears(currentYear, 5).map((y) => (
               <option key={y} value={y}>
@@ -435,10 +436,11 @@ export function TaxPrepClient() {
 
           <button
             type="button"
+            disabled={loading}
             onClick={() => void loadSummary()}
-            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
           </button>
         </div>
@@ -496,7 +498,7 @@ export function TaxPrepClient() {
             value={taxRegime}
             onChange={(e) => setTaxRegime(e.target.value as TaxYearRegime)}
             aria-label="Tax year calendar regime"
-            className="h-10 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912]"
+            className="h-10 leading-normal py-0 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912]"
           >
             {TAX_YEAR_REGIMES.map((r) => (
               <option key={r.id} value={r.id}>
@@ -684,7 +686,9 @@ export function TaxPrepClient() {
               Hand Off to Your Accountant in One Click
             </h2>
             <p className="text-xs text-[#4A5D52] mt-0.5">
-              Full ZIP includes every invoice PDF, attachments, CPA Tax Summary PDF, Client 1099 CSV, Q1–Q4 CSV, and your chosen ledger format.
+              {filingProfile === 'ca'
+                ? 'Full ZIP includes every invoice PDF, attachments, CPA Tax Summary PDF, Client Summary CSV, Q1–Q4 CSV, and your chosen ledger format.'
+                : 'Full ZIP includes every invoice PDF, attachments, CPA Tax Summary PDF, Client 1099 CSV, Q1–Q4 CSV, and your chosen ledger format.'}
             </p>
           </div>
 
@@ -693,7 +697,7 @@ export function TaxPrepClient() {
               value={csvFormat}
               onChange={(e) => setCsvFormat(e.target.value as CsvExportFormat)}
               aria-label="Accounting CSV format"
-              className="h-10 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3.5 text-xs font-semibold text-[#0D1912]"
+              className="h-10 leading-normal py-0 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3.5 text-xs font-semibold text-[#0D1912]"
             >
               <option value="standard">Standard CPA CSV</option>
               <option value="qbo">QuickBooks Online CSV</option>
@@ -746,7 +750,9 @@ export function TaxPrepClient() {
             No tax activity recorded for {taxYear} yet
           </h2>
           <p className="text-sm text-[#4A5D52] mt-1 max-w-md mx-auto mb-5">
-            Once you issue an invoice or record a payment dated in {taxYear}, your Q1–Q4 buckets, client 1099 totals, and CPA ZIP export populate here automatically.
+            {filingProfile === 'ca'
+              ? `Once you issue an invoice or record a payment dated in ${taxYear}, your Q1–Q4 buckets, annual client totals, and CPA ZIP export populate here automatically.`
+              : `Once you issue an invoice or record a payment dated in ${taxYear}, your Q1–Q4 buckets, client 1099 totals, and CPA ZIP export populate here automatically.`}
           </p>
           <Link
             href="/builder"

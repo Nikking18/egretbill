@@ -40,7 +40,8 @@ async function run() {
     const r = await fetchText(url);
     if (r.status !== 200) non200.push(`${url} (${r.status})`);
     if (/stripe/i.test(r.text)) stripePages.push(url);
-    if (!/property="og:image"/i.test(r.text) && !/name="twitter:image"/i.test(r.text)) {
+    const isHtml = (r.headers.get('content-type') || '').toLowerCase().includes('text/html');
+    if (isHtml && !/property="og:image"/i.test(r.text) && !/name="twitter:image"/i.test(r.text)) {
       missingOg.push(url);
     }
   }

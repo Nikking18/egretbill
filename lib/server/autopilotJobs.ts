@@ -290,11 +290,14 @@ export async function executeAutopilotJob(
       }
 
       const dualPolicy = parseDualApprovalPolicy(org.metadata);
+      const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
       if (
         requiresDualApproval(
           dualPolicy,
           record.invoice.grandTotalMu,
-          record.invoice.issuerSnapshot?.documentType
+          record.invoice.issuerSnapshot?.documentType,
+          record.invoice.currencyCode,
+          defaultCurrencyCode
         )
       ) {
         const latestApprovals = await getLatestInvoiceApprovals(db, org.id, [
@@ -303,6 +306,7 @@ export async function executeAutopilotJob(
         const check = checkDualApprovalForSend({
           policy: dualPolicy,
           invoice: record.invoice,
+          defaultCurrencyCode,
           lineItems: record.lineItems,
           latestApproval: latestApprovals.get(record.invoice.id),
         });

@@ -247,6 +247,15 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
       ws.syncDraftToCurrentInvoice();
     }
     setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (tab === 'builder') {
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.set('tab', tab);
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
   };
 
   const handleNewInvoiceClick = async (): Promise<Invoice> => {

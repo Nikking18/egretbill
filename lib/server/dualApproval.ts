@@ -1,3 +1,4 @@
+import { currencyMinorDigits } from './money';
 import {
   isInvoiceApprovalValid,
   type ApprovalFingerprintInvoice,
@@ -9,6 +10,7 @@ export interface DualApprovalPolicy {
   enabled: boolean;
   thresholdMu: number;
   requireDifferentApprover: boolean;
+  currencyCode?: string;
 }
 
 export const DEFAULT_DUAL_APPROVAL_POLICY: DualApprovalPolicy = {
@@ -44,8 +46,17 @@ export function parseDualApprovalPolicy(
       typeof obj.requireDifferentApprover === 'boolean'
         ? obj.requireDifferentApprover
         : DEFAULT_DUAL_APPROVAL_POLICY.requireDifferentApprover;
+    const currencyCode =
+      typeof obj.currencyCode === 'string' && /^[A-Za-z]{3}$/.test(obj.currencyCode.trim())
+        ? obj.currencyCode.trim().toUpperCase()
+        : undefined;
 
-    return { enabled, thresholdMu, requireDifferentApprover };
+    return {
+      enabled,
+      thresholdMu,
+      requireDifferentApprover,
+      ...(currencyCode ? { currencyCode } : {}),
+    };
   } catch {
     return { ...DEFAULT_DUAL_APPROVAL_POLICY };
   }
@@ -70,6 +81,9 @@ export function mergeDualApprovalMetadata(
     enabled: Boolean(nextPolicy.enabled),
     thresholdMu: Math.max(0, Math.round(nextPolicy.thresholdMu)),
     requireDifferentApprover: Boolean(nextPolicy.requireDifferentApprover),
+    ...(nextPolicy.currencyCode && /^[A-Za-z]{3}$/.test(nextPolicy.currencyCode.trim())
+      ? { currencyCode: nextPolicy.currencyCode.trim().toUpperCase() }
+      : {}),
   };
   return JSON.stringify(base);
 }
@@ -77,19 +91,37 @@ export function mergeDualApprovalMetadata(
 export function requiresDualApproval(
   policy: DualApprovalPolicy,
   grandTotalMu: number,
-  documentType?: string | null
+  documentType?: string | null,
+  invoiceCurrencyCode?: string | null,
+  defaultCurrencyCode?: string | null
 ): boolean {
-  return (
-    policy.enabled === true &&
-    grandTotalMu > 0 &&
-    grandTotalMu >= policy.thresholdMu &&
-    (documentType ?? 'invoice') === 'invoice'
-  );
+  if (
+    policy.enabled !== true ||
+    grandTotalMu <= 0 ||
+    grandTotalMu < policy.thresholdMu ||
+    (documentType ?? 'invoice') !== 'invoice'
+  ) {
+    return false;
+  }
+  if (invoiceCurrencyCode) {
+    const invCur = invoiceCurrencyCode.trim().toUpperCase();
+    const thresholdCur = (policy.currencyCode || defaultCurrencyCode || 'USD')
+      .trim()
+      .toUpperCase();
+    if (invCur !== thresholdCur || currencyMinorDigits(invCur) !== 2) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function checkDualApprovalForSend(params: {
   policy: DualApprovalPolicy;
-  invoice: ApprovalFingerprintInvoice & { createdByUserId?: string | null };
+  invoice: ApprovalFingerprintInvoice & {
+    createdByUserId?: string | null;
+    currencyCode?: string | null;
+  };
+  defaultCurrencyCode?: string | null;
   lineItems: readonly ApprovalFingerprintLineItem[];
   latestApproval: InvoiceApprovalSummary | null | undefined;
 }): { ok: true } | { ok: false; reason: string } {
@@ -97,7 +129,9 @@ export function checkDualApprovalForSend(params: {
     !requiresDualApproval(
       params.policy,
       params.invoice.grandTotalMu,
-      params.invoice.issuerSnapshot?.documentType
+      params.invoice.issuerSnapshot?.documentType,
+      params.invoice.currencyCode,
+      params.defaultCurrencyCode
     )
   ) {
     return { ok: true };

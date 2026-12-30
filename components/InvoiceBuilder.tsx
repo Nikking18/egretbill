@@ -1632,14 +1632,16 @@ export function InvoiceBuilder({
             <span className="shrink-0 sm:min-w-0 truncate text-xs font-mono font-semibold text-[#9FE870] bg-[rgba(159,232,112,0.12)] border border-[rgba(159,232,112,0.3)] px-2.5 py-0.5 rounded-md tabular-nums whitespace-nowrap">
               #{invoice.invoiceNumber || 'INV-0001'}
             </span>
-            <span
-              className="shrink-0 px-2 py-0.5 text-[10.5px] font-mono font-semibold bg-white/10 text-[#CBE0D2] border border-[rgba(203,224,210,0.2)] rounded-full whitespace-nowrap"
-            >
-              {invoice.status}
-            </span>
-            <span className="hidden lg:inline-flex items-center text-xs text-[#8EB29C] shrink-0">·</span>
-            <span className="hidden lg:inline-flex items-center text-xs font-mono font-bold text-white tabular-nums shrink-0 whitespace-nowrap">
-              {formatCurrency(computedTotals.grandTotal, currencyCode, currencySymbol)}
+            <span className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+              <span
+                className="shrink-0 px-2 py-0.5 text-[10.5px] font-mono font-semibold bg-white/10 text-[#CBE0D2] border border-[rgba(203,224,210,0.2)] rounded-full whitespace-nowrap"
+              >
+                {invoice.status}
+              </span>
+              <span className="hidden lg:inline-flex items-center text-xs text-[#8EB29C] shrink-0">·</span>
+              <span className="hidden lg:inline-flex items-center text-xs font-mono font-bold text-white tabular-nums shrink-0 whitespace-nowrap">
+                {formatCurrency(computedTotals.grandTotal, currencyCode, currencySymbol)}
+              </span>
             </span>
           </div>
 

@@ -235,7 +235,7 @@ export function BookkeeperConsoleClient() {
             href="/dashboard"
             className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 h-10 text-xs font-bold transition-colors"
           >
-            <span>Pipeline</span>
+            <span>Overview</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
           <Link
@@ -453,7 +453,7 @@ export function BookkeeperConsoleClient() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {(
                     [
-                      { path: '/dashboard', label: 'Pipeline', primary: true },
+                      { path: '/dashboard', label: 'Overview', primary: true },
                       { path: '/autopilot', label: 'Autopilot', primary: false },
                       { path: '/tax-prep', label: 'Tax Prep', primary: false },
                     ] as const

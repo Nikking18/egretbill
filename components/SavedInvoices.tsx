@@ -337,7 +337,12 @@ export function SavedInvoices({
     if ((inv.documentType ?? 'invoice') !== 'invoice') return false;
     if (getInvoiceApproval(inv)) return false;
     const cur = getInvoiceCurrency(inv, businessProfile);
-    const thresholdMajor = fromMinorUnits(da.thresholdMu, cur.code);
+    const invCur = cur.code.trim().toUpperCase();
+    const thresholdCur = (da.currencyCode || businessProfile.defaultCurrency || 'USD')
+      .trim()
+      .toUpperCase();
+    if (invCur !== thresholdCur) return false;
+    const thresholdMajor = fromMinorUnits(da.thresholdMu, invCur);
     return (inv.grandTotal || 0) > 0 && (inv.grandTotal || 0) >= thresholdMajor;
   };
 
@@ -1489,6 +1494,16 @@ export function SavedInvoices({
 
           {/* Mobile Structured Ledger Cards (< md, zero horizontal overflow) */}
           <div className="md:hidden space-y-3">
+            <label className="inline-flex items-center gap-2 px-1 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+                aria-label="Select all visible invoices"
+                className="rounded border-slate-300 text-slate-900 focus:ring-slate-900 cursor-pointer"
+              />
+              <span>Select all ({filteredInvoices.length})</span>
+            </label>
             {filteredInvoices.map((inv) => (
               <div
                 key={inv.id}
@@ -1518,6 +1533,15 @@ export function SavedInvoices({
                       >
                         {inv.status}
                       </span>
+                      {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso && (
+                        <span
+                          title={`Automated reminders paused until ${inv.reminderSnoozedUntil}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-full"
+                        >
+                          <BellOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Snoozed</span>
+                        </span>
+                      )}
                       {inv.progressDraw && (
                         <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F]">
                           Draw #{inv.progressDraw.drawIndex} (
@@ -1683,6 +1707,25 @@ export function SavedInvoices({
 
                   {!isReadOnlyViewer && (
                     <div className="flex items-center gap-1">
+                      {mode === 'cloud' && UUID_RE.test(inv.id) && inv.status !== 'Paid' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleSnoozeInvoice(inv)}
+                          className={`p-2 rounded-lg cursor-pointer ${
+                            inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+                              ? 'text-amber-800 bg-amber-50 hover:bg-amber-100'
+                              : 'text-slate-500 hover:text-amber-800 hover:bg-amber-50'
+                          }`}
+                          title={
+                            inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+                              ? `Reminders snoozed until ${inv.reminderSnoozedUntil} (click to resume)`
+                              : 'Snooze reminders for 7 days (e.g. pending ACH/bank transfer)'
+                          }
+                          aria-label={`Snooze reminders for ${inv.invoiceNumber}`}
+                        >
+                          <BellOff className="w-4 h-4" />
+                        </button>
+                      )}
                       {inv.status !== 'Paid' && (
                         <button
                           type="button"

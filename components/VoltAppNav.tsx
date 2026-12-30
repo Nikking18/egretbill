@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Bot,
@@ -14,6 +14,7 @@ import {
   Download,
   FileText,
   LayoutDashboard,
+  LogOut,
   Menu,
   MoreHorizontal,
   Package,
@@ -22,6 +23,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useAuthBridge } from './AuthBridgeProvider';
 import { BrandMark } from './BrandMark';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -142,22 +144,47 @@ function buildMoreLinks(showBuilderExtras: boolean, workspaceCount: number): Sid
 export function VoltAppSidebar({
   active,
   newInvoiceHref = '/builder',
-  workspaceCount = 0,
+  workspaceCount,
   collapsible = false,
   showBuilderExtras = false,
   hideMobileBar = false,
   onSelectBuilderTab,
   onNewInvoiceClick,
 }: VoltAppNavProps) {
+  const { data: authData, isPending: authPending, signOut } = useAuthBridge();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(() => MORE_KEYS.has(active));
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(false);
+  const [wsMeta, setWsMeta] = useState<{ count: number; plan: string } | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const drawerTriggerBtnRef = useRef<HTMLButtonElement | null>(null);
+  const hadDrawerOpenRef = useRef(false);
 
-  const isInMore = MORE_KEYS.has(active);
-  const isMoreExpanded = moreOpen || isInMore;
-  const moreLinks = buildMoreLinks(showBuilderExtras, workspaceCount);
+  const isMoreExpanded = moreOpen;
+  const resolvedWorkspaceCount =
+    workspaceCount !== undefined ? workspaceCount : (wsMeta?.count ?? 0);
+  const moreLinks = buildMoreLinks(showBuilderExtras, resolvedWorkspaceCount);
+
+  useEffect(() => {
+    if (authPending || !authData?.user) return;
+    let alive = true;
+    fetch('/api/v1/workspace', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { effectivePlan?: string; workspaces?: unknown[] } | null) => {
+        if (!alive || !data) return;
+        setWsMeta({
+          count: Array.isArray(data.workspaces) ? data.workspaces.length : 0,
+          plan: typeof data.effectivePlan === 'string' ? data.effectivePlan : 'free',
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [authPending, authData?.user]);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -176,15 +203,58 @@ export function VoltAppSidebar({
   }, []);
 
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDrawerOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (drawerOpen) {
+      hadDrawerOpenRef.current = true;
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      const raf = window.requestAnimationFrame(() => drawerCloseBtnRef.current?.focus());
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setDrawerOpen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }
+    if (hadDrawerOpenRef.current) {
+      hadDrawerOpenRef.current = false;
+      drawerTriggerBtnRef.current?.focus();
+    }
+    return undefined;
   }, [drawerOpen]);
+
+  const user = authData?.user ?? null;
+  const userInitials = user
+    ? (user.name || user.email)
+        .trim()
+        .split(/\s+/)
+        .map((part) => part[0] ?? '')
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'EB'
+    : 'EB';
+  const planBadgeLabel =
+    wsMeta?.plan === 'business'
+      ? 'Business'
+      : wsMeta?.plan === 'pro'
+        ? 'Pro'
+        : wsMeta?.plan === 'free'
+          ? 'Free'
+          : null;
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   const handleInstallClick = async () => {
     if (!installPrompt) return;
@@ -377,40 +447,89 @@ export function VoltAppSidebar({
           {renderNavSections(isRailCollapsed)}
         </div>
 
-        {installPrompt && !installDismissed && (
-          <div className="pt-4 border-t border-[rgba(203,224,210,0.14)]">
-            {isRailCollapsed ? (
-              <button
-                type="button"
-                aria-label="Install App"
-                title="Install App"
-                onClick={() => void handleInstallClick()}
-                className="w-10 h-10 mx-auto rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Download className="w-4 h-4" aria-hidden="true" />
-              </button>
-            ) : (
-              <div className="flex items-center rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] text-[12px] font-semibold overflow-hidden">
+        <div className="space-y-3">
+          {installPrompt && !installDismissed && (
+            <div className="pt-4 border-t border-[rgba(203,224,210,0.14)]">
+              {isRailCollapsed ? (
                 <button
                   type="button"
+                  aria-label="Install App"
+                  title="Install App"
                   onClick={() => void handleInstallClick()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 pl-3 pr-2 h-9 hover:text-white cursor-pointer"
+                  className="w-10 h-10 mx-auto rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Install App</span>
+                  <Download className="w-4 h-4" aria-hidden="true" />
                 </button>
+              ) : (
+                <div className="flex items-center rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] text-[12px] font-semibold overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallClick()}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 pl-3 pr-2 h-9 hover:text-white cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Install App</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss install prompt"
+                    onClick={() => setInstallDismissed(true)}
+                    className="px-2.5 h-9 hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {user && (
+            <div className="pt-3 border-t border-[rgba(203,224,210,0.14)]">
+              {isRailCollapsed ? (
                 <button
                   type="button"
-                  aria-label="Dismiss install prompt"
-                  onClick={() => setInstallDismissed(true)}
-                  className="px-2.5 h-9 hover:text-white hover:bg-white/10 cursor-pointer"
+                  disabled={signingOut}
+                  aria-label="Sign out"
+                  title={`Sign out (${user.email})`}
+                  onClick={() => void handleSignOut()}
+                  className="w-10 h-10 mx-auto rounded-xl text-[#CBE0D2] hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
                 >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                 </button>
-              </div>
-            )}
-          </div>
-        )}
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-[#9FE870] text-[#0B1F16] text-[11px] font-bold flex items-center justify-center shrink-0">
+                      {userInitials}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {user.name || user.email}
+                        </p>
+                        {planBadgeLabel && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[rgba(159,232,112,0.18)] text-[#9FE870] font-mono text-[9.5px] font-bold">
+                            {planBadgeLabel}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#8EB29C] truncate">{user.email}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={signingOut}
+                    onClick={() => void handleSignOut()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-[11.5px] font-semibold text-[#CBE0D2] hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </aside>
 
       {/* Mobile / Tablet Slim Dark Top Bar + Left Slide-Over Drawer */}
@@ -419,6 +538,7 @@ export function VoltAppSidebar({
           <header className="no-print lg:hidden sticky top-0 z-30 h-14 bg-[#112A1F] border-b border-[rgba(203,224,210,0.14)] px-3 sm:px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
+                ref={drawerTriggerBtnRef}
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Open workspace menu"
@@ -484,6 +604,7 @@ export function VoltAppSidebar({
                       </span>
                     </Link>
                     <button
+                      ref={drawerCloseBtnRef}
                       type="button"
                       onClick={() => setDrawerOpen(false)}
                       aria-label="Close workspace menu"
@@ -496,8 +617,8 @@ export function VoltAppSidebar({
                   {renderNavSections(false, () => setDrawerOpen(false))}
                 </div>
 
-                {installPrompt && !installDismissed && (
-                  <div className="pt-4 border-t border-[rgba(203,224,210,0.14)]">
+                <div className="space-y-3 pt-4 border-t border-[rgba(203,224,210,0.14)]">
+                  {installPrompt && !installDismissed && (
                     <button
                       type="button"
                       onClick={() => {
@@ -509,8 +630,42 @@ export function VoltAppSidebar({
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Install App</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                  {user && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-[#9FE870] text-[#0B1F16] text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {userInitials}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="text-xs font-bold text-white truncate">
+                              {user.name || user.email}
+                            </p>
+                            {planBadgeLabel && (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[rgba(159,232,112,0.18)] text-[#9FE870] font-mono text-[9.5px] font-bold">
+                                {planBadgeLabel}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#8EB29C] truncate">{user.email}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={signingOut}
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          void handleSignOut();
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-[#CBE0D2] hover:text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -523,7 +678,7 @@ export function VoltAppSidebar({
 export function VoltAppShell({
   active,
   newInvoiceHref = '/builder',
-  workspaceCount = 0,
+  workspaceCount,
   children,
   footer,
 }: {
