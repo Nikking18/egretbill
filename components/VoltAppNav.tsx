@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   Database,
   Download,
@@ -37,6 +38,7 @@ export type VoltAppNavSection =
   | 'autopilot'
   | 'tax-prep'
   | 'expenses'
+  | 'time'
   | 'workspaces'
   | 'builder'
   | 'saved'
@@ -116,6 +118,7 @@ const PRIMARY_LINKS: SidebarItem[] = [
 const MORE_KEYS = new Set<VoltAppNavSection>([
   'tax-prep',
   'expenses',
+  'time',
   'settings',
   'billing',
   'team',
@@ -128,6 +131,7 @@ function buildMoreLinks(showBuilderExtras: boolean, workspaceCount: number): Sid
   const items: SidebarItem[] = [
     { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep', icon: FileText },
     { key: 'expenses', href: '/expenses', label: 'Expenses', icon: Wallet },
+    { key: 'time', href: '/time', label: 'Time', icon: Clock },
     {
       key: 'settings',
       href: '/builder?tab=settings',

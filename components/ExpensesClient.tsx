@@ -429,7 +429,7 @@ export function ExpensesClient() {
             aria-label="Tax year"
             value={taxYear}
             onChange={(e) => setTaxYear(Number(e.target.value))}
-            className="h-10 rounded-full border border-[#D4DFD7] bg-white px-4 text-xs font-semibold text-[#0D1912]"
+            className="h-9 py-1.5 leading-5 rounded-lg border border-[#D4DFD7] bg-white px-3 text-xs font-semibold text-[#0D1912]"
           >
             {years.map((y) => (
               <option key={y} value={y}>

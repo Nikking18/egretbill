@@ -85,6 +85,13 @@
       "when": 1798634788886,
       "tag": "0011_wave3_expenses",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798635762767,
+      "tag": "0012_wave3_time_entries",
+      "breakpoints": true
     }
   ]
 }
