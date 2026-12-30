@@ -102,6 +102,7 @@ export function SavedInvoices({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState<string | null>(null);
   const [snoozingId, setSnoozingId] = useState<string | null>(null);
+  const [waivingLateFeeId, setWaivingLateFeeId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [sendTargetInvoice, setSendTargetInvoice] = useState<Invoice | null>(null);
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
@@ -161,6 +162,29 @@ export function SavedInvoices({
       });
     } finally {
       setDeleteConfirmId(null);
+    }
+  };
+
+  const handleWaiveLateFee = async (inv: Invoice) => {
+    if (!UUID_RE.test(inv.id) || waivingLateFeeId) return;
+    setExportError(null);
+    setWaivingLateFeeId(inv.id);
+    try {
+      const res = await fetch(`/api/v1/invoices/${encodeURIComponent(inv.id)}/late-fee/waive`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        throw new Error(data.message || 'Could not waive late fee.');
+      }
+      if (onRefreshInvoices) await onRefreshInvoices();
+    } catch (err) {
+      setExportError({
+        message: err instanceof Error ? err.message : 'Could not waive late fee.',
+      });
+    } finally {
+      setWaivingLateFeeId(null);
     }
   };
 
@@ -1304,6 +1328,14 @@ export function SavedInvoices({
                               <span>Snoozed</span>
                             </span>
                           )}
+                          {inv.lateFeeAppliedAt && !inv.lateFeeWaivedAt && (
+                            <span
+                              title="Automatic late fee applied"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 rounded-full"
+                            >
+                              <span>Late fee</span>
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -1372,6 +1404,24 @@ export function SavedInvoices({
                               <Banknote className="w-3.5 h-3.5" />
                             </button>
                           )}
+
+                          {canManagePayments &&
+                            UUID_RE.test(inv.id) &&
+                            inv.lateFeeAppliedAt &&
+                            !inv.lateFeeWaivedAt &&
+                            !inv.voidedAt && (
+                              <button
+                                type="button"
+                                disabled={waivingLateFeeId === inv.id}
+                                onClick={() => void handleWaiveLateFee(inv)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                                title="Remove late fee and restore previous balance"
+                              >
+                                <span>
+                                  {waivingLateFeeId === inv.id ? 'Waiving...' : 'Waive Late Fee'}
+                                </span>
+                              </button>
+                            )}
 
                           {canConvert &&
                             UUID_RE.test(inv.id) &&
@@ -1678,6 +1728,22 @@ export function SavedInvoices({
                         <span>Payments &amp; Credits</span>
                       </button>
                     )}
+                    {canManagePayments &&
+                      UUID_RE.test(inv.id) &&
+                      inv.lateFeeAppliedAt &&
+                      !inv.lateFeeWaivedAt &&
+                      !inv.voidedAt && (
+                        <button
+                          type="button"
+                          disabled={waivingLateFeeId === inv.id}
+                          onClick={() => void handleWaiveLateFee(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg cursor-pointer disabled:opacity-50"
+                        >
+                          <span>
+                            {waivingLateFeeId === inv.id ? 'Waiving...' : 'Waive Late Fee'}
+                          </span>
+                        </button>
+                      )}
                     {canConvert &&
                       UUID_RE.test(inv.id) &&
                       (inv.documentType === 'quote' || inv.documentType === 'estimate') &&

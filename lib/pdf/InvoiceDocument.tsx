@@ -665,6 +665,48 @@ export function InvoiceDocument({
 
         {watermark ? <Watermark /> : null}
       </Page>
+
+      {(invoice.documentType === 'quote' || invoice.documentType === 'estimate') &&
+      invoice.agreementBody?.trim() ? (
+        <Page size="A4" style={{ padding: theme.pagePadding, fontFamily: 'NotoSans', color: '#0F172A' }}>
+          <View style={{ borderBottomWidth: 1.5, borderBottomColor: theme.accent, paddingBottom: 10, marginBottom: 16 }}>
+            <Text style={{ fontSize: 9, textTransform: 'uppercase', letterSpacing: 1, color: theme.muted, marginBottom: 4 }}>
+              {labels.title} {invoice.invoiceNumber} — Scope &amp; Agreement
+            </Text>
+            <Text style={{ fontSize: 16, fontFamily: theme.headingFont, fontWeight: 700, color: '#0F172A' }}>
+              {invoice.agreementTitle?.trim() || 'Scope & Agreement Terms'}
+            </Text>
+          </View>
+
+          <Text style={{ fontSize: 9.5, lineHeight: 1.55, color: '#334155' }}>
+            {invoice.agreementBody.trim()}
+          </Text>
+
+          {invoice.agreementAcceptedAt ? (
+            <View
+              style={{
+                marginTop: 22,
+                padding: 12,
+                borderWidth: 1,
+                borderColor: '#A7F3D0',
+                backgroundColor: '#ECFDF5',
+                borderRadius: 4,
+              }}
+              wrap={false}
+            >
+              <Text style={{ fontSize: 9, fontWeight: 700, color: '#065F46' }}>
+                Terms Accepted Electronically
+              </Text>
+              <Text style={{ fontSize: 8.5, color: '#047857', marginTop: 3 }}>
+                Accepted{invoice.estimateApprovedBy ? ` by ${invoice.estimateApprovedBy}` : ''} on{' '}
+                {formatSafeDateTime(invoice.agreementAcceptedAt, invoice.agreementAcceptedAt)}
+              </Text>
+            </View>
+          ) : null}
+
+          {watermark ? <Watermark /> : null}
+        </Page>
+      ) : null}
     </Document>
   );
 }

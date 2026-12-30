@@ -59,6 +59,15 @@ export interface ProgressDrawMeta {
   label?: string;
 }
 
+export interface LateFeeRule {
+  enabled: true;
+  mode: 'flat' | 'percent';
+  value: number;
+  graceDays: number;
+  label: string;
+  currencyCode?: string;
+}
+
 export interface IssuerSnapshot {
   name: string;
   ownerName: string;
@@ -75,6 +84,15 @@ export interface IssuerSnapshot {
   secondaryTaxLabel?: string;
   secondaryTaxRate?: number;
   progressDraw?: ProgressDrawMeta;
+  lateFeeRule?: LateFeeRule;
+  lateFeeOptOut?: boolean;
+  lateFeeAppliedAt?: string;
+  lateFeeLineItemId?: string;
+  lateFeeAmountMu?: number;
+  lateFeeWaivedAt?: string;
+  agreementTitle?: string;
+  agreementBody?: string;
+  agreementAcceptedAt?: string;
 }
 
 // ============================================================================

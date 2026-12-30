@@ -1,0 +1,269 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Loader2, Lock, Percent, Save } from 'lucide-react';
+import { formatCurrency } from '../lib/calculations';
+import { CURRENCIES } from '../lib/types';
+
+interface LateFeePolicyDto {
+  enabled: boolean;
+  mode: 'flat' | 'percent';
+  value: number;
+  graceDays: number;
+  label: string;
+  currencyCode?: string;
+}
+
+export function LateFeeConfigCard() {
+  const [loading, setLoading] = useState(true);
+  const [allowed, setAllowed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  const [enabled, setEnabled] = useState(false);
+  const [mode, setMode] = useState<'flat' | 'percent'>('percent');
+  const [displayValue, setDisplayValue] = useState('2');
+  const [graceDays, setGraceDays] = useState(7);
+  const [label, setLabel] = useState('Late fee');
+  const [currencyCode, setCurrencyCode] = useState('USD');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/v1/late-fees/config', {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { allowed?: boolean; policy?: LateFeePolicyDto };
+        if (!active) return;
+        setAllowed(Boolean(json.allowed));
+        if (json.policy) {
+          setEnabled(Boolean(json.policy.enabled));
+          setMode(json.policy.mode === 'flat' ? 'flat' : 'percent');
+          setDisplayValue(
+            json.policy.mode === 'flat'
+              ? String((json.policy.value || 0) / 100)
+              : String((json.policy.value || 200) / 100)
+          );
+          setGraceDays(json.policy.graceDays || 7);
+          setLabel(json.policy.label || 'Late fee');
+          if (json.policy.currencyCode) setCurrencyCode(json.policy.currencyCode);
+        }
+      } catch {
+        // Leave calm default state
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const sym = CURRENCIES.find((c) => c.code === currencyCode)?.symbol || '$';
+  const parsedNum = Number(displayValue);
+  const previewAmount =
+    Number.isFinite(parsedNum) && parsedNum > 0
+      ? mode === 'percent'
+        ? `${Math.min(25, parsedNum)}%`
+        : formatCurrency(parsedNum, currencyCode, sym)
+      : mode === 'percent'
+        ? '2%'
+        : formatCurrency(25, currencyCode, sym);
+  const safeDays = Math.max(1, Math.min(90, Math.round(graceDays || 7)));
+  const previewText = `${(label || 'Late fee').trim()}: ${previewAmount} applies to unpaid balances ${safeDays}+ days past due.`;
+
+  const handleSave = async () => {
+    setError(null);
+    setSavedMsg(null);
+    const num = Number(displayValue);
+    if (!Number.isFinite(num) || num <= 0) {
+      setError(mode === 'percent' ? 'Enter a percentage between 0.01% and 25%.' : 'Enter a valid flat late fee amount.');
+      return;
+    }
+    const valueInt = mode === 'percent' ? Math.round(num * 100) : Math.round(num * 100);
+    if (mode === 'percent' && (valueInt < 1 || valueInt > 2500)) {
+      setError('Percentage late fee must be between 0.01% and 25%.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch('/api/v1/late-fees/config', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled,
+          mode,
+          value: valueInt,
+          graceDays: safeDays,
+          label: (label || 'Late fee').trim().slice(0, 80),
+          currencyCode,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        throw new Error(json.message || 'Could not save late fee settings.');
+      }
+      setSavedMsg(
+        enabled
+          ? 'Saved. New invoices created from now on will include this late fee rule (existing invoices stay untouched).'
+          : 'Saved. Automatic late fees are turned off for new invoices.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save late fee settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Automatic late fee settings"
+      className="bg-white border border-[#D4DFD7] rounded-2xl p-5 space-y-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <span className="w-8 h-8 rounded-xl bg-[#EFF5F0] border border-[#D4DFD7] inline-flex items-center justify-center shrink-0">
+            <Percent className="w-4 h-4 text-[#112A1F]" aria-hidden="true" />
+          </span>
+          <div>
+            <h3 className="text-sm font-bold text-[#0D1912]">Automatic Late Fees</h3>
+            <p className="text-xs text-[#4C6255] mt-0.5">
+              Off by default. Applies only to newly created invoices (never existing ones) and pauses during snoozes or client disputes.
+            </p>
+          </div>
+        </div>
+        {!loading && allowed && (
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0D1912] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="rounded border-[#D4DFD7] text-[#112A1F] focus:ring-[#112A1F]"
+            />
+            <span>{enabled ? 'Enabled for new invoices' : 'Off'}</span>
+          </label>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="text-xs text-[#4C6255] flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          <span>Loading late fee rule...</span>
+        </div>
+      ) : !allowed ? (
+        <div className="p-3.5 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-[#4C6255]">
+            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+            <span>Optional automatic late fees are included on Pro and Business plans.</span>
+          </div>
+          <Link
+            href="/pricing"
+            className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#112A1F] text-[#9FE870] font-semibold hover:bg-[#1B3E2E]"
+          >
+            Upgrade to Pro
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-3.5">
+          {error && (
+            <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              {error}
+            </div>
+          )}
+          {savedMsg && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+              {savedMsg}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            <div className="space-y-1">
+              <label htmlFor="late-fee-mode" className="block font-semibold text-[#0D1912]">
+                Fee Type
+              </label>
+              <select
+                id="late-fee-mode"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as 'flat' | 'percent')}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+              >
+                <option value="percent">Percentage (%)</option>
+                <option value="flat">Flat Amount ({currencyCode})</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="late-fee-value" className="block font-semibold text-[#0D1912]">
+                {mode === 'percent' ? 'Rate (max 25%)' : `Amount (${sym})`}
+              </label>
+              <input
+                id="late-fee-value"
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={mode === 'percent' ? 25 : 100000}
+                value={displayValue}
+                onChange={(e) => setDisplayValue(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="late-fee-grace" className="block font-semibold text-[#0D1912]">
+                Grace Period (days)
+              </label>
+              <input
+                id="late-fee-grace"
+                type="number"
+                min={1}
+                max={90}
+                value={graceDays}
+                onChange={(e) => setGraceDays(Number(e.target.value))}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="late-fee-label" className="block font-semibold text-[#0D1912]">
+                Line Item Label
+              </label>
+              <input
+                id="late-fee-label"
+                type="text"
+                maxLength={80}
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] px-3.5 py-2.5 text-xs text-[#112A1F]">
+            <span className="font-semibold">Terms preview: </span>
+            <span>{previewText}</span>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full text-xs font-bold text-[#0B1F16] bg-[#9FE870] hover:bg-[#B1F087] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>Save Late Fee Rule</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,282 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { z } from 'zod';
+import { writeAuditLog } from '../../../../../lib/server/audit';
+import { ensureDbReady } from '../../../../../lib/server/db';
+import * as schema from '../../../../../lib/server/db/schema';
+import { getResendClient, withResendTimeout } from '../../../../../lib/server/email';
+import {
+  ApiError,
+  handleApiError,
+  jsonNoStore,
+  parseJsonBody,
+} from '../../../../../lib/server/http';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
+import { loadPublicStatementByToken } from '../../../../../lib/server/statements';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const ClientHubMessageSchema = z.object({
+  senderName: z.string().trim().min(1, 'Please enter your name.').max(120),
+  senderEmail: z
+    .string()
+    .trim()
+    .max(320)
+    .optional()
+    .default('')
+    .refine((v) => v === '' || EMAIL_RE.test(v), 'Please enter a valid email address.'),
+  topic: z.enum(['question', 'w9', 'statement']),
+  message: z
+    .string()
+    .trim()
+    .min(3, 'Please write a short message (at least 3 characters).')
+    .max(1500),
+  invoiceId: z.string().uuid().optional(),
+});
+
+const TOPIC_LABELS: Record<'question' | 'w9' | 'statement', string> = {
+  question: 'Question about an invoice',
+  w9: 'Request W-9 / Tax form',
+  statement: 'Request updated statement',
+};
+
+function addDaysIso(now: Date, days: number): string {
+  const dt = new Date(now.getTime() + days * 86_400_000);
+  return dt.toISOString().slice(0, 10);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export async function POST(
+  req: Request,
+  context: { params: Promise<{ token: string }> }
+) {
+  try {
+    const { token } = await context.params;
+    await enforceRateLimit({
+      key: `pub-hub-msg:${ipRateLimitIdentifier(req)}:${token.slice(0, 16)}`,
+      limit: 5,
+      windowSeconds: 900,
+      req,
+    });
+
+    const input = await parseJsonBody(req, ClientHubMessageSchema, 8_000);
+    const bundle = await loadPublicStatementByToken(token);
+    if (!bundle) {
+      throw new ApiError(404, 'not_found', 'Client Hub link not found.');
+    }
+
+    const now = new Date();
+    const snoozeUntil = addDaysIso(now, 14);
+    const db = await ensureDbReady();
+
+    // Pick target open invoice (explicit match within this client's open invoices, else newest).
+    const sortedOpen = [...bundle.openInvoices].sort((a, b) =>
+      b.issueDate.localeCompare(a.issueDate)
+    );
+    const targetInvoice = input.invoiceId
+      ? sortedOpen.find((inv) => inv.id === input.invoiceId) ?? sortedOpen[0] ?? null
+      : sortedOpen[0] ?? null;
+    const openIds = bundle.openInvoices.map((inv) => inv.id);
+    const fromEmail = (input.senderEmail || bundle.client.email || '').trim().toLowerCase();
+    const topicLabel = TOPIC_LABELS[input.topic];
+    const subjectLine = targetInvoice
+      ? `Client Hub: ${topicLabel} (${targetInvoice.invoiceNumber})`
+      : `Client Hub: ${topicLabel} (${bundle.client.name})`;
+
+    const result = await db.transaction(async (tx) => {
+      let thread: typeof schema.arInboxThreads.$inferSelect | null = null;
+
+      if (targetInvoice) {
+        const [existing] = await tx
+          .select()
+          .from(schema.arInboxThreads)
+          .where(
+            and(
+              eq(schema.arInboxThreads.organizationId, bundle.organizationId),
+              eq(schema.arInboxThreads.invoiceId, targetInvoice.id)
+            )
+          )
+          .limit(1);
+        thread = existing ?? null;
+      }
+
+      if (thread) {
+        [thread] = await tx
+          .update(schema.arInboxThreads)
+          .set({
+            status: thread.status === 'disputed' ? 'disputed' : 'open',
+            lastIntent:
+              input.topic === 'w9' || input.topic === 'statement'
+                ? 'request_w9_or_statement'
+                : 'client_question',
+            snoozedUntil: snoozeUntil,
+            autoRemindersPaused: true,
+            pauseReason: 'client_hub_message',
+            lastMessageAt: now,
+            updatedAt: now,
+          })
+          .where(eq(schema.arInboxThreads.id, thread.id))
+          .returning();
+      } else {
+        [thread] = await tx
+          .insert(schema.arInboxThreads)
+          .values({
+            organizationId: bundle.organizationId,
+            invoiceId: targetInvoice?.id ?? null,
+            clientId: bundle.client.id,
+            clientEmail: fromEmail,
+            subject: subjectLine.slice(0, 200),
+            status: 'open',
+            lastIntent:
+              input.topic === 'w9' || input.topic === 'statement'
+                ? 'request_w9_or_statement'
+                : 'client_question',
+            snoozedUntil: snoozeUntil,
+            autoRemindersPaused: true,
+            pauseReason: 'client_hub_message',
+            lastMessageAt: now,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
+      }
+
+      await tx.insert(schema.arThreadMessages).values({
+        organizationId: bundle.organizationId,
+        threadId: thread.id,
+        direction: 'inbound',
+        channel: 'portal_action',
+        fromAddress: fromEmail,
+        sanitizedText: `${topicLabel} — ${input.senderName}: ${input.message}`.slice(0, 2000),
+        intentClassification:
+          input.topic === 'w9' || input.topic === 'statement'
+            ? 'request_w9_or_statement'
+            : 'client_question',
+        confidenceBps: 10000,
+        replyStatus: 'none',
+        createdAt: now,
+      });
+
+      let pausedInvoiceCount = 0;
+      if (openIds.length > 0) {
+        const pausedRows = await tx
+          .update(schema.invoices)
+          .set({
+            reminderSnoozedUntil: snoozeUntil,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(schema.invoices.organizationId, bundle.organizationId),
+              inArray(schema.invoices.id, openIds),
+              isNull(schema.invoices.voidedAt),
+              ne(schema.invoices.status, 'Paid'),
+              ne(schema.invoices.status, 'Cancelled')
+            )
+          )
+          .returning({ id: schema.invoices.id });
+        pausedInvoiceCount = pausedRows.length;
+      }
+
+      await writeAuditLog(
+        {
+          organizationId: bundle.organizationId,
+          actorUserId: null,
+          actorType: 'system',
+          actorRole: 'client_portal',
+          action: 'client_hub.message',
+          entityType: targetInvoice ? 'invoice' : 'client',
+          entityId: targetInvoice?.id ?? bundle.client.id,
+          diff: {
+            threadId: thread.id,
+            topic: input.topic,
+            senderName: input.senderName,
+            pausedInvoiceCount,
+            snoozedUntil: snoozeUntil,
+          },
+          req,
+        },
+        tx
+      );
+
+      await tx.insert(schema.notifications).values({
+        organizationId: bundle.organizationId,
+        invoiceId: targetInvoice?.id ?? null,
+        channel: 'in_app',
+        eventType: 'client_hub.message',
+        recipient: bundle.profile.email || bundle.organizationName,
+        status: 'sent',
+        dedupeKey: `client_hub_msg:${bundle.client.id}:${randomUUID()}`,
+        attempts: 1,
+        scheduledFor: now,
+        sentAt: now,
+      });
+
+      return { threadId: thread.id, pausedInvoiceCount };
+    });
+
+    // Best-effort email notification to the business owner (non-fatal if mail fails or unconfigured).
+    const apiKey = process.env.RESEND_API_KEY?.trim();
+    const notifyTo = bundle.profile.email?.trim();
+    if (apiKey && notifyTo && notifyTo.includes('@')) {
+      try {
+        const resend = getResendClient(apiKey);
+        const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
+        const from =
+          process.env.RESEND_FROM_EMAIL?.trim() ||
+          `EgretBill Alerts <invoices@${fromDomain}>`;
+        const replyTo = fromEmail && EMAIL_RE.test(fromEmail) ? fromEmail : undefined;
+        await withResendTimeout(
+          resend.emails.send({
+            from,
+            to: notifyTo,
+            ...(replyTo ? { replyTo } : {}),
+            subject: subjectLine.replace(/[\r\n]+/g, ' ').slice(0, 180),
+            text: [
+              `${input.senderName}${fromEmail ? ` <${fromEmail}>` : ''} sent a message from your Client Hub:`,
+              `Topic: ${topicLabel}`,
+              targetInvoice ? `Invoice: ${targetInvoice.invoiceNumber}` : '',
+              '',
+              input.message,
+              '',
+              `Automated reminders and late fees are paused until ${snoozeUntil} while you review.`,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#112A1F;">
+              <h2 style="margin:0 0 10px;font-size:18px;">${escapeHtml(subjectLine)}</h2>
+              <p style="margin:0 0 8px;font-size:13px;color:#475569;"><strong>From:</strong> ${escapeHtml(input.senderName)}${fromEmail ? ` &lt;${escapeHtml(fromEmail)}&gt;` : ''}</p>
+              <p style="margin:0 0 14px;font-size:13px;color:#475569;"><strong>Topic:</strong> ${escapeHtml(topicLabel)}</p>
+              <div style="padding:14px;border:1px solid #DCE6DF;border-radius:8px;background:#F5F8F5;white-space:pre-wrap;font-size:14px;">${escapeHtml(input.message)}</div>
+              <p style="margin:14px 0 0;font-size:12px;color:#64748b;">Automated reminders and late fees are paused until ${escapeHtml(snoozeUntil)} while you review.</p>
+            </div>`,
+          }),
+          'client hub message alert'
+        );
+      } catch (mailErr) {
+        console.warn(
+          '[client-hub] non-fatal email alert failure:',
+          mailErr instanceof Error ? mailErr.message : String(mailErr)
+        );
+      }
+    }
+
+    return jsonNoStore({
+      ok: true,
+      pausedInvoiceCount: result.pausedInvoiceCount,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

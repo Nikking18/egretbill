@@ -28,6 +28,7 @@ import {
   ExternalLink,
   Download,
   RefreshCw,
+  Link2,
   Link2Off,
   Loader2,
   Lock,
@@ -67,6 +68,8 @@ export function ClientManagement({
   const [statementLoading, setStatementLoading] = useState(false);
   const [statementError, setStatementError] = useState<string | null>(null);
   const [statementCopied, setStatementCopied] = useState(false);
+  const [hubCopiedClientId, setHubCopiedClientId] = useState<string | null>(null);
+  const [hubCopyLoadingId, setHubCopyLoadingId] = useState<string | null>(null);
   const isReadOnlyViewer = isReadOnlyRole(planInfo.role);
   const [modalError, setModalError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -292,6 +295,49 @@ export function ClientManagement({
     }
   };
 
+  const handleCopyClientHubQuick = async (client: Client) => {
+    if (!canUseStatements) {
+      setStatementClient(client);
+      return;
+    }
+    let token = getActiveStatementToken(client);
+    if (!token) {
+      setHubCopyLoadingId(client.id);
+      try {
+        const res = await fetch(`/api/v1/clients/${encodeURIComponent(client.id)}/statement`, {
+          method: isReadOnlyViewer ? 'GET' : 'POST',
+          credentials: 'same-origin',
+          headers: isReadOnlyViewer ? undefined : { 'Content-Type': 'application/json' },
+          body: isReadOnlyViewer ? undefined : JSON.stringify({ rotate: false }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { statementToken?: string | null };
+        if (res.ok && data.statementToken) {
+          token = data.statementToken;
+          setStatementTokens((prev) => ({ ...prev, [client.id]: token }));
+        }
+      } catch {
+        // Fallback to opening statement modal
+      } finally {
+        setHubCopyLoadingId(null);
+      }
+    }
+    if (!token) {
+      void handleOpenStatement(client);
+      return;
+    }
+    const fullUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/s/${encodeURIComponent(token)}`
+        : `/s/${encodeURIComponent(token)}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setHubCopiedClientId(client.id);
+      setTimeout(() => setHubCopiedClientId((prev) => (prev === client.id ? null : prev)), 2000);
+    } catch {
+      void handleOpenStatement(client);
+    }
+  };
+
   return (
     <div className="space-y-5 font-sans">
       {/* Top Header & Search Controls */}
@@ -476,23 +522,47 @@ export function ClientManagement({
                 </span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {isCloudMode && (
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenStatement(client)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
-                    >
-                      {canUseStatements ? (
-                        <FileSpreadsheet className="w-3.5 h-3.5 text-slate-600" />
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
-                      )}
-                      <span>Statement</span>
-                      {!canUseStatements && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
-                          Pro
+                    <>
+                      <button
+                        type="button"
+                        disabled={hubCopyLoadingId === client.id}
+                        onClick={() => void handleCopyClientHubQuick(client)}
+                        title={
+                          canUseStatements
+                            ? 'Copy no-login Client Hub link'
+                            : 'Client Hub link requires Pro or Business'
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#112A1F] bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {hubCopiedClientId === client.id ? (
+                          <Check className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                        ) : canUseStatements ? (
+                          <Link2 className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                        )}
+                        <span>
+                          {hubCopiedClientId === client.id ? 'Copied Hub Link' : 'Copy Client Hub Link'}
                         </span>
-                      )}
-                    </button>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenStatement(client)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {canUseStatements ? (
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-slate-600" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                        )}
+                        <span>Statement</span>
+                        {!canUseStatements && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                            Pro
+                          </span>
+                        )}
+                      </button>
+                    </>
                   )}
                   {!isReadOnlyViewer && (
                     <button

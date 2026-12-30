@@ -12,12 +12,13 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../../lib/calculations';
+import { ClientHubQuestionDrawer } from '../../../components/ClientHubQuestionDrawer';
 import { loadPublicStatementByToken } from '../../../lib/server/statements';
 
 export const dynamic = 'force-dynamic';
 
-const getCachedPublicStatement = cache(async (token: string) => {
-  return loadPublicStatementByToken(token);
+const getCachedPublicStatement = cache(async (token: string, paidYear?: number) => {
+  return loadPublicStatementByToken(token, paidYear ? { paidYear } : undefined);
 });
 
 export async function generateMetadata(context: {
@@ -44,11 +45,13 @@ export async function generateMetadata(context: {
 
 export default async function PublicStatementPage(context: {
   params: Promise<{ token: string }>;
-  searchParams?: Promise<{ payment?: string; tab?: string }>;
+  searchParams?: Promise<{ payment?: string; tab?: string; year?: string }>;
 }) {
   const { token } = await context.params;
   const query = context.searchParams ? await context.searchParams : {};
-  const bundle = await getCachedPublicStatement(token);
+  const parsedYear =
+    query.year && /^\d{4}$/.test(query.year) ? Number(query.year) : undefined;
+  const bundle = await getCachedPublicStatement(token, parsedYear);
 
   if (!bundle) {
     notFound();
@@ -59,12 +62,16 @@ export default async function PublicStatementPage(context: {
     profile,
     openInvoices,
     paidInvoices,
+    availablePaidYears,
+    totalPaidCount,
     estimates,
     openBalanceByCurrency,
     onlinePayEnabled,
   } = bundle;
   const activeTab: 'open' | 'paid' | 'estimates' =
     query.tab === 'paid' || query.tab === 'estimates' ? query.tab : 'open';
+  const activePaidYear =
+    parsedYear && availablePaidYears.includes(parsedYear) ? parsedYear : undefined;
   const baseHubHref = `/s/${encodeURIComponent(token)}`;
   const senderName = profile.name || bundle.organizationName || 'Business';
   const currencyBuckets = Object.values(openBalanceByCurrency).sort((a, b) =>
@@ -81,15 +88,20 @@ export default async function PublicStatementPage(context: {
   );
 
   return (
-    <div className="min-h-screen bg-[var(--bg-desk)] text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F5F8F5] text-slate-900 flex flex-col">
       {/* Sticky Top Action Bar */}
-      <header className="no-print bg-white/95 backdrop-blur-xs border-b border-slate-200 sticky top-0 z-20">
+      <header className="no-print bg-white/95 backdrop-blur-xs border-b border-[#DCE6DF] sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Client Statement
-            </p>
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Client Hub
+              </p>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E8F8DC] border border-[#DCE6DF] text-[10px] font-semibold text-[#112A1F]">
+                Bookmark this link — no password needed
+              </span>
+            </div>
+            <h1 className="text-sm sm:text-base font-bold text-[#112A1F] truncate mt-0.5">
               From {senderName}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5 truncate">
@@ -99,6 +111,17 @@ export default async function PublicStatementPage(context: {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+            <ClientHubQuestionDrawer
+              token={token}
+              businessName={senderName}
+              defaultName={client.name}
+              defaultEmail={client.email}
+              openInvoices={openInvoices.map((inv) => ({
+                id: inv.id,
+                invoiceNumber: inv.invoiceNumber,
+              }))}
+            />
+
             {onlinePayEnabled && singleCurrencyBucket && singleCurrencyBucket.balanceDueMu > 0 && (
               <form method="POST" action={checkoutAction}>
                 <input
@@ -118,7 +141,7 @@ export default async function PublicStatementPage(context: {
 
             <a
               href={pdfHref}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors shadow-xs whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Download Statement PDF</span>
@@ -282,7 +305,7 @@ export default async function PublicStatementPage(context: {
           {(
             [
               { id: 'open', label: 'Open Balances', count: openInvoices.length },
-              { id: 'paid', label: 'Paid & Receipts', count: paidInvoices.length },
+              { id: 'paid', label: 'Paid & Receipts', count: totalPaidCount },
               { id: 'estimates', label: 'Estimates', count: estimates.length },
             ] as const
           ).map((tab) => {
@@ -330,7 +353,77 @@ export default async function PublicStatementPage(context: {
                 No open invoices due.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                <div className="sm:hidden divide-y divide-[#DCE6DF]">
+                  {openInvoices.map((inv) => {
+                    const invoiceUrl = `/i/${encodeURIComponent(inv.publicToken)}`;
+                    const statusClass =
+                      inv.status === 'Overdue'
+                        ? 'bg-rose-50 text-rose-800 border-rose-200'
+                        : inv.status === 'Viewed'
+                          ? 'bg-sky-50 text-sky-800 border-sky-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200';
+                    return (
+                      <div key={inv.id} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={invoiceUrl}
+                            className="font-mono font-bold text-[#1A6E35] hover:underline"
+                          >
+                            {inv.invoiceNumber}
+                          </Link>
+                          <div className="flex items-center gap-1.5">
+                            {inv.hasLateFee && (
+                              <span className="inline-flex px-2 py-0.5 text-[10px] font-semibold border rounded-full bg-amber-50 text-amber-800 border-amber-200">
+                                Late fee
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex px-2 py-0.5 text-[10px] font-semibold border rounded-full ${statusClass}`}
+                            >
+                              {inv.status}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Due {inv.dueDate ? formatDate(inv.dueDate) || inv.dueDate : '—'}</span>
+                          <span className="font-mono font-bold tabular-nums text-[#112A1F]">
+                            {formatCurrency(inv.balanceDue, inv.currencyCode, inv.currencySymbol)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 pt-1">
+                          <Link
+                            href={invoiceUrl}
+                            className="flex-1 text-center px-3 py-2 border border-[#DCE6DF] bg-white text-[#112A1F] text-[11px] font-semibold rounded-lg"
+                          >
+                            View
+                          </Link>
+                          {onlinePayEnabled ? (
+                            <form method="POST" action={checkoutAction} className="flex-1">
+                              <input type="hidden" name="invoiceId" value={inv.id} />
+                              <button
+                                type="submit"
+                                className="w-full px-3 py-2 bg-[#112A1F] text-[#9FE870] text-[11px] font-semibold rounded-lg cursor-pointer"
+                              >
+                                Pay
+                              </button>
+                            </form>
+                          ) : inv.paymentLink ? (
+                            <a
+                              href={inv.paymentLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 text-center px-3 py-2 bg-[#112A1F] text-[#9FE870] text-[11px] font-semibold rounded-lg"
+                            >
+                              Pay
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider font-semibold text-slate-600">
@@ -363,6 +456,11 @@ export default async function PublicStatementPage(context: {
                             >
                               {inv.invoiceNumber}
                             </Link>
+                            {inv.hasLateFee && (
+                              <span className="ml-2 inline-flex px-2 py-0.5 text-[10px] font-sans font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-full">
+                                Late fee
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-3 text-slate-600 tabular-nums whitespace-nowrap">
                             {formatDate(inv.issueDate) || inv.issueDate}
@@ -422,30 +520,103 @@ export default async function PublicStatementPage(context: {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </section>
         )}
 
         {/* TAB 2: Paid History & Receipts */}
         {activeTab === 'paid' && (
-          <section className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">
-                Paid Invoices &amp; Receipts
-              </h2>
-              <span className="text-xs text-slate-500">
-                {paidInvoices.length}{' '}
-                {paidInvoices.length === 1 ? 'record' : 'records'}
-              </span>
+          <section className="bg-white border border-[#DCE6DF] rounded-2xl shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#DCE6DF] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <h2 className="text-sm font-bold text-[#112A1F]">
+                  Paid Invoices &amp; Receipts
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {paidInvoices.length}{' '}
+                  {paidInvoices.length === 1 ? 'record' : 'records'}
+                  {activePaidYear ? ` in ${activePaidYear}` : ''}
+                </span>
+              </div>
+              {availablePaidYears.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap" aria-label="Filter paid receipts by year">
+                  <Link
+                    href={`${baseHubHref}?tab=paid`}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                      !activePaidYear
+                        ? 'bg-[#112A1F] text-[#9FE870] border-[#112A1F]'
+                        : 'bg-white text-slate-600 border-[#DCE6DF] hover:border-slate-400'
+                    }`}
+                  >
+                    All Years
+                  </Link>
+                  {availablePaidYears.map((yr) => (
+                    <Link
+                      key={yr}
+                      href={`${baseHubHref}?tab=paid&year=${yr}`}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold border transition-colors ${
+                        activePaidYear === yr
+                          ? 'bg-[#112A1F] text-[#9FE870] border-[#112A1F]'
+                          : 'bg-white text-slate-600 border-[#DCE6DF] hover:border-slate-400'
+                      }`}
+                    >
+                      {yr}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
 
             {paidInvoices.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-600">
-                No paid invoices or receipts on file yet.
+                No paid invoices or receipts on file{activePaidYear ? ` for ${activePaidYear}` : ' yet'}.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                <div className="sm:hidden divide-y divide-[#DCE6DF]">
+                  {paidInvoices.map((inv) => {
+                    const invoiceUrl = `/i/${encodeURIComponent(inv.publicToken)}`;
+                    const latestPay =
+                      inv.payments.length > 0
+                        ? inv.payments[inv.payments.length - 1]
+                        : null;
+                    return (
+                      <div key={inv.id} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={invoiceUrl}
+                            className="font-mono font-bold text-[#1A6E35] hover:underline"
+                          >
+                            {inv.invoiceNumber}
+                          </Link>
+                          <span className="inline-flex px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full">
+                            Paid
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>{latestPay ? latestPay.methodLabel : formatDate(inv.issueDate) || inv.issueDate}</span>
+                          <span className="font-mono font-semibold tabular-nums text-emerald-800">
+                            {formatCurrency(
+                              inv.amountPaid > 0 ? inv.amountPaid : inv.grandTotal,
+                              inv.currencyCode,
+                              inv.currencySymbol
+                            )}
+                          </span>
+                        </div>
+                        <Link
+                          href={invoiceUrl}
+                          className="inline-flex w-full items-center justify-center gap-1 px-3 py-2 border border-[#DCE6DF] bg-white text-[#112A1F] text-[11px] font-semibold rounded-lg"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" />
+                          <span>View / PDF</span>
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider font-semibold text-slate-600">
@@ -513,16 +684,17 @@ export default async function PublicStatementPage(context: {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </section>
         )}
 
         {/* TAB 3: Sent Estimates & Quotes */}
         {activeTab === 'estimates' && (
-          <section className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">
+          <section className="bg-white border border-[#DCE6DF] rounded-2xl shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#DCE6DF] flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#112A1F]">
                 Estimates &amp; Quotes
               </h2>
               <span className="text-xs text-slate-500">
@@ -536,7 +708,46 @@ export default async function PublicStatementPage(context: {
                 No estimates or quotes have been shared yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                <div className="sm:hidden divide-y divide-[#DCE6DF]">
+                  {estimates.map((est) => {
+                    const estUrl = `/i/${encodeURIComponent(est.publicToken)}`;
+                    return (
+                      <div key={est.id} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={estUrl}
+                            className="font-mono font-bold text-[#1A6E35] hover:underline"
+                          >
+                            {est.invoiceNumber}
+                          </Link>
+                          {est.estimateApprovedAt ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full">
+                              Approved
+                            </span>
+                          ) : (
+                            <span className="inline-flex px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-full">
+                              Pending Review
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span className="capitalize">{est.documentType}</span>
+                          <span className="font-mono font-semibold tabular-nums text-[#112A1F]">
+                            {formatCurrency(est.grandTotal, est.currencyCode, est.currencySymbol)}
+                          </span>
+                        </div>
+                        <Link
+                          href={estUrl}
+                          className="inline-flex w-full items-center justify-center px-3 py-2 bg-[#112A1F] text-[#9FE870] text-[11px] font-semibold rounded-lg"
+                        >
+                          {est.estimateApprovedAt ? 'View' : 'Review & Sign'}
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider font-semibold text-slate-600">
@@ -598,7 +809,8 @@ export default async function PublicStatementPage(context: {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </section>
         )}

@@ -381,6 +381,9 @@ export default async function PublicInvoicePage(context: {
             estimateSignatureData={invoice.estimateSignatureData}
             estimateSignerTitle={invoice.estimateSignerTitle}
             isVoided={Boolean(invoice.voidedAt || invoice.status === 'Cancelled')}
+            agreementTitle={invoice.agreementTitle}
+            agreementBody={invoice.agreementBody}
+            agreementAcceptedAt={invoice.agreementAcceptedAt}
           />
         ) : invoice.estimateApprovedAt ? (
           <section

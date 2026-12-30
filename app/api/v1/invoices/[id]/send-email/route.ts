@@ -295,6 +295,23 @@ export async function POST(
       return { delivery: inserted, sentTodayAfterReserve: sentToday + 1 };
     });
 
+    let clientHubUrl: string | undefined;
+    if (entitlements.clientHub && record.invoice.clientId) {
+      const [cRow] = await db
+        .select({ statementToken: schema.clients.statementToken })
+        .from(schema.clients)
+        .where(
+          and(
+            eq(schema.clients.organizationId, ctx.organization.id),
+            eq(schema.clients.id, record.invoice.clientId)
+          )
+        )
+        .limit(1);
+      if (cRow?.statementToken) {
+        clientHubUrl = `${appOrigin}/s/${encodeURIComponent(cRow.statementToken)}`;
+      }
+    }
+
     let providerMessageId: string | null;
     try {
       const sent = await sendInvoiceEmail({
@@ -311,6 +328,7 @@ export async function POST(
         pdfBuffer,
         extraAttachments,
         attachmentLinks,
+        clientHubUrl,
       });
       providerMessageId = sent.id;
     } catch (sendErr) {

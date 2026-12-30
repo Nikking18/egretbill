@@ -23,6 +23,9 @@ export interface PublicEstimateApproveCardProps {
   estimateSignatureData?: string | null;
   estimateSignerTitle?: string | null;
   isVoided?: boolean;
+  agreementTitle?: string;
+  agreementBody?: string;
+  agreementAcceptedAt?: string | null;
 }
 
 export function PublicEstimateApproveCard({
@@ -34,7 +37,12 @@ export function PublicEstimateApproveCard({
   estimateSignatureData,
   estimateSignerTitle,
   isVoided = false,
+  agreementTitle,
+  agreementBody,
+  agreementAcceptedAt,
 }: PublicEstimateApproveCardProps) {
+  const hasAgreement = Boolean(agreementBody?.trim());
+  const [agreementChecked, setAgreementChecked] = useState(Boolean(agreementAcceptedAt));
   const [approvedAt, setApprovedAt] = useState<string | null>(estimateApprovedAt ?? null);
   const [approvedBy, setApprovedBy] = useState<string | null>(estimateApprovedBy ?? null);
   const [sigType, setSigType] = useState<'typed' | 'drawn'>(
@@ -169,6 +177,10 @@ export function PublicEstimateApproveCard({
       setError('Please enter your full name to approve.');
       return;
     }
+    if (hasAgreement && !agreementChecked) {
+      setError('Please confirm that you have read and agree to the Scope & Agreement terms.');
+      return;
+    }
 
     let signatureDataPayload: string | undefined;
     if (mode === 'drawn') {
@@ -193,6 +205,7 @@ export function PublicEstimateApproveCard({
           signatureData: signatureDataPayload,
           ...(signerTitle.trim() ? { signerTitle: signerTitle.trim() } : {}),
           ...(signerEmail.trim() ? { signerEmail: signerEmail.trim() } : {}),
+          ...(hasAgreement ? { agreementAccepted: agreementChecked } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -286,6 +299,26 @@ export function PublicEstimateApproveCard({
         </div>
       )}
 
+      {hasAgreement && (
+        <div className="rounded-xl border border-[#DCE6DF] bg-[#F5F8F5] p-4 space-y-2.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#112A1F]">
+            {agreementTitle?.trim() || 'Scope & Agreement'}
+          </p>
+          <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto pr-1">
+            {agreementBody?.trim()}
+          </div>
+          <label className="flex items-start gap-2 pt-2 border-t border-[#DCE6DF] text-xs font-medium text-[#112A1F] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={agreementChecked}
+              onChange={(e) => setAgreementChecked(e.target.checked)}
+              className="mt-0.5 rounded border-slate-300 text-[#112A1F] focus:ring-[#112A1F]"
+            />
+            <span>I have read and agree to the Scope &amp; Agreement terms above.</span>
+          </label>
+        </div>
+      )}
+
       <form onSubmit={(e) => void handleApprove(e)} className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div>
@@ -376,7 +409,7 @@ export function PublicEstimateApproveCard({
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (hasAgreement && !agreementChecked)}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-lg transition-colors shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
