@@ -178,7 +178,16 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     });
     expect(capturedUrls[0]).toContain(DEFAULT_CLOUDFLARE_AI_MODEL);
     expect(capturedBodies[0]).not.toContain('123-45-6789');
-    expect(JSON.parse(capturedBodies[0]).max_tokens).toBe(2400);
+    const reqBody = JSON.parse(capturedBodies[0]) as {
+      max_tokens: number;
+      chat_template_kwargs?: { enable_thinking?: boolean };
+      response_format?: { type?: string; json_schema?: { name?: string; strict?: boolean } };
+    };
+    expect(reqBody.max_tokens).toBe(2400);
+    expect(reqBody.chat_template_kwargs?.enable_thinking).toBe(false);
+    expect(reqBody.response_format?.type).toBe('json_schema');
+    expect(reqBody.response_format?.json_schema?.strict).toBe(true);
+    expect(reqBody.response_format?.json_schema?.name).toBe('extracted_invoice_draft');
 
     // Deterministic preview flags statedTotalRaw ($999) vs computed ($550) mismatch!
     const preview = buildDeterministicPreview(extracted, {
@@ -189,6 +198,71 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     expect(preview.taxTotalMu).toBe(5_000);
     expect(preview.grandTotalMu).toBe(55_000);
     expect(preview.statedVsComputedMismatch).toBe(true);
+
+    // Empty-string optional nullable fields normalize cleanly to null before safeParse
+    setLlmFetchForTests(async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            response: JSON.stringify({
+              clientName: 'Null Check Co',
+              clientEmail: null,
+              clientCompany: null,
+              poNumber: null,
+              currencyCode: '',
+              dueDate: '',
+              paymentTerms: null,
+              taxRatePercent: null,
+              notes: null,
+              statedTotalRaw: null,
+              lineItems: [],
+              fieldConfidenceBps: {},
+              overallConfidenceBps: 9500,
+              isChangeOrder: false,
+            }),
+          },
+        }),
+        { status: 200 }
+      )
+    );
+    const normalizedDraft = await provider.extractInvoiceDraft({ text: 'test empty strings' });
+    expect(normalizedDraft.currencyCode).toBeNull();
+    expect(normalizedDraft.dueDate).toBeNull();
+
+    // classifyArReply sends strict json_schema + enable_thinking:false and normalizes empty promisedPayDateIso
+    let classifyBody = '';
+    setLlmFetchForTests(async (_url, init) => {
+      classifyBody = String(init?.body ?? '');
+      return new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            response: JSON.stringify({
+              intent: 'promise_to_pay',
+              promisedPayDateIso: '',
+              confidenceBps: 9200,
+              summary: 'Client plans to pay soon.',
+              suggestedReplyText: 'Thanks for the update!',
+            }),
+          },
+        }),
+        { status: 200 }
+      );
+    });
+    const classified = await provider.classifyArReply({
+      text: 'We will pay shortly.',
+      invoiceNumber: 'INV-9',
+    });
+    expect(classified.promisedPayDateIso).toBeNull();
+    const parsedClassifyReq = JSON.parse(classifyBody) as {
+      chat_template_kwargs?: { enable_thinking?: boolean };
+      response_format?: { type?: string; json_schema?: { name?: string; strict?: boolean } };
+    };
+    expect(parsedClassifyReq.chat_template_kwargs?.enable_thinking).toBe(false);
+    expect(parsedClassifyReq.response_format?.type).toBe('json_schema');
+    expect(parsedClassifyReq.response_format?.json_schema?.strict).toBe(true);
+    expect(parsedClassifyReq.response_format?.json_schema?.name).toBe('classified_ar_reply');
 
     // Strict Zod rejects unexpected extra fields
     setLlmFetchForTests(async () =>

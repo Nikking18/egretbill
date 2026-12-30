@@ -29,6 +29,7 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const DELIVERY_STATUS_RANK: Record<string, number> = {
   sent: 1,

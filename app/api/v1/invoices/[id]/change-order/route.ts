@@ -18,6 +18,7 @@ import { requireOrgContext } from '../../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const ChangeOrderSchema = z.object({
   scopeText: z.string().trim().min(5, 'Describe the extra work or scope change.').max(6_000),

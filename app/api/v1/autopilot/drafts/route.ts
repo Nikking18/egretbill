@@ -16,6 +16,7 @@ import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const CreatePasteDraftSchema = z.object({
   rawText: z.string().trim().min(5, 'Paste an email or job notes to draft an invoice.').max(12_000),
