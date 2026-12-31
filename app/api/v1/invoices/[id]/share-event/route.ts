@@ -81,31 +81,33 @@ export async function POST(
       );
     }
 
-    const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
-    const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
-    if (
-      requiresDualApproval(
-        dualPolicy,
-        inv.grandTotalMu,
-        inv.issuerSnapshot?.documentType,
-        inv.currencyCode,
-        defaultCurrencyCode
-      )
-    ) {
-      const latestApprovals = await getLatestInvoiceApprovals(
-        db,
-        ctx.organization.id,
-        [inv.id]
-      );
-      const approvalCheck = checkDualApprovalForSend({
-        policy: dualPolicy,
-        invoice: inv,
-        defaultCurrencyCode,
-        lineItems: record.lineItems,
-        latestApproval: latestApprovals.get(inv.id),
-      });
-      if (!approvalCheck.ok) {
-        throw new ApiError(403, 'forbidden', approvalCheck.reason);
+    if (ctx.effectivePlan === 'business') {
+      const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+      const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
+      if (
+        requiresDualApproval(
+          dualPolicy,
+          inv.grandTotalMu,
+          inv.issuerSnapshot?.documentType,
+          inv.currencyCode,
+          defaultCurrencyCode
+        )
+      ) {
+        const latestApprovals = await getLatestInvoiceApprovals(
+          db,
+          ctx.organization.id,
+          [inv.id]
+        );
+        const approvalCheck = checkDualApprovalForSend({
+          policy: dualPolicy,
+          invoice: inv,
+          defaultCurrencyCode,
+          lineItems: record.lineItems,
+          latestApproval: latestApprovals.get(inv.id),
+        });
+        if (!approvalCheck.ok) {
+          throw new ApiError(403, 'forbidden', approvalCheck.reason);
+        }
       }
     }
 

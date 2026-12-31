@@ -562,6 +562,12 @@ export class DodoBillingProvider implements BillingProvider {
             rawSummary: { paymentId: payment.payment_id },
           };
         }
+        const amountCents =
+          typeof payment.total_amount === 'number'
+            ? payment.total_amount
+            : typeof payment.settlement_amount === 'number'
+              ? payment.settlement_amount
+              : null;
         return {
           id: eventId,
           provider: 'dodo',
@@ -570,9 +576,11 @@ export class DodoBillingProvider implements BillingProvider {
           organizationId,
           customerId: payment.customer?.customer_id || null,
           subscriptionId,
+          amountCents,
           eventTimestamp: parseIsoDate(event.timestamp),
           rawSummary: {
             paymentId: payment.payment_id,
+            ...(amountCents !== null ? { amountCents } : {}),
             ...(subscriptionId ? { subscriptionId } : {}),
           },
         };

@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { formatUsdCents } from '../../lib/billing/plans';
 import { formatCurrency } from '../../lib/calculations';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 interface OverviewResponse {
   adminEmail: string;
@@ -571,21 +572,15 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
   const [actionToast, setActionToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
     null
   );
-
-  useEffect(() => {
-    if (!managingOrg) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (pendingConfirm) {
-          setPendingConfirm(null);
-        } else {
-          setManagingOrg(null);
-        }
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [managingOrg, pendingConfirm]);
+  const manageOrgDialogRef = useRef<HTMLDivElement>(null);
+  const closeManageOrgModal = useCallback(() => {
+    if (pendingConfirm) {
+      setPendingConfirm(null);
+    } else {
+      setManagingOrg(null);
+    }
+  }, [pendingConfirm]);
+  useDialogA11y(Boolean(managingOrg), closeManageOrgModal, manageOrgDialogRef);
 
   const applyTelemetrySnapshot = useCallback((snapshot: TelemetryFetchResult) => {
     if (snapshot.authRedirect) {
@@ -2394,9 +2389,12 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
       {/* Founder Support Action Modal */}
       {managingOrg && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          ref={manageOrgDialogRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 focus:outline-none"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="admin-manage-org-title"
           onClick={(e) => {
             if (e.target === e.currentTarget) setManagingOrg(null);
           }}
@@ -2404,7 +2402,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
           <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 truncate">{managingOrg.name}</h3>
+                <h3 id="admin-manage-org-title" className="text-sm font-bold text-slate-900 truncate">{managingOrg.name}</h3>
                 <p className="text-[11px] text-slate-500 truncate">{managingOrg.ownerEmail}</p>
               </div>
               <button

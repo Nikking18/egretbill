@@ -1,18 +1,22 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { getEffectivePlan } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { getDb } from '../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
   mergeDualApprovalMetadata,
   parseDualApprovalPolicy,
 } from '../../../../../lib/server/dualApproval';
 import {
+  ApiError,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
   parseJsonBody,
 } from '../../../../../lib/server/http';
+import { toMinorUnits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
@@ -73,18 +77,27 @@ export async function PATCH(req: Request) {
     });
 
     const input = await parseJsonBody(req, UpdateApprovalPolicySchema, 4_000);
+    if (input.enabled && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Dual Approval policies are included in the Business plan. Upgrade to Business to customize approval thresholds.'
+      );
+    }
     const db = getDb();
 
     const updatedPolicy = await db.transaction(async (tx) => {
-      const [org] = await tx
-        .select({
-          id: schema.organization.id,
-          metadata: schema.organization.metadata,
-        })
-        .from(schema.organization)
-        .where(eq(schema.organization.id, ctx.organization.id))
-        .for('update')
-        .limit(1);
+      const org = await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
+      if (!org) {
+        throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+      if (input.enabled && getEffectivePlan(org) !== 'business') {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Dual Approval policies are included in the Business plan. Upgrade to Business to customize approval thresholds.'
+        );
+      }
 
       const [profileRow] = await tx
         .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
@@ -96,13 +109,7 @@ export async function PATCH(req: Request) {
           )
         )
         .limit(1);
-      const current = parseDualApprovalPolicy(org?.metadata);
-      const nextThresholdMu =
-        input.thresholdMu !== undefined
-          ? input.thresholdMu
-          : input.thresholdDollars !== undefined
-            ? Math.round(input.thresholdDollars * 100)
-            : current.thresholdMu;
+      const current = parseDualApprovalPolicy(org.metadata);
       const nextCurrencyCode = (
         input.currencyCode ||
         current.currencyCode ||
@@ -111,6 +118,12 @@ export async function PATCH(req: Request) {
       )
         .trim()
         .toUpperCase();
+      const nextThresholdMu =
+        input.thresholdMu !== undefined
+          ? input.thresholdMu
+          : input.thresholdDollars !== undefined
+            ? toMinorUnits(input.thresholdDollars, nextCurrencyCode)
+            : current.thresholdMu;
 
       const nextPolicy = {
         enabled: input.enabled,
@@ -119,7 +132,7 @@ export async function PATCH(req: Request) {
           input.requireDifferentApprover ?? current.requireDifferentApprover,
         currencyCode: nextCurrencyCode,
       };
-      const nextMetadata = mergeDualApprovalMetadata(org?.metadata, nextPolicy);
+      const nextMetadata = mergeDualApprovalMetadata(org.metadata, nextPolicy);
 
       await tx
         .update(schema.organization)

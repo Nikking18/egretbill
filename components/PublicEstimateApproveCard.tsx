@@ -26,6 +26,7 @@ export interface PublicEstimateApproveCardProps {
   agreementTitle?: string;
   agreementBody?: string;
   agreementAcceptedAt?: string | null;
+  expectedUpdatedAt?: string | null;
 }
 
 export function PublicEstimateApproveCard({
@@ -40,6 +41,7 @@ export function PublicEstimateApproveCard({
   agreementTitle,
   agreementBody,
   agreementAcceptedAt,
+  expectedUpdatedAt,
 }: PublicEstimateApproveCardProps) {
   const hasAgreement = Boolean(agreementBody?.trim());
   const [agreementChecked, setAgreementChecked] = useState(Boolean(agreementAcceptedAt));
@@ -206,6 +208,7 @@ export function PublicEstimateApproveCard({
           ...(signerTitle.trim() ? { signerTitle: signerTitle.trim() } : {}),
           ...(signerEmail.trim() ? { signerEmail: signerEmail.trim() } : {}),
           ...(hasAgreement ? { agreementAccepted: agreementChecked } : {}),
+          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {

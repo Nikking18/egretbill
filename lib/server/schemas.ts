@@ -13,6 +13,7 @@ function isValidIsoCalendarDate(raw: string): boolean {
 }
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SINGLE_EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
 
 export function sanitizeSafeUrl(
@@ -230,7 +231,20 @@ export const InvoiceWriteSchema = z
     clientId: z.string().max(100).nullable().optional(),
     clientName: str(200),
     clientCompany: str(200),
-    clientEmail: str(320),
+    clientEmail: z
+      .string()
+      .max(320)
+      .optional()
+      .default('')
+      .refine(
+        (v) => !CONTROL_CHARS_RE.test(v),
+        'Client email cannot contain line breaks or control characters.'
+      )
+      .transform((v) => v.trim())
+      .refine(
+        (v) => v === '' || SINGLE_EMAIL_RE.test(v),
+        'Client email must be a valid single email address.'
+      ),
     clientPhone: str(60),
     clientTaxId: str(80),
     clientAddress: str(1000),
@@ -339,6 +353,7 @@ export const EstimateApproveSchema = z
       .optional()
       .refine((v) => !v || EMAIL_RE.test(v), 'Invalid signer email address'),
     agreementAccepted: z.boolean().optional(),
+    expectedUpdatedAt: z.string().trim().max(64).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.signatureType === 'drawn') {

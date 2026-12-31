@@ -76,8 +76,12 @@ export function isCustomBusinessProfile(profile: BusinessProfile | null | undefi
   ];
 
   for (const field of strFields) {
-    const val = ((profile[field] as string | undefined) ?? '').trim();
-    const def = ((DEFAULT_BUSINESS_PROFILE[field] as string | undefined) ?? '').trim();
+    let val = ((profile[field] as string | undefined) ?? '').trim();
+    let def = ((DEFAULT_BUSINESS_PROFILE[field] as string | undefined) ?? '').trim();
+    if (field === 'website') {
+      val = val.replace(/\/+$/, '');
+      def = def.replace(/\/+$/, '');
+    }
     if (val !== def) return true;
   }
 

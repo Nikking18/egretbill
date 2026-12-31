@@ -25,6 +25,7 @@ import {
   clearCloudWorkspaceCache,
   warmCloudWorkspaceCache,
 } from '../../../hooks/useRepository';
+import { useDialogA11y } from '../../../hooks/useDialogA11y';
 import {
   BUSINESS_INCLUDED_SEATS,
   MAX_BUSINESS_SEATS,
@@ -43,6 +44,7 @@ import {
 } from '../../../lib/billing/promo';
 import { trackBeginCheckout } from '../../../lib/analytics';
 import { formatSafeDate } from '../../../lib/invoiceDefaults';
+import { currencyMinorDigits } from '../../../lib/server/money';
 import {
   hasPermission,
   isFreeSeatRole,
@@ -243,8 +245,9 @@ export default function TeamSettingsPage() {
         setOrgName(data.organization.name);
         setTargetSeats(Math.max(BUSINESS_INCLUDED_SEATS, data.seats.purchased));
         if (data.dualApproval) {
+          const scale = 10 ** currencyMinorDigits(data.dualApproval.currencyCode || 'USD');
           setDaEnabled(data.dualApproval.enabled);
-          setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
+          setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / scale)));
           setDaRequireDiff(data.dualApproval.requireDifferentApprover);
           if (data.dualApproval.currencyCode) {
             setDaCurrencyCode(data.dualApproval.currencyCode);
@@ -291,8 +294,9 @@ export default function TeamSettingsPage() {
           setOrgName(data.organization.name);
           setTargetSeats(Math.max(BUSINESS_INCLUDED_SEATS, data.seats.purchased));
           if (data.dualApproval) {
+            const scale = 10 ** currencyMinorDigits(data.dualApproval.currencyCode || 'USD');
             setDaEnabled(data.dualApproval.enabled);
-            setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
+            setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / scale)));
             setDaRequireDiff(data.dualApproval.requireDifferentApprover);
             if (data.dualApproval.currencyCode) {
               setDaCurrencyCode(data.dualApproval.currencyCode);
@@ -405,8 +409,10 @@ export default function TeamSettingsPage() {
         });
       } else {
         if (data.dualApproval) {
+          const scale =
+            10 ** currencyMinorDigits(data.dualApproval.currencyCode || daCurrencyCode || 'USD');
           setDaEnabled(data.dualApproval.enabled);
-          setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
+          setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / scale)));
           setDaRequireDiff(data.dualApproval.requireDifferentApprover);
           if (data.dualApproval.currencyCode) {
             setDaCurrencyCode(data.dualApproval.currencyCode);
@@ -553,6 +559,8 @@ export default function TeamSettingsPage() {
     }
   };
 
+  const removeDialogRef = useRef<HTMLDivElement>(null);
+
   const closeRemoveDialog = useCallback(() => {
     if (removingMember) return;
     setPendingRemoveMember(null);
@@ -562,18 +570,12 @@ export default function TeamSettingsPage() {
     }
   }, [removingMember]);
 
+  useDialogA11y(Boolean(pendingRemoveMember), closeRemoveDialog, removeDialogRef);
+
   useEffect(() => {
     if (!pendingRemoveMember) return;
     cancelRemoveBtnRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeRemoveDialog();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [pendingRemoveMember, closeRemoveDialog]);
+  }, [pendingRemoveMember]);
 
   const handleConfirmRemoveMember = async () => {
     if (!pendingRemoveMember) return;
@@ -1471,6 +1473,8 @@ export default function TeamSettingsPage() {
 
       {pendingRemoveMember && (
         <div
+          ref={removeDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-remove-member-title"
@@ -1478,7 +1482,7 @@ export default function TeamSettingsPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget) closeRemoveDialog();
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 focus:outline-none"
         >
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
             <div className="space-y-1.5">

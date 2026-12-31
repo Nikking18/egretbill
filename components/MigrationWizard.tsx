@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from '../lib/i18n/LanguageContext';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { BACKUP_SCHEMA_VERSION } from '../lib/autoBackup';
 import { DEFAULT_BUSINESS_PROFILE } from '../lib/storage';
 import type { LocalDataDetectionResult } from '../lib/localDataDetect';
@@ -67,16 +68,16 @@ export function MigrationWizard({
   const [showRenamedList, setShowRenamedList] = useState<boolean>(false);
   const [isFinishing, setIsFinishing] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (!isOpen || step === 'importing' || step === 'success') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDismiss();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [isOpen, step, onDismiss]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogVisible = Boolean(isOpen && localData && localData.hasRealData);
+  const handleDialogClose = useCallback(() => {
+    if (step === 'importing' || step === 'success') return;
+    onDismiss();
+  }, [step, onDismiss]);
 
-  if (!isOpen || !localData || !localData.hasRealData) return null;
+  useDialogA11y(dialogVisible, handleDialogClose, dialogRef);
+
+  if (!dialogVisible || !localData) return null;
 
   const buildPayload = (): ImportBackupInput => ({
     version: BACKUP_SCHEMA_VERSION,
@@ -186,10 +187,12 @@ export function MigrationWizard({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="migration-wizard-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4 overflow-y-auto font-sans"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4 overflow-y-auto font-sans focus:outline-none"
     >
       <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-2xl relative space-y-5 my-auto">
         {step !== 'importing' && step !== 'success' && (

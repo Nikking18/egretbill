@@ -175,16 +175,19 @@ describe('Milestone M3: App UX, Auth-Gating, Portals & Confirmation Dialogs', ()
     expect(privacyHtml).toContain('role="dialog"');
     expect(privacyHtml).toContain('aria-modal="true"');
 
+    const dialogHookSrc = readFileSync(path.join(REPO_ROOT, 'hooks/useDialogA11y.ts'), 'utf8');
+    expect(dialogHookSrc).toContain("e.key === 'Escape'");
+
     const privacySrc = readFileSync(path.join(REPO_ROOT, 'components/PrivacyBanner.tsx'), 'utf8');
     expect(privacySrc).toContain('confirm-clear-local-title');
-    expect(privacySrc).toContain("e.key !== 'Escape'");
+    expect(privacySrc).toContain('useDialogA11y(');
     expect(privacySrc).toContain('cancelClearBtnRef.current?.focus()');
 
     const teamSrc = readFileSync(path.join(REPO_ROOT, 'app/settings/team/page.tsx'), 'utf8');
     expect(teamSrc).toContain('role="dialog"');
     expect(teamSrc).toContain('aria-modal="true"');
     expect(teamSrc).toContain('confirm-remove-member-title');
-    expect(teamSrc).toContain("e.key === 'Escape'");
+    expect(teamSrc).toContain('useDialogA11y(');
     expect(teamSrc).toContain('cancelRemoveBtnRef.current?.focus()');
   });
 

@@ -212,9 +212,28 @@ export function ReceiptDocument(props: ReceiptDocumentProps) {
   );
 }
 
+const PDF_RENDER_TIMEOUT_MS = 25_000;
+
+async function renderToBufferWithTimeout(
+  element: Parameters<typeof renderToBuffer>[0],
+  timeoutMs = PDF_RENDER_TIMEOUT_MS
+): Promise<Buffer> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`PDF rendering timed out after ${timeoutMs}ms.`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([renderToBuffer(element), timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function renderPaymentReceiptPdf(
   props: ReceiptDocumentProps
 ): Promise<Buffer> {
   registerPdfFonts();
-  return renderToBuffer(<ReceiptDocument {...props} />);
+  return renderToBufferWithTimeout(<ReceiptDocument {...props} />);
 }

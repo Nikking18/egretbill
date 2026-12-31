@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, FileText, Loader2, Save } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileText, Loader2, Save, Trash2 } from 'lucide-react';
 
 interface AgreementTemplateDto {
   id: string;
@@ -110,6 +110,33 @@ export function EstimateAgreementPanel({
     }
   };
 
+  const handleDeleteTemplate = async (templateId: string) => {
+    const target = saved.find((t) => t.id === templateId);
+    if (!target) return;
+    setError(null);
+    setFeedback(null);
+    const nextTemplates = saved.filter((t) => t.id !== templateId);
+    setSaving(true);
+    try {
+      const res = await fetch('/api/v1/agreements/templates', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templates: nextTemplates }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        throw new Error(json.message || 'Could not remove agreement template.');
+      }
+      setSaved(nextTemplates);
+      setFeedback(`Removed "${target.name}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove agreement template.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <section className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <button
@@ -152,29 +179,67 @@ export function EstimateAgreementPanel({
           )}
 
           {allTemplates.length > 0 && (
-            <div className="space-y-1">
-              <label htmlFor="agreement-template-picker" className="block font-semibold text-slate-700">
-                Insert Template
-              </label>
-              <select
-                id="agreement-template-picker"
-                defaultValue=""
-                onChange={(e) => {
-                  const picked = allTemplates.find((t) => t.id === e.target.value);
-                  if (picked) {
-                    onChange({ agreementTitle: picked.title, agreementBody: picked.body });
-                    setFeedback(`Loaded "${picked.name}".`);
-                  }
-                }}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
-              >
-                <option value="">Choose a starter or saved template...</option>
-                {allTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <label htmlFor="agreement-template-picker" className="block font-semibold text-slate-700">
+                  Insert Template
+                </label>
+                <select
+                  id="agreement-template-picker"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const picked = allTemplates.find((t) => t.id === e.target.value);
+                    if (picked) {
+                      onChange({ agreementTitle: picked.title, agreementBody: picked.body });
+                      setFeedback(`Loaded "${picked.name}".`);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                >
+                  <option value="">Choose a starter or saved template...</option>
+                  {allTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {saved.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                    <span>Saved custom templates ({saved.length}/10)</span>
+                  </div>
+                  <ul className="flex flex-wrap gap-1.5">
+                    {saved.map((tpl) => (
+                      <li
+                        key={tpl.id}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white pl-2.5 pr-1 py-1 text-[11px] text-slate-800"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChange({ agreementTitle: tpl.title, agreementBody: tpl.body });
+                            setFeedback(`Loaded "${tpl.name}".`);
+                          }}
+                          className="font-medium hover:underline cursor-pointer"
+                        >
+                          {tpl.name}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleDeleteTemplate(tpl.id)}
+                          aria-label={`Delete template ${tpl.name}`}
+                          title={`Delete template ${tpl.name}`}
+                          className="p-1 rounded text-slate-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 

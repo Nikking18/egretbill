@@ -4,7 +4,12 @@ import {
   buildInteractiveEmailActionBlockText,
   extractPublicTokenFromHostedUrl,
 } from './clientActions';
-import { getResendClient, sanitizeEmailHeaderValue, withResendTimeout } from './email';
+import {
+  assertSingleRecipientEmail,
+  getResendClient,
+  sanitizeEmailHeaderValue,
+  withResendTimeout,
+} from './email';
 import { sanitizeSafeUrl } from './schemas';
 
 export type DefaultReminderBucket = '-3d' | '+1d' | '+7d' | '+14d';
@@ -35,8 +40,15 @@ function resolveFromAddress(businessName: string): string {
   const legacy = process.env.EMAIL_FROM_INVOICES?.trim();
   if (legacy) return sanitizeEmailHeaderValue(legacy, 200);
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
-  const safeBizDisplay = sanitizeHeaderText(businessName).replace(/["<>\\]/g, '').slice(0, 60) || 'Business';
-  return sanitizeEmailHeaderValue(`${safeBizDisplay} via EgretBill <invoices@${fromDomain}>`, 200);
+  const safeBizDisplay =
+    sanitizeHeaderText(businessName)
+      .replace(/["<>\\\r\n\t\u0000-\u001F\u007F]+/g, '')
+      .trim()
+      .slice(0, 60) || 'Business';
+  return sanitizeEmailHeaderValue(
+    `"${safeBizDisplay} via EgretBill" <invoices@${fromDomain}>`,
+    200
+  );
 }
 
 function interpolateReminderTemplate(
@@ -154,6 +166,7 @@ export async function sendReminderEmail(params: {
   bodyTemplate?: string;
   clientHubUrl?: string;
 }): Promise<ArEmailSendResult> {
+  const safeTo = assertSingleRecipientEmail(params.to, 'AR reminder email');
   const safeBiz = sanitizeHeaderText(params.businessName || 'Your Vendor', 'Your Vendor');
   const safeInvNo = sanitizeHeaderText(params.invoiceNumber, 'Invoice');
   const safeAmount = sanitizeHeaderText(params.amountFormatted, '');
@@ -199,7 +212,7 @@ export async function sendReminderEmail(params: {
     }
     const devId = `dev_rem_${Date.now()}`;
     console.info(
-      `[email][dev-reminder] bucket=${params.bucket} to=${params.to} subject="${copy.subject}" url=${safeHostedUrl}`
+      `[email][dev-reminder] bucket=${params.bucket} to=${safeTo} subject="${copy.subject}" url=${safeHostedUrl}`
     );
     return { id: devId, delivered: true, simulated: true };
   }
@@ -280,7 +293,7 @@ export async function sendReminderEmail(params: {
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from,
-      to: params.to,
+      to: safeTo,
       replyTo: safeReplyTo || undefined,
       subject: sanitizeEmailHeaderValue(copy.subject, 220),
       tags: [{ name: 'category', value: 'invoice_delivery' }],
@@ -310,6 +323,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
   pdfFilename?: string;
   pdfBuffer?: Buffer;
 }): Promise<ArEmailSendResult> {
+  const safeTo = assertSingleRecipientEmail(params.to, 'recurring invoice email');
   const safeBiz = sanitizeHeaderText(params.businessName || 'Your Vendor', 'Your Vendor');
   const safeInvNo = sanitizeHeaderText(params.invoiceNumber, 'Invoice');
   const safeAmount = sanitizeHeaderText(params.amountFormatted, '');
@@ -336,7 +350,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
     }
     const devId = `dev_rec_${Date.now()}`;
     console.info(
-      `[email][dev-recurring] to=${params.to} subject="${subject}" url=${safeHostedUrl}`
+      `[email][dev-recurring] to=${safeTo} subject="${subject}" url=${safeHostedUrl}`
     );
     return { id: devId, delivered: true, simulated: true };
   }
@@ -397,7 +411,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from,
-      to: params.to,
+      to: safeTo,
       replyTo: safeReplyTo || undefined,
       subject: sanitizeEmailHeaderValue(subject, 220),
       tags: [{ name: 'category', value: 'invoice_delivery' }],

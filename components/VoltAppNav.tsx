@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Bot,
@@ -28,6 +28,7 @@ import {
 import { useAuthBridge } from './AuthBridgeProvider';
 import { BrandMark } from './BrandMark';
 import { clearCloudWorkspaceCache, warmCloudWorkspaceCache } from '../hooks/useRepository';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -193,7 +194,10 @@ export function VoltAppSidebar({
   const [signingOut, setSigningOut] = useState(false);
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
   const drawerTriggerBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
   const hadDrawerOpenRef = useRef(false);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  useDialogA11y(drawerOpen, closeDrawer, mobileDrawerRef);
 
   const isMoreExpanded = moreOpen;
   const resolvedWorkspaceCount =
@@ -306,16 +310,9 @@ export function VoltAppSidebar({
       const prevOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
       const raf = window.requestAnimationFrame(() => drawerCloseBtnRef.current?.focus());
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          setDrawerOpen(false);
-        }
-      };
-      window.addEventListener('keydown', onKeyDown);
       return () => {
         window.cancelAnimationFrame(raf);
         document.body.style.overflow = prevOverflow;
-        window.removeEventListener('keydown', onKeyDown);
       };
     }
     if (hadDrawerOpenRef.current) {
@@ -722,7 +719,9 @@ export function VoltAppSidebar({
 
           {drawerOpen && (
             <div
-              className="no-print fixed inset-0 z-50 lg:hidden flex"
+              ref={mobileDrawerRef}
+              tabIndex={-1}
+              className="no-print fixed inset-0 z-50 lg:hidden flex focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-label="Workspace menu"
@@ -738,7 +737,7 @@ export function VoltAppSidebar({
                     <Link
                       href="/"
                       onClick={() => setDrawerOpen(false)}
-                      className="inline-flex items-center gap-2.5 text-white"
+                      className="inline-flex items-center gap-2.5 text-white focus-visible:outline-[#9FE870]"
                     >
                       <BrandMark variant="dark" size={26} />
                       <span className="font-display text-[17px] font-bold tracking-[-0.03em] leading-none">
@@ -750,7 +749,7 @@ export function VoltAppSidebar({
                       type="button"
                       onClick={() => setDrawerOpen(false)}
                       aria-label="Close workspace menu"
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#CBE0D2] hover:text-white hover:bg-white/10 cursor-pointer"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#CBE0D2] hover:text-white hover:bg-white/10 cursor-pointer focus-visible:outline-[#9FE870]"
                     >
                       <X className="w-5 h-5" aria-hidden="true" />
                     </button>
@@ -767,7 +766,7 @@ export function VoltAppSidebar({
                         void handleInstallClick();
                         setDrawerOpen(false);
                       }}
-                      className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] hover:text-white text-xs font-semibold cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border border-white/20 bg-white/10 text-[#CBE0D2] hover:text-white text-xs font-semibold cursor-pointer focus-visible:outline-[#9FE870]"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Install App</span>
@@ -800,7 +799,7 @@ export function VoltAppSidebar({
                           setDrawerOpen(false);
                           void handleSignOut();
                         }}
-                        className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-[#CBE0D2] hover:text-white cursor-pointer disabled:opacity-50"
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-[#CBE0D2] hover:text-white cursor-pointer disabled:opacity-50 focus-visible:outline-[#9FE870]"
                       >
                         <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>

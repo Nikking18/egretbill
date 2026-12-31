@@ -1,4 +1,4 @@
-import { currencyMinorDigits } from './money';
+import { fromMinorUnits, toMinorUnits } from './money';
 import {
   isInvoiceApprovalValid,
   type ApprovalFingerprintInvoice,
@@ -98,21 +98,25 @@ export function requiresDualApproval(
   if (
     policy.enabled !== true ||
     grandTotalMu <= 0 ||
-    grandTotalMu < policy.thresholdMu ||
+    policy.thresholdMu < 0 ||
     (documentType ?? 'invoice') !== 'invoice'
   ) {
     return false;
   }
+  const thresholdCur = (policy.currencyCode || defaultCurrencyCode || 'USD')
+    .trim()
+    .toUpperCase();
   if (invoiceCurrencyCode) {
     const invCur = invoiceCurrencyCode.trim().toUpperCase();
-    const thresholdCur = (policy.currencyCode || defaultCurrencyCode || 'USD')
-      .trim()
-      .toUpperCase();
-    if (invCur !== thresholdCur || currencyMinorDigits(invCur) !== 2) {
+    if (invCur !== thresholdCur) {
       return false;
     }
   }
-  return true;
+  const normalizedThresholdMu = toMinorUnits(
+    fromMinorUnits(policy.thresholdMu, thresholdCur),
+    thresholdCur
+  );
+  return grandTotalMu >= normalizedThresholdMu;
 }
 
 export function checkDualApprovalForSend(params: {

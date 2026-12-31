@@ -103,7 +103,7 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
               key={item.href}
               href={item.href}
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-medium text-[#CBE0D2] hover:text-[#9FE870] hover:bg-white/5 transition-colors"
+              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-medium text-[#CBE0D2] hover:text-[#9FE870] hover:bg-white/5 transition-colors focus-visible:outline-[#9FE870]"
             >
               {item.label}
             </Link>
@@ -112,7 +112,7 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
             <Link
               href="/dashboard"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#9FE870] hover:bg-white/5 transition-colors"
+              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#9FE870] hover:bg-white/5 transition-colors focus-visible:outline-[#9FE870]"
             >
               Open App →
             </Link>
@@ -120,7 +120,7 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
             <Link
               href="/login"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-white hover:text-[#9FE870] hover:bg-white/5 transition-colors"
+              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-semibold text-white hover:text-[#9FE870] hover:bg-white/5 transition-colors focus-visible:outline-[#9FE870]"
             >
               Sign in
             </Link>

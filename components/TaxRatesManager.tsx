@@ -11,6 +11,14 @@ import {
   type TaxRateType,
 } from '../lib/taxRatePresets';
 
+export type TaxCalculationMode = 'exclusive' | 'inclusive' | 'withholding';
+
+const CALCULATION_MODE_LABELS: Record<TaxCalculationMode, string> = {
+  exclusive: 'Exclusive (added on top)',
+  inclusive: 'Inclusive (included in price)',
+  withholding: 'Withholding (deducted from payout)',
+};
+
 export interface TaxRateItem {
   id: string;
   name: string;
@@ -19,6 +27,7 @@ export interface TaxRateItem {
   ratePpm: number;
   ratePercent: number;
   taxType: TaxRateType;
+  calculationMode?: TaxCalculationMode;
   statutoryNote: string;
   isDefault: boolean;
   archivedAt: string | null;
@@ -52,6 +61,7 @@ export function TaxRatesManager({
   const [regionCode, setRegionCode] = useState('');
   const [ratePercent, setRatePercent] = useState('');
   const [taxType, setTaxType] = useState<TaxRateType>('standard');
+  const [calculationMode, setCalculationMode] = useState<TaxCalculationMode>('exclusive');
   const [statutoryNote, setStatutoryNote] = useState('');
   const [isDefault, setIsDefault] = useState(false);
 
@@ -149,6 +159,7 @@ export function TaxRatesManager({
           regionCode: regionCode.trim().toUpperCase(),
           ratePercent: parsedPct,
           taxType,
+          calculationMode,
           statutoryNote: statutoryNote.trim(),
           isDefault,
         }),
@@ -161,11 +172,34 @@ export function TaxRatesManager({
       setRegionCode('');
       setRatePercent('');
       setTaxType('standard');
+      setCalculationMode('exclusive');
       setStatutoryNote('');
       setIsDefault(false);
       await fetchRates();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create tax rate.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateMode = async (id: string, nextMode: TaxCalculationMode) => {
+    if (!editable) return;
+    setBusyId(`mode:${id}`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/tax-rates/${id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ calculationMode: nextMode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.message || 'Could not update calculation mode.');
+      }
+      await fetchRates();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update calculation mode.');
     } finally {
       setBusyId(null);
     }
@@ -246,8 +280,11 @@ export function TaxRatesManager({
       )}
 
       {error && (
-        <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -314,6 +351,16 @@ export function TaxRatesManager({
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                         {TAX_TYPE_LABELS[rate.taxType] ?? rate.taxType}
                       </span>
+                      {rate.calculationMode === 'inclusive' && (
+                        <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                          Inclusive
+                        </span>
+                      )}
+                      {rate.calculationMode === 'withholding' && (
+                        <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Withholding
+                        </span>
+                      )}
                       {rate.isDefault && (
                         <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
                           <Star className="w-2.5 h-2.5 fill-emerald-600" />
@@ -327,7 +374,20 @@ export function TaxRatesManager({
                   </div>
 
                   {editable && (
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        aria-label={`Calculation mode for ${rate.name}`}
+                        disabled={busyId !== null}
+                        value={rate.calculationMode ?? 'exclusive'}
+                        onChange={(e) =>
+                          void handleUpdateMode(rate.id, e.target.value as TaxCalculationMode)
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 focus:outline-none focus:border-slate-900 disabled:opacity-50"
+                      >
+                        <option value="exclusive">Exclusive</option>
+                        <option value="inclusive">Inclusive</option>
+                        <option value="withholding">Withholding</option>
+                      </select>
                       {!rate.isDefault && (
                         <button
                           type="button"
@@ -423,6 +483,23 @@ export function TaxRatesManager({
                 {TAX_RATE_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {TAX_TYPE_LABELS[type]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="tax-rate-calc-mode" className={LABEL_CLS}>
+                Calculation mode
+              </label>
+              <select
+                id="tax-rate-calc-mode"
+                value={calculationMode}
+                onChange={(e) => setCalculationMode(e.target.value as TaxCalculationMode)}
+                className={INPUT_CLS}
+              >
+                {(['exclusive', 'inclusive', 'withholding'] as const).map((modeVal) => (
+                  <option key={modeVal} value={modeVal}>
+                    {CALCULATION_MODE_LABELS[modeVal]}
                   </option>
                 ))}
               </select>

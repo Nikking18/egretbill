@@ -5,7 +5,7 @@ import { renderPaymentReceiptPdf } from '../pdf/ReceiptDocument';
 import { getDb, type AppDb } from './db';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
-import { sendPaymentReceiptEmail } from './email';
+import { normalizeSingleRecipientEmail, sendPaymentReceiptEmail } from './email';
 import { ApiError } from './http';
 import { fromMinorUnits } from './money';
 import { formatPaymentMethodLabel } from './payments';
@@ -118,11 +118,19 @@ export async function dispatchPaymentReceiptEmail(
     };
   }
 
-  const clientEmail = invoice.clientSnapshot?.email?.trim() || '';
-  if (!clientEmail) {
+  const rawClientEmail = invoice.clientSnapshot?.email || '';
+  if (!rawClientEmail.trim()) {
     return {
       receiptSent: false,
       receiptSkippedReason: null,
+      payment,
+    };
+  }
+  const clientEmail = normalizeSingleRecipientEmail(rawClientEmail.trim());
+  if (!clientEmail) {
+    return {
+      receiptSent: false,
+      receiptSkippedReason: 'invalid_recipient_email',
       payment,
     };
   }

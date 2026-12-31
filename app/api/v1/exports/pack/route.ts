@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, notLike } from 'drizzle-orm';
 import {
   serializeClientAnnualSummaryToCsv,
   serializeClientsToCsv,
@@ -109,13 +109,29 @@ export async function GET(req: Request) {
       }),
     ]);
 
+    const excludedInvIds = new Set<string>();
     const filteredRows = invRows.filter((inv) => {
+      const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+      if (
+        inv.voidedAt ||
+        inv.status === 'Cancelled' ||
+        docType === 'quote' ||
+        docType === 'estimate'
+      ) {
+        excludedInvIds.add(inv.id);
+        return false;
+      }
       if (!includeDrafts && inv.status === 'Draft') return false;
       return true;
     });
     const invoiceIds = filteredRows.map((i) => i.id);
 
-    const payConditions = [eq(schema.payments.organizationId, ctx.organization.id)];
+    const payConditions = [
+      eq(schema.payments.organizationId, ctx.organization.id),
+      eq(schema.payments.direction, 'inbound'),
+      eq(schema.payments.status, 'succeeded'),
+      notLike(schema.payments.idempotencyKey, 'deposit_carryover:%'),
+    ];
     if (period.startDate) {
       payConditions.push(
         gte(schema.payments.paidAt, new Date(`${period.startDate}T00:00:00.000Z`))
@@ -332,7 +348,7 @@ export async function GET(req: Request) {
         paymentRows
           .map((p) => p.invoiceId)
           .filter((id): id is string => Boolean(id))
-          .filter((id) => !invMetaById.has(id))
+          .filter((id) => !invMetaById.has(id) && !excludedInvIds.has(id))
       )
     );
     const payInvMetaById = new Map(invMetaById);
@@ -341,6 +357,9 @@ export async function GET(req: Request) {
         .select({
           id: schema.invoices.id,
           invoiceNumber: schema.invoices.invoiceNumber,
+          status: schema.invoices.status,
+          voidedAt: schema.invoices.voidedAt,
+          issuerSnapshot: schema.invoices.issuerSnapshot,
           clientSnapshot: schema.invoices.clientSnapshot,
         })
         .from(schema.invoices)
@@ -351,6 +370,16 @@ export async function GET(req: Request) {
           )
         );
       for (const inv of extraPayInvs) {
+        const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+        if (
+          inv.voidedAt ||
+          inv.status === 'Cancelled' ||
+          docType === 'quote' ||
+          docType === 'estimate'
+        ) {
+          excludedInvIds.add(inv.id);
+          continue;
+        }
         payInvMetaById.set(inv.id, {
           invoiceNumber: inv.invoiceNumber,
           clientName: inv.clientSnapshot?.name || '',
@@ -358,8 +387,12 @@ export async function GET(req: Request) {
       }
     }
 
+    const eligiblePaymentRows = paymentRows.filter(
+      (p) => !p.invoiceId || !excludedInvIds.has(p.invoiceId)
+    );
+
     const paymentsCsv = serializePaymentsToCsv(
-      paymentRows.map((p) => {
+      eligiblePaymentRows.map((p) => {
         const sp = serializePayment(p);
         const meta = p.invoiceId ? payInvMetaById.get(p.invoiceId) : undefined;
         return {

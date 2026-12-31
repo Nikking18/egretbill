@@ -101,6 +101,34 @@ export function sanitizeEmailHeaderValue(
     .slice(0, maxLen);
 }
 
+const STRICT_SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@[^\s@,;<>"'\\()]+\.[^\s@,;<>"'\\()]+$/;
+const HEADER_CONTROL_CHARS_RE = /[\r\n\t\u0000-\u001F\u007F]/;
+
+/**
+ * Validates that a recipient string is strictly a single bare email address
+ * with zero commas, angle brackets, whitespace, or CRLF/control characters.
+ */
+export function normalizeSingleRecipientEmail(
+  raw: string | undefined | null
+): string | null {
+  if (typeof raw !== 'string') return null;
+  if (!raw || raw.length > 254) return null;
+  if (HEADER_CONTROL_CHARS_RE.test(raw) || /\s/.test(raw)) return null;
+  if (!STRICT_SINGLE_EMAIL_RE.test(raw)) return null;
+  return raw;
+}
+
+export function assertSingleRecipientEmail(
+  raw: string | undefined | null,
+  context = 'email'
+): string {
+  const valid = normalizeSingleRecipientEmail(raw);
+  if (!valid) {
+    throw new Error(`Invalid recipient email address for ${context}.`);
+  }
+  return valid;
+}
+
 export interface ForwardInboundResult {
   forwarded: boolean;
   reason?: string;
@@ -582,6 +610,7 @@ export async function sendMagicLinkEmail({
   email: string;
   url: string;
 }): Promise<void> {
+  const safeEmail = assertSingleRecipientEmail(email, 'magic link');
   const safeUrl = sanitizeSafeUrl(url, ['https:', 'http:']);
   if (!safeUrl) {
     throw new Error('Invalid magic link URL.');
@@ -595,13 +624,13 @@ export async function sendMagicLinkEmail({
     }
     const store = (globalThis.__figDevMagicLinks ??= new Map());
     const now = Date.now();
-    store.set(email.toLowerCase().trim(), {
-      email,
+    store.set(safeEmail.toLowerCase(), {
+      email: safeEmail,
       url: safeUrl,
       createdAt: now,
       expiresAt: now + DEV_LINK_TTL_MS,
     });
-    console.info(`\n[auth][dev-magic-link] Sign-in link for ${email}:\n${safeUrl}\n`);
+    console.info(`\n[auth][dev-magic-link] Sign-in link for ${safeEmail}:\n${safeUrl}\n`);
     return;
   }
 
@@ -612,7 +641,7 @@ export async function sendMagicLinkEmail({
   const { error } = await withResendTimeout(
     resend.emails.send({
       from,
-      to: email,
+      to: safeEmail,
       subject: 'Sign in to EgretBill',
       text: `Click this link to sign in to your EgretBill workspace (expires in 10 minutes):\n\n${safeUrl}\n\nIf you didn't request this email, you can safely ignore it.`,
       html: `
@@ -652,6 +681,7 @@ export async function sendTeamInviteEmail({
   role: string;
   inviteUrl: string;
 }): Promise<{ delivered: boolean }> {
+  const safeEmail = assertSingleRecipientEmail(email, 'team invite');
   const safeInviteUrl = sanitizeSafeUrl(inviteUrl, ['https:', 'http:']);
   if (!safeInviteUrl) {
     throw new Error('Invalid team invitation URL.');
@@ -666,13 +696,13 @@ export async function sendTeamInviteEmail({
     }
     const store = (globalThis.__figDevMagicLinks ??= new Map());
     const now = Date.now();
-    store.set(`invite:${email.toLowerCase().trim()}`, {
-      email,
+    store.set(`invite:${safeEmail.toLowerCase()}`, {
+      email: safeEmail,
       url: safeInviteUrl,
       createdAt: now,
       expiresAt: now + DEV_LINK_TTL_MS,
     });
-    console.info(`\n[team][dev-invite] Invitation link for ${email} (${role} @ ${organizationName}):\n${safeInviteUrl}\n`);
+    console.info(`\n[team][dev-invite] Invitation link for ${safeEmail} (${role} @ ${organizationName}):\n${safeInviteUrl}\n`);
     return { delivered: true };
   }
 
@@ -688,7 +718,7 @@ export async function sendTeamInviteEmail({
   const { error } = await withResendTimeout(
     resend.emails.send({
       from,
-      to: email,
+      to: safeEmail,
       subject: sanitizeEmailHeaderValue(
         `${safeInviterHeader} invited you to ${safeOrgHeader} on EgretBill`,
         220
@@ -733,6 +763,7 @@ export async function sendReplyToVerificationEmail(params: {
   businessName: string;
   verifyUrl: string;
 }): Promise<{ delivered: boolean }> {
+  const safeEmail = assertSingleRecipientEmail(params.email, 'Reply-To verification');
   const safeVerifyUrl = sanitizeSafeUrl(params.verifyUrl, ['https:', 'http:']);
   if (!safeVerifyUrl) {
     throw new Error('Invalid verification URL.');
@@ -745,13 +776,13 @@ export async function sendReplyToVerificationEmail(params: {
     }
     const store = (globalThis.__figDevMagicLinks ??= new Map());
     const now = Date.now();
-    store.set(`verify-replyto:${params.email.toLowerCase().trim()}`, {
-      email: params.email,
+    store.set(`verify-replyto:${safeEmail.toLowerCase()}`, {
+      email: safeEmail,
       url: safeVerifyUrl,
       createdAt: now,
       expiresAt: now + DEV_LINK_TTL_MS,
     });
-    console.info(`\n[email][dev-verify-replyto] Verification link for ${params.email}:\n${safeVerifyUrl}\n`);
+    console.info(`\n[email][dev-verify-replyto] Verification link for ${safeEmail}:\n${safeVerifyUrl}\n`);
     return { delivered: true };
   }
 
@@ -763,14 +794,14 @@ export async function sendReplyToVerificationEmail(params: {
   const { error } = await withResendTimeout(
     resend.emails.send({
       from,
-      to: params.email,
+      to: safeEmail,
       subject: 'Verify your business Reply-To email on EgretBill',
-      text: `Confirm that ${params.email} can be used as the Reply-To address when sending invoices for ${params.businessName || 'your workspace'}:\n\n${safeVerifyUrl}\n\nThis link expires in 24 hours.`,
+      text: `Confirm that ${safeEmail} can be used as the Reply-To address when sending invoices for ${params.businessName || 'your workspace'}:\n\n${safeVerifyUrl}\n\nThis link expires in 24 hours.`,
       html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
         <h2 style="margin: 0 0 12px; font-size: 20px;">Verify your Reply-To email</h2>
         <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #374151;">
-          Click below to verify <strong>${escapeHtmlAttr(params.email)}</strong> for sending client invoices from <strong>${safeBiz}</strong>.
+          Click below to verify <strong>${escapeHtmlAttr(safeEmail)}</strong> for sending client invoices from <strong>${safeBiz}</strong>.
         </p>
         <a href="${safeHref}" style="display: inline-block; background: #111827; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 4px; font-weight: 600; font-size: 14px;">
           Verify Email Address
@@ -826,6 +857,7 @@ export async function sendInvoiceEmail(params: {
   attachmentLinks?: InvoiceEmailAttachmentLink[];
   clientHubUrl?: string;
 }): Promise<{ id: string | null }> {
+  const safeTo = assertSingleRecipientEmail(params.to, 'invoice email');
   const apiKey = process.env.RESEND_API_KEY;
   const safeBizDisplay = sanitizeDisplayName(params.businessName);
   const safeInvHeader = sanitizeEmailHeaderValue(params.invoiceNumber, 60) || 'Invoice';
@@ -856,7 +888,7 @@ export async function sendInvoiceEmail(params: {
     }
     const fakeId = `dev_msg_${Date.now()}`;
     console.info(
-      `\n[email][dev-invoice] To: ${params.to} | Reply-To: ${params.replyTo} | Subject: ${subject}\nHosted: ${safeHostedUrl}\nPDF: ${params.pdfFilename} (${params.pdfBuffer.length} bytes)\n`
+      `\n[email][dev-invoice] To: ${safeTo} | Reply-To: ${params.replyTo} | Subject: ${subject}\nHosted: ${safeHostedUrl}\nPDF: ${params.pdfFilename} (${params.pdfBuffer.length} bytes)\n`
     );
     return { id: fakeId };
   }
@@ -865,7 +897,7 @@ export async function sendInvoiceEmail(params: {
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
   const fromAddress = sanitizeEmailHeaderValue(
     process.env.EMAIL_FROM_INVOICES ||
-      `${safeBizDisplay} via EgretBill <invoices@${fromDomain}>`,
+      `"${safeBizDisplay} via EgretBill" <invoices@${fromDomain}>`,
     200
   );
 
@@ -952,7 +984,7 @@ export async function sendInvoiceEmail(params: {
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from: fromAddress,
-      to: params.to,
+      to: safeTo,
       replyTo: safeReplyTo || undefined,
       subject,
       tags: [{ name: 'category', value: 'invoice_delivery' }],
@@ -1035,6 +1067,7 @@ export async function sendPaymentReceiptEmail(params: {
   pdfFilename?: string;
   pdfBuffer?: Buffer;
 }): Promise<{ delivered: boolean; skipped: boolean; id: string | null }> {
+  const safeTo = assertSingleRecipientEmail(params.to, 'payment receipt');
   const apiKey = process.env.RESEND_API_KEY;
   const safeBizDisplay = sanitizeDisplayName(params.businessName);
   const safeInvHeader = sanitizeEmailHeaderValue(params.invoiceNumber, 60) || 'Invoice';
@@ -1057,7 +1090,7 @@ export async function sendPaymentReceiptEmail(params: {
     }
     const devId = `dev_rcpt_${Date.now()}`;
     console.info(
-      `\n[email][dev-receipt] To: ${params.to} | Invoice: ${params.invoiceNumber} | Amount: ${params.paymentAmountFormatted} | Remaining: ${params.remainingBalanceFormatted}\n`
+      `\n[email][dev-receipt] To: ${safeTo} | Invoice: ${params.invoiceNumber} | Amount: ${params.paymentAmountFormatted} | Remaining: ${params.remainingBalanceFormatted}\n`
     );
     return { delivered: true, skipped: true, id: devId };
   }
@@ -1066,7 +1099,7 @@ export async function sendPaymentReceiptEmail(params: {
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
   const fromAddress = sanitizeEmailHeaderValue(
     process.env.EMAIL_FROM_INVOICES ||
-      `${safeBizDisplay} via EgretBill <invoices@${fromDomain}>`,
+      `"${safeBizDisplay} via EgretBill" <invoices@${fromDomain}>`,
     200
   );
 
@@ -1092,7 +1125,7 @@ export async function sendPaymentReceiptEmail(params: {
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from: fromAddress,
-      to: params.to,
+      to: safeTo,
       ...(safeReplyTo ? { replyTo: safeReplyTo } : {}),
       subject,
       text: textLines.join('\n'),

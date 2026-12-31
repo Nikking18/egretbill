@@ -1,4 +1,4 @@
-import { eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
@@ -73,6 +73,20 @@ export async function POST(
       if (!voided) {
         throw new ApiError(409, 'already_voided', 'This invoice has already been voided.');
       }
+
+      // Release any time entries linked to this invoice so they can be re-billed
+      await tx
+        .update(schema.timeEntries)
+        .set({
+          billedInvoiceId: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            eq(schema.timeEntries.billedInvoiceId, validId)
+          )
+        );
 
       await writeAuditLog(
         {

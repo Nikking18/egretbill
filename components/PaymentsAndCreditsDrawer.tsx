@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -10,7 +10,9 @@ import {
   ReceiptText,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatCurrency } from '../lib/calculations';
+import { currencyMinorDigits, fromMinorUnits, toMinorUnits } from '../lib/server/money';
 
 export interface DrawerInvoiceSummary {
   id: string;
@@ -112,6 +114,9 @@ export function PaymentsAndCreditsDrawer({
   const [creditReason, setCreditReason] = useState<string>('');
   const [prevSessionKey, setPrevSessionKey] = useState<string>('');
   const [prevFormKey, setPrevFormKey] = useState<string>('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y(open, onClose, dialogRef);
 
   const sessionKey = open ? invoice.id : '';
   if (sessionKey !== prevSessionKey) {
@@ -200,22 +205,16 @@ export function PaymentsAndCreditsDrawer({
     };
   }, [open, invoice.id]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const isVoided = Boolean(invoice.voidedAt || invoice.status === 'Cancelled');
   const isEstimateLike =
     invoice.documentType === 'quote' || invoice.documentType === 'estimate';
+  const currencyCode = (invoice.currencyCode || 'USD').trim().toUpperCase() || 'USD';
+  const minorDigits = currencyMinorDigits(currencyCode);
+  const amountStep = minorDigits === 0 ? '1' : minorDigits === 3 ? '0.001' : '0.01';
   const money = (val: number) =>
-    formatCurrency(val, invoice.currencyCode || 'USD', invoice.currencySymbol || '$');
+    formatCurrency(val, currencyCode, invoice.currencySymbol || '$');
 
   const handleQuickOffPlatformPaid = async (
     quickMethod: 'interac' | 'zelle' | 'check',
@@ -268,6 +267,15 @@ export function PaymentsAndCreditsDrawer({
       setError('Enter a valid payment amount greater than zero.');
       return;
     }
+    const roundedBack = fromMinorUnits(toMinorUnits(numeric, currencyCode), currencyCode);
+    if (Math.abs(numeric - roundedBack) > 1e-9) {
+      setError(
+        minorDigits === 0
+          ? `${currencyCode} payments must be a whole number.`
+          : `Enter an amount with at most ${minorDigits} decimal places.`
+      );
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -316,6 +324,15 @@ export function PaymentsAndCreditsDrawer({
     const numeric = Number(creditAmount);
     if (!Number.isFinite(numeric) || numeric <= 0) {
       setError('Enter a valid credit note amount greater than zero.');
+      return;
+    }
+    const roundedBack = fromMinorUnits(toMinorUnits(numeric, currencyCode), currencyCode);
+    if (Math.abs(numeric - roundedBack) > 1e-9) {
+      setError(
+        minorDigits === 0
+          ? `${currencyCode} credits must be a whole number.`
+          : `Enter an amount with at most ${minorDigits} decimal places.`
+      );
       return;
     }
     if (creditReason.trim().length < 3) {
@@ -391,6 +408,7 @@ export function PaymentsAndCreditsDrawer({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex justify-end"
       role="dialog"
       aria-modal="true"
@@ -554,8 +572,8 @@ export function PaymentsAndCreditsDrawer({
                   Amount ({invoice.currencyCode})
                   <input
                     type="number"
-                    step="0.01"
-                    min="0.01"
+                    step={amountStep}
+                    min={amountStep}
                     value={paymentAmount}
                     onChange={(e) => {
                       setPaymentAmount(e.target.value);
@@ -644,12 +662,12 @@ export function PaymentsAndCreditsDrawer({
                 Credit Amount ({invoice.currencyCode})
                 <input
                   type="number"
-                  step="0.01"
-                  min="0.01"
+                  step={amountStep}
+                  min={amountStep}
                   max={invoice.balanceDue}
                   value={creditAmount}
                   onChange={(e) => setCreditAmount(e.target.value)}
-                  placeholder="0.00"
+                  placeholder={minorDigits === 0 ? '0' : minorDigits === 3 ? '0.000' : '0.00'}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-500/30"
                   required
                 />

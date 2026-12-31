@@ -66,9 +66,9 @@ export function parseDurationInput(raw: string | number): number | null {
 }
 
 export function computeTimeEntryAmountMu(durationMinutes: number, hourlyRateMu: number): number {
-  const mins = Math.max(0, Math.round(durationMinutes || 0));
   const rate = Math.max(0, Math.round(hourlyRateMu || 0));
-  return Math.round((mins * rate) / 60);
+  const quantityMilli = minutesToQuantityMilli(durationMinutes);
+  return Math.round((quantityMilli * rate) / 1000);
 }
 
 export function minutesToQuantityMilli(durationMinutes: number): number {
@@ -368,6 +368,7 @@ export async function convertTimeEntriesToInvoice(
 
   return db.transaction(async (tx) => {
     const scoped = withOrgScope(ctx.organization.id, tx);
+    await scoped.lockOrgForUpdate();
     const rows = await tx
       .select()
       .from(schema.timeEntries)
@@ -449,17 +450,23 @@ export async function convertTimeEntriesToInvoice(
     if (groupBy === 'by_project') {
       const grouped = new Map<
         string,
-        { label: string; totalMinutes: number; hourlyRateMu: number }
+        { label: string; totalMinutes: number; totalQuantityMilli: number; hourlyRateMu: number }
       >();
       for (const r of rows) {
         const label = r.projectName.trim() || 'Tracked Time';
         const key = `${label}::${r.hourlyRateMu}`;
-        const bucket = grouped.get(key) ?? { label, totalMinutes: 0, hourlyRateMu: r.hourlyRateMu };
+        const bucket = grouped.get(key) ?? {
+          label,
+          totalMinutes: 0,
+          totalQuantityMilli: 0,
+          hourlyRateMu: r.hourlyRateMu,
+        };
         bucket.totalMinutes += r.durationMinutes;
+        bucket.totalQuantityMilli += minutesToQuantityMilli(r.durationMinutes);
         grouped.set(key, bucket);
       }
       for (const bucket of grouped.values()) {
-        const quantityMilli = minutesToQuantityMilli(bucket.totalMinutes);
+        const quantityMilli = bucket.totalQuantityMilli;
         const lineTotalMu = Math.round((quantityMilli * bucket.hourlyRateMu) / 1000);
         lineSpecs.push({
           description: `${bucket.label} (${formatDurationLabel(bucket.totalMinutes)})`,

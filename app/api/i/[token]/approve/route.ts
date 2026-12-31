@@ -90,6 +90,17 @@ export async function POST(
         );
       }
 
+      if (input.expectedUpdatedAt !== undefined) {
+        const expectedMs = Date.parse(input.expectedUpdatedAt);
+        if (!Number.isFinite(expectedMs) || expectedMs !== row.invoice.updatedAt.getTime()) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'This quote or estimate was updated after you opened it. Please refresh the page to review the latest pricing and terms before approving.'
+          );
+        }
+      }
+
       const hasAgreement = Boolean(row.invoice.issuerSnapshot?.agreementBody?.trim());
       if (hasAgreement && input.agreementAccepted !== true) {
         throw new ApiError(

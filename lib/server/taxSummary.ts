@@ -296,6 +296,42 @@ export async function computeCraGstCliff(
     if (inv.grandTotalMu > 0) anyCadActivity = true;
   }
 
+  const uncachedPayInvIds = Array.from(
+    new Set(
+      cadPayRows
+        .map((p) => p.invoiceId)
+        .filter((id): id is string => Boolean(id))
+        .filter((id) => !countedInvIds.has(id) && !invalidInvIds.has(id))
+    )
+  );
+  for (const idChunk of chunkArray(uncachedPayInvIds, TAX_SUMMARY_ID_CHUNK)) {
+    const extraInvs = await db
+      .select({
+        id: schema.invoices.id,
+        status: schema.invoices.status,
+        voidedAt: schema.invoices.voidedAt,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
+      })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          inArray(schema.invoices.id, idChunk)
+        )
+      );
+    for (const inv of extraInvs) {
+      const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+      const isInvalid =
+        Boolean(inv.voidedAt) ||
+        inv.status === 'Cancelled' ||
+        docType === 'quote' ||
+        docType === 'estimate';
+      if (isInvalid) {
+        invalidInvIds.add(inv.id);
+      }
+    }
+  }
+
   for (const p of cadPayRows) {
     if (p.invoiceId && (invalidInvIds.has(p.invoiceId) || countedInvIds.has(p.invoiceId))) {
       continue;

@@ -4,7 +4,12 @@ import { getDb } from '../../../../lib/server/db';
 import { withOrgScope } from '../../../../lib/server/db/orgScope';
 import * as schema from '../../../../lib/server/db/schema';
 import {
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../lib/server/dualApproval';
+import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   extractPgErrorCode,
   handleApiError,
@@ -174,6 +179,29 @@ export async function POST(req: Request) {
           encoded.invoiceValues.currencyCode || 'USD'
         ),
       });
+
+      const LIVE_STATUSES = new Set(['Sent', 'Viewed', 'Overdue', 'Paid']);
+      if (effectivePlan === 'business' && LIVE_STATUSES.has(validatedState.status)) {
+        const dualPolicy = parseDualApprovalPolicy((lockedOrg ?? ctx.organization).metadata);
+        const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        if (
+          requiresDualApproval(
+            dualPolicy,
+            encoded.invoiceValues.grandTotalMu ?? 0,
+            finalIssuerSnapshot?.documentType,
+            encoded.invoiceValues.currencyCode,
+            defaultCurrencyCode
+          )
+        ) {
+          throw new ApiError(
+            403,
+            'dual_approval_required' as ApiErrorCode,
+            'This invoice meets your Dual Approval threshold and must be saved as a Draft and approved by a teammate before issuing.'
+          );
+        }
+      }
 
       const [insertedInv] = await tx
         .insert(schema.invoices)

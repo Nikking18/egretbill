@@ -241,6 +241,10 @@ export async function rebillExpensesToInvoice(
 
   return db.transaction(async (tx) => {
     const scoped = withOrgScope(ctx.organization.id, tx);
+    const lockedOrg = await scoped.lockOrgForUpdate();
+    if (!lockedOrg) {
+      throw new ApiError(404, 'not_found', 'Workspace not found.');
+    }
     const rows = await tx
       .select()
       .from(schema.expenses)

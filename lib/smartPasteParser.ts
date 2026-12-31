@@ -65,20 +65,20 @@ function clampMultiline(raw: string | undefined | null, maxLen: number): string 
 
 function parseNumberSafe(raw: string | undefined | null): number | undefined {
   if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  const lastComma = trimmed.lastIndexOf(',');
-  const lastDot = trimmed.lastIndexOf('.');
+  const compact = raw.trim().replace(/[\s\u00A0\u202F]+/g, '');
+  if (!compact) return undefined;
+  const lastComma = compact.lastIndexOf(',');
+  const lastDot = compact.lastIndexOf('.');
   let normalized: string;
   if (lastComma > -1 && lastDot > -1) {
     normalized =
       lastComma > lastDot
-        ? trimmed.replaceAll('.', '').replace(',', '.')
-        : trimmed.replaceAll(',', '');
-  } else if (/^-?\d+,\d{1,2}$/.test(trimmed)) {
-    normalized = trimmed.replace(',', '.');
+        ? compact.replaceAll('.', '').replace(',', '.')
+        : compact.replaceAll(',', '');
+  } else if (/^-?\d+,\d{1,2}$/.test(compact)) {
+    normalized = compact.replace(',', '.');
   } else {
-    normalized = trimmed.replaceAll(',', '');
+    normalized = compact.replaceAll(',', '');
   }
   const num = Number(normalized);
   return Number.isFinite(num) ? num : undefined;
@@ -126,23 +126,79 @@ function countMatchedFields(result: Omit<SmartPasteResult, 'matchedFieldCount'>)
   return count;
 }
 
+const LEAD_SYM_PAT = '(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|JP¥|[$£€₹¥])';
+const ISO_CUR_PAT = '(?:USD|CAD|AUD|NZD|GBP|EUR|INR|CHF|SGD|SEK|DKK|NOK|JPY|CNY|BRL|MXN|ZAR|AED)';
+const TRAIL_CUR_PAT = `(?:${LEAD_SYM_PAT}|${ISO_CUR_PAT})`;
+
+function isNegativeLineItem(line: string, rawTrimmed?: string): boolean {
+  // Check raw pre-bullet-stripped line for leading negative quantity ("-2 hrs...") or leading negative currency ("-$150", "- $150 - Refund")
+  if (rawTrimmed) {
+    if (new RegExp(`^(?:-[\\d.,]|−\\s*(?:${LEAD_SYM_PAT}\\s*)?\\d|-\\s*${LEAD_SYM_PAT}\\s*\\d)`, 'i').test(rawTrimmed)) {
+      return true;
+    }
+  }
+  // Unicode minus (−) before a currency symbol or digit is always a negative sign
+  if (new RegExp(`−\\s*(?:${LEAD_SYM_PAT}\\s*)?\\d`, 'i').test(line)) {
+    return true;
+  }
+  // Explicit ASCII minus attached directly to a currency symbol or digit (e.g. "-$150", "@ -$50", "-150,00 €", "-2 hrs")
+  if (new RegExp(`(?:^|[:@(\\s])-(?:${LEAD_SYM_PAT}\\s*)?\\d`, 'i').test(line)) {
+    return true;
+  }
+  // Negative sign with optional spaces immediately after delimiter (e.g. "Refund: - $150", "(- $50)")
+  if (new RegExp(`[:@(]\\s*[-−]\\s*(?:${LEAD_SYM_PAT}\\s*)?\\d`, 'i').test(line)) {
+    return true;
+  }
+  // Accounting parenthesized amount at end of line without a quantity multiplier (e.g. "Discount ($50.00)")
+  const lastOpenParen = line.lastIndexOf('(');
+  if (
+    lastOpenParen !== -1 &&
+    new RegExp(
+      `\\(\\s*(?:${LEAD_SYM_PAT}\\s*\\d[\\d\\s\\u00A0\\u202F.,]*|\\d[\\d\\s\\u00A0\\u202F.,]*\\s*${TRAIL_CUR_PAT})\\s*\\)$`,
+      'i'
+    ).test(line) &&
+    !/[x×@]/i.test(line.slice(lastOpenParen))
+  ) {
+    return true;
+  }
+  // Refund/credit/discount line with dash separator before amount (e.g. "Credit - $75.00")
+  if (
+    new RegExp(
+      `^(?:refund|credit|discount|rebate|deduction|chargeback|credit\\s+memo)\\s*[:\\-–—−]+\\s*(?:${LEAD_SYM_PAT}\\s*)?\\d`,
+      'i'
+    ).test(line)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function parseLineItems(lines: string[]): SmartPasteLineItem[] {
   const items: SmartPasteLineItem[] = [];
-  const moneySym = '(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|JP¥|[$£€₹¥])?';
+  const moneySym = `${LEAD_SYM_PAT}?`;
+  const trailSymOpt = `(?:\\s*${LEAD_SYM_PAT})?`;
   const qtyPat = '(\\d+(?:[.,]\\d+)?)';
-  const amtPat = '(\\d+(?:[.,]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
+  const amtPat =
+    '(\\d{1,2}(?:,\\d{2})*,\\d{3}(?:\\.\\d{1,2})?|\\d{1,3}(?:[\\s\\u00A0\\u202F]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
 
   for (const rawLine of lines) {
-    const line = rawLine.replace(/^[\s•*\-–—]+/, '').trim();
+    const rawTrimmed = rawLine.trim();
+    if (!rawTrimmed) continue;
+    // Strip bullet prefixes ("• ", "* ", "- ", "– ", "— ") ONLY when dash is followed by whitespace so "-2" / "-$150" stay intact
+    const line = rawTrimmed.replace(/^[•*]+\s*|^(?:[-–—]+\s+)+/, '').trim();
     if (!line) continue;
     // Skip explicit header/metadata lines
     if (/^(from|to|bill\s*to|client|email|phone|tel|address|addr|po|purchase\s*order|tax|gst|hst|qst|vat|terms|payment\s*terms|due|note|notes|subject|date|hi|hello|hey|thanks|regards|best|cheers)\b\s*[:#]?/i.test(line)) {
       continue;
     }
+    // Skip negative/refund/credit/discount lines rather than flipping them to positive charges
+    if (isNegativeLineItem(line, rawTrimmed)) {
+      continue;
+    }
 
     // Pattern 0: "12 hours of UX consulting at $150/hr" or "3 days of workshop at CA$400/day"
     const p0 = new RegExp(
-      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s+of\\s+(.{2,140}?)\\s+(?:@|at)\\s*${moneySym}\\s*${amtPat}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?$`,
+      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s+of\\s+(.{2,140}?)\\s+(?:@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?$`,
       'i'
     ).exec(line);
     if (p0) {
@@ -162,7 +218,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 1: "5 hrs @ $120/hr - Kitchen rewiring" or "5 hours at £95 - Consulting"
     const p1 = new RegExp(
-      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:@|at)\\s*${moneySym}\\s*${amtPat}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?\\s*(?:[-–—:]\\s*(.+))?$`,
+      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?\\s*(?:[-–—:]\\s*(.+))?$`,
       'i'
     ).exec(line);
     if (p1) {
@@ -181,7 +237,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 2: "Logo design (3 x $150)" or "Consulting: 4 hours at $95/hr" or "Pipe repair, 2 hrs @ $110"
     const p2 = new RegExp(
-      `^(.{2,140}?)[,:(\\-–—]+\\s*${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:x|×|@|at)\\s*${moneySym}\\s*${amtPat}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit))?\\)?$`,
+      `^(.{2,140}?)[,:(\\-–—]+\\s*${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:x|×|@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit))?\\)?$`,
       'i'
     ).exec(line);
     if (p2) {
@@ -199,9 +255,9 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
       }
     }
 
-    // Pattern 3: "Website audit: £450" or "Emergency pipe repair — $285.00" or "Banner design $300 USD"
+    // Pattern 3: "Website audit: £450", "Audit site web: 450,00 €", "Consulting: 1 234,56 €", "Web portal: ₹1,50,000.50"
     const p3 = new RegExp(
-      `^(.{3,140}?)\\s*(?:[:\\-–—]+\\s*|\\s+)(?:(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|JP¥|[$£€₹¥])\\s*${amtPat}|${amtPat}\\s*(?:USD|CAD|AUD|NZD|GBP|EUR|INR|JPY))\\s*(?:USD|CAD|AUD|NZD|GBP|EUR|INR|JPY)?$`,
+      `^(.{3,140}?)\\s*(?:[:\\-–—]+\\s*|\\s+)(?:${LEAD_SYM_PAT}\\s*${amtPat}|${amtPat}\\s*${TRAIL_CUR_PAT})\\s*${ISO_CUR_PAT}?$`,
       'i'
     ).exec(line);
     if (p3) {
@@ -284,11 +340,11 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
     poNumber = clampText(poMatch[1] || poMatch[2], 40);
   }
 
-  // Tax Rate (supports 3-decimal rates like 8.875% and 9.975%)
-  const taxMatch = /\b(?:sales\s*tax|tax|VAT|GST|HST|QST|PST)\s*[:@]?\s*(\d{1,2}(?:\.\d{1,3})?)\s*%/i.exec(cleaned);
+  // Tax Rate (supports 3-decimal rates and EU commas like 8.875%, 9.975%, 19,5%)
+  const taxMatch = /\b(?:sales\s*tax|tax|VAT|GST|HST|QST|PST)\s*[:@]?\s*(\d{1,2}(?:[.,]\d{1,3})?)\s*%/i.exec(cleaned);
   if (taxMatch) {
-    const parsedTax = parseNumberSafe(taxMatch[1]);
-    if (parsedTax !== undefined && parsedTax >= 0 && parsedTax <= 100) {
+    const parsedTax = Number(taxMatch[1].replace(',', '.'));
+    if (Number.isFinite(parsedTax) && parsedTax >= 0 && parsedTax <= 100) {
       taxRate = parsedTax;
     }
   }

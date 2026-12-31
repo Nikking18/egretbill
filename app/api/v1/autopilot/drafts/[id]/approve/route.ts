@@ -119,11 +119,24 @@ export async function POST(
       const dailyLimit = getDailyEmailLimit(ctx.organization.createdAt, now);
       const sentToday = await countEmailsSentToday(ctx.organization.id, now);
       if (sentToday >= dailyLimit) {
+        const nextUtcMidnightMs = Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate() + 1,
+          0,
+          0,
+          0,
+          0
+        );
+        const retryAfter = Math.max(
+          1,
+          Math.ceil((nextUtcMidnightMs - now.getTime()) / 1000)
+        );
         throw new ApiError(
           429,
           'daily_send_limit',
           `You have reached today's email sending limit (${dailyLimit}/day). Limits expand automatically as your account ages.`,
-          { dailyLimit, sentToday }
+          { dailyLimit, sentToday, retryAfter }
         );
       }
     }
