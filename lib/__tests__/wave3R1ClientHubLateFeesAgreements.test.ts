@@ -29,6 +29,7 @@ import {
   applyLateFeeToInvoice,
   computeLateFeeAmountMu,
   DEFAULT_LATE_FEE_POLICY,
+  formatLateFeeTermsNotice,
   mergeLateFeeMetadata,
   parseLateFeePolicy,
   waiveLateFeeOnInvoice,
@@ -302,6 +303,15 @@ describe('Wave 3 Release 1 — Client Hub, Auto Late Fees & Estimate Agreements'
     expect(computeLateFeeAmountMu({ mode: 'flat', value: 2500, currencyCode: 'USD' }, 50000, 'JPY')).toBe(0);
     expect(computeLateFeeAmountMu({ mode: 'flat', value: 2500, currencyCode: 'USD' }, 50000, 'EUR')).toBe(0);
     expect(computeLateFeeAmountMu({ mode: 'flat', value: 2500, currencyCode: 'USD' }, 50000, 'USD')).toBe(2500);
+    const flatNotice = formatLateFeeTermsNotice({
+      mode: 'flat',
+      value: 2500,
+      graceDays: 7,
+      label: 'Late fee',
+      currencyCode: 'USD',
+    });
+    expect(flatNotice).toContain('$25.00');
+    expect(flatNotice).not.toContain('USD25.00');
 
     // 3. Seed Pro workspace & mock session
     const ws = await seedWorkspace(handle.db, {
