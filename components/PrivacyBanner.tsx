@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, HardDrive, Cloud, Download, Trash2, X } from 'lucide-react';
 import { useTranslation } from '../lib/i18n/LanguageContext';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import type { WorkspaceMode } from '../lib/repo/types';
 
 interface PrivacyStripProps {
@@ -60,6 +61,8 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
   const [clearingLocalData, setClearingLocalData] = useState(false);
   const cancelClearBtnRef = useRef<HTMLButtonElement>(null);
   const clearTriggerRef = useRef<HTMLButtonElement>(null);
+  const privacyDialogRef = useRef<HTMLDivElement>(null);
+  const confirmClearDialogRef = useRef<HTMLDivElement>(null);
 
   const closeConfirmClear = useCallback(() => {
     if (clearingLocalData) return;
@@ -76,20 +79,8 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
     onClose();
   }, [clearingLocalData, onClose]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (confirmClearOpen) {
-        e.preventDefault();
-        closeConfirmClear();
-      } else {
-        handleCloseModal();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, confirmClearOpen, closeConfirmClear, handleCloseModal]);
+  useDialogA11y(isOpen, handleCloseModal, privacyDialogRef);
+  useDialogA11y(isOpen && confirmClearOpen, closeConfirmClear, confirmClearDialogRef);
 
   useEffect(() => {
     if (confirmClearOpen) {
@@ -140,13 +131,15 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
 
   return (
     <div
+      ref={privacyDialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleCloseModal();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto font-sans"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto font-sans focus:outline-none"
     >
       <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-2xl relative space-y-5">
         <button
@@ -243,6 +236,8 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
 
       {confirmClearOpen && (
         <div
+          ref={confirmClearDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-clear-local-title"
@@ -250,7 +245,7 @@ export function PrivacyModal({ isOpen, onClose, mode = 'guest' }: PrivacyModalPr
           onClick={(e) => {
             if (e.target === e.currentTarget) closeConfirmClear();
           }}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4 focus:outline-none"
         >
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
             <div className="space-y-1.5">

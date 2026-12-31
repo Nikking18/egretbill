@@ -152,11 +152,17 @@ export async function PATCH(req: Request, context: RouteContext) {
         );
       }
 
+      const nextAnchorDay =
+        input.nextRunDate !== undefined
+          ? Number(resolvedNextRunDate.slice(8, 10))
+          : (existing.anchorDay ?? Number(resolvedNextRunDate.slice(8, 10)));
+
       const [saved] = await tx
         .update(schema.recurringSchedules)
         .set({
           frequency: input.frequency ?? existing.frequency,
           nextRunDate: resolvedNextRunDate,
+          anchorDay: nextAnchorDay,
           endDate: nextEndDate,
           maxRuns: nextMaxRuns,
           autoSend: nextAutoSend,
@@ -218,11 +224,14 @@ export async function PATCH(req: Request, context: RouteContext) {
         sourceStatus: inv?.status ?? '',
         frequency: saved.frequency,
         nextRunDate: saved.nextRunDate,
+        anchorDay: saved.anchorDay ?? Number(saved.nextRunDate.slice(8, 10)),
         endDate: saved.endDate ?? null,
         maxRuns: saved.maxRuns ?? null,
         autoSend: saved.autoSend,
         active: saved.active,
         lastRunAt: saved.lastRunAt ? saved.lastRunAt.toISOString() : null,
+        lastRunStatus: (saved.lastRunStatus as 'ok' | 'failed' | null) ?? null,
+        lastRunError: saved.lastRunError ?? null,
         runCount: saved.runCount,
         createdAt: saved.createdAt.toISOString(),
         updatedAt: saved.updatedAt.toISOString(),

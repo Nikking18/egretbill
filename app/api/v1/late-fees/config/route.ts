@@ -18,6 +18,7 @@ import {
   mergeLateFeeMetadata,
   parseLateFeePolicy,
 } from '../../../../../lib/server/lateFees';
+import { currencyMinorDigits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
@@ -85,6 +86,13 @@ export async function PUT(req: Request) {
     }
 
     const input = await parseJsonBody(req, LateFeeConfigSchema, 8_000);
+    if (input.mode === 'flat' && input.currencyCode && currencyMinorDigits(input.currencyCode) === 0) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        `Flat late fees are not supported for zero-decimal currency ${input.currencyCode}. Use a percentage late fee instead.`
+      );
+    }
     const db = getDb();
 
     const saved = await db.transaction(async (tx) => {
@@ -96,6 +104,13 @@ export async function PUT(req: Request) {
       const defaultProfile = await scoped.getDefaultProfile();
       const currencyCode =
         input.currencyCode || defaultProfile?.defaultCurrency?.trim().toUpperCase() || 'USD';
+      if (input.mode === 'flat' && currencyMinorDigits(currencyCode) === 0) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          `Flat late fees are not supported for zero-decimal currency ${currencyCode}. Use a percentage late fee instead.`
+        );
+      }
       const nextPolicy = {
         enabled: input.enabled,
         mode: input.mode,

@@ -53,7 +53,7 @@ describe('Full-App QA Bugfix Regressions', () => {
     }
   });
 
-  it('guards Dual Approval against cross-currency and zero-decimal (JPY) mismatches', () => {
+  it('guards Dual Approval against cross-currency mismatches while supporting zero-decimal (JPY) thresholds', () => {
     const metadata = mergeDualApprovalMetadata(null, {
       enabled: true,
       thresholdMu: 500_000,
@@ -67,14 +67,15 @@ describe('Full-App QA Bugfix Regressions', () => {
     expect(requiresDualApproval(policy, 500_000, 'invoice', 'JPY', 'USD')).toBe(false);
     expect(requiresDualApproval(policy, 500_000, 'invoice', 'CAD', 'USD')).toBe(false);
 
-    // Even if threshold currency is set to JPY, 0-decimal invoices skip raw cent threshold comparison
+    // Zero-decimal JPY policy evaluates JPY invoices directly against JPY minor-unit threshold
     const jpyPolicy = {
       enabled: true,
       thresholdMu: 500_000,
       requireDifferentApprover: true,
       currencyCode: 'JPY',
     };
-    expect(requiresDualApproval(jpyPolicy, 500_000, 'invoice', 'JPY', 'JPY')).toBe(false);
+    expect(requiresDualApproval(jpyPolicy, 500_000, 'invoice', 'JPY', 'JPY')).toBe(true);
+    expect(requiresDualApproval(jpyPolicy, 499_999, 'invoice', 'JPY', 'JPY')).toBe(false);
   });
 
   it('blocks /api/billing/checkout with 409 for admin-granted active Pro/Business without subscription ID', async () => {

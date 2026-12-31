@@ -3,7 +3,7 @@ import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../../../../../lib/calculations';
 import { serializeInvoicesCsvByFormat, type CsvExportFormat } from '../../../../../lib/csvExport';
-import { getEntitlements } from '../../../../../lib/entitlements';
+import { getEffectivePlan, getEntitlements } from '../../../../../lib/entitlements';
 import { policyFor, renderInvoicePdf } from '../../../../../lib/pdf/render';
 import { getLatestInvoiceApprovals } from '../../../../../lib/server/approvals';
 import { sanitizeAttachmentFileName } from '../../../../../lib/server/attachments';
@@ -134,6 +134,12 @@ export async function POST(req: Request) {
 
       await db.transaction(async (tx) => {
         const scoped = withOrgScope(ctx.organization.id, tx);
+        const lockedOrg = await scoped.lockOrgForUpdate();
+        const isBusinessPlan =
+          getEffectivePlan(lockedOrg ?? ctx.organization) === 'business';
+        const dualPolicy = isBusinessPlan
+          ? parseDualApprovalPolicy((lockedOrg ?? ctx.organization).metadata)
+          : null;
         const rows = await tx
           .select()
           .from(schema.invoices)
@@ -146,6 +152,36 @@ export async function POST(req: Request) {
           .for('update');
 
         const byId = new Map(rows.map((r) => [r.id, r]));
+        const foundIds = rows.map((r) => r.id);
+        const [defaultProfile, lineRows, approvalsMap] =
+          isBusinessPlan && dualPolicy?.enabled && foundIds.length > 0
+            ? await Promise.all([
+                scoped.getDefaultProfile(),
+                tx
+                  .select()
+                  .from(schema.invoiceLineItems)
+                  .where(
+                    scoped.whereOrg(
+                      schema.invoiceLineItems,
+                      inArray(schema.invoiceLineItems.invoiceId, foundIds)
+                    )
+                  )
+                  .orderBy(asc(schema.invoiceLineItems.position)),
+                getLatestInvoiceApprovals(tx, ctx.organization.id, foundIds),
+              ])
+            : [null, [], new Map()];
+        const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        const linesByInv = new Map<
+          string,
+          Array<typeof schema.invoiceLineItems.$inferSelect>
+        >();
+        for (const li of lineRows) {
+          const arr = linesByInv.get(li.invoiceId) ?? [];
+          arr.push(li);
+          linesByInv.set(li.invoiceId, arr);
+        }
         const now = new Date();
 
         for (const id of uniqueIds) {
@@ -167,6 +203,30 @@ export async function POST(req: Request) {
           if (docType === 'quote' || docType === 'estimate') {
             skipped.push({ id, reason: 'not_billable_document' });
             continue;
+          }
+
+          if (
+            isBusinessPlan &&
+            dualPolicy &&
+            requiresDualApproval(
+              dualPolicy,
+              existing.grandTotalMu,
+              docType,
+              existing.currencyCode,
+              defaultCurrencyCode
+            )
+          ) {
+            const approvalCheck = checkDualApprovalForSend({
+              policy: dualPolicy,
+              invoice: existing,
+              defaultCurrencyCode,
+              lineItems: linesByInv.get(existing.id) ?? [],
+              latestApproval: approvalsMap.get(existing.id),
+            });
+            if (!approvalCheck.ok) {
+              skipped.push({ id, reason: 'dual_approval_required' });
+              continue;
+            }
           }
 
           const currencyCode = existing.currencyCode.trim() || 'USD';
@@ -593,6 +653,7 @@ export async function POST(req: Request) {
       }
 
       if (
+        ctx.effectivePlan === 'business' &&
         requiresDualApproval(
           dualPolicy,
           row.grandTotalMu,

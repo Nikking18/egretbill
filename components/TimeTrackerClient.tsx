@@ -515,35 +515,47 @@ export function TimeTrackerClient() {
       {/* Live Timer & Manual Entry Card */}
       <section className="bg-white border border-[#D4DFD7] rounded-2xl p-5 space-y-4">
         {runningTimer?.startedAt ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[#112A1F] text-white">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.06em] text-[#9FE870]">
-                <span className="w-2 h-2 rounded-full bg-[#9FE870] animate-pulse" />
-                <span>Timer Running</span>
+          (() => {
+            const startMs = Date.parse(runningTimer.startedAt);
+            const isAtOrOver24h =
+              Number.isFinite(startMs) && nowMs - startMs >= 1440 * 60_000;
+            return (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[#112A1F] text-white">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.06em] text-[#9FE870]">
+                    <span className="w-2 h-2 rounded-full bg-[#9FE870] animate-pulse" />
+                    <span>Timer Running</span>
+                  </div>
+                  <p className="text-sm font-bold">
+                    {runningTimer.projectName || 'Tracked Time'}
+                    {runningTimer.clientName ? ` · ${runningTimer.clientName}` : ''}
+                  </p>
+                  {runningTimer.description && (
+                    <p className="text-xs text-white/75">{runningTimer.description}</p>
+                  )}
+                  {isAtOrOver24h && (
+                    <p className="text-[11px] font-medium text-amber-200 bg-amber-950/60 border border-amber-400/30 rounded-lg px-2.5 py-1 inline-block">
+                      Reached the 24-hour (1,440 min) single-entry cap — stopping will save 24h.
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-4">
+                  <span className="font-mono text-2xl font-bold tabular-nums text-[#9FE870]">
+                    {fmtElapsed(runningTimer.startedAt, nowMs)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleStopTimer()}
+                    className="inline-flex items-center gap-1.5 px-4 h-10 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    <span>Stop &amp; Save</span>
+                  </button>
+                </div>
               </div>
-              <p className="text-sm font-bold">
-                {runningTimer.projectName || 'Tracked Time'}
-                {runningTimer.clientName ? ` · ${runningTimer.clientName}` : ''}
-              </p>
-              {runningTimer.description && (
-                <p className="text-xs text-white/75">{runningTimer.description}</p>
-              )}
-            </div>
-            <div className="flex items-center gap-4">
-              <span className="font-mono text-2xl font-bold tabular-nums text-[#9FE870]">
-                {fmtElapsed(runningTimer.startedAt, nowMs)}
-              </span>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void handleStopTimer()}
-                className="inline-flex items-center gap-1.5 px-4 h-10 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                <span>Stop &amp; Save</span>
-              </button>
-            </div>
-          </div>
+            );
+          })()
         ) : (
           <>
             <div className="inline-flex rounded-full bg-[#EFF5F0] p-1 text-xs font-semibold">

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, ClipboardPaste, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { parseSmartPasteText, type SmartPasteResult } from '../lib/smartPasteParser';
 
 interface SmartPasteModalProps {
@@ -56,15 +57,9 @@ const DEFAULT_ENABLED: Record<ToggleKey, boolean> = {
 export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps) {
   const [rawText, setRawText] = useState('');
   const [enabled, setEnabled] = useState<Record<ToggleKey, boolean>>(DEFAULT_ENABLED);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  useDialogA11y(open, onClose, dialogRef);
 
   const parsed = useMemo(() => parseSmartPasteText(rawText), [rawText]);
 
@@ -143,6 +138,7 @@ export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="smart-paste-title"

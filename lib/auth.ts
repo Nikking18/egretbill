@@ -149,6 +149,9 @@ function buildAuth(db: AppDb) {
       enabled: true,
       window: 60,
       max: 30,
+      customRules: {
+        '/get-session': false,
+      },
     },
     databaseHooks: {
       user: {

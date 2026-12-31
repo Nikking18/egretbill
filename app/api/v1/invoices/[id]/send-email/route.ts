@@ -113,32 +113,34 @@ export async function POST(
       );
     }
 
-    const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
-    const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
-    if (
-      requiresDualApproval(
-        dualPolicy,
-        record.invoice.grandTotalMu,
-        record.invoice.issuerSnapshot?.documentType,
-        record.invoice.currencyCode,
-        defaultCurrencyCode
-      )
-    ) {
-      const approvalDb = getDb();
-      const latestApprovals = await getLatestInvoiceApprovals(
-        approvalDb,
-        ctx.organization.id,
-        [record.invoice.id]
-      );
-      const check = checkDualApprovalForSend({
-        policy: dualPolicy,
-        invoice: record.invoice,
-        defaultCurrencyCode,
-        lineItems: record.lineItems,
-        latestApproval: latestApprovals.get(record.invoice.id),
-      });
-      if (!check.ok) {
-        throw new ApiError(403, 'forbidden', check.reason);
+    if (ctx.effectivePlan === 'business') {
+      const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+      const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
+      if (
+        requiresDualApproval(
+          dualPolicy,
+          record.invoice.grandTotalMu,
+          record.invoice.issuerSnapshot?.documentType,
+          record.invoice.currencyCode,
+          defaultCurrencyCode
+        )
+      ) {
+        const approvalDb = getDb();
+        const latestApprovals = await getLatestInvoiceApprovals(
+          approvalDb,
+          ctx.organization.id,
+          [record.invoice.id]
+        );
+        const check = checkDualApprovalForSend({
+          policy: dualPolicy,
+          invoice: record.invoice,
+          defaultCurrencyCode,
+          lineItems: record.lineItems,
+          latestApproval: latestApprovals.get(record.invoice.id),
+        });
+        if (!check.ok) {
+          throw new ApiError(403, 'forbidden', check.reason);
+        }
       }
     }
 
@@ -268,11 +270,21 @@ export async function POST(
 
       const sentToday = await countEmailsSentToday(ctx.organization.id, now, tx);
       if (sentToday >= dailyLimit) {
+        const nextUtcMidnightMs = Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate() + 1,
+          0,
+          0,
+          0,
+          0
+        );
+        const retryAfter = Math.max(1, Math.ceil((nextUtcMidnightMs - now.getTime()) / 1000));
         throw new ApiError(
           429,
           'daily_send_limit',
           `You have reached today's email sending limit (${dailyLimit}/day). Limits expand automatically as your account ages.`,
-          { dailyLimit, sentToday }
+          { dailyLimit, sentToday, retryAfter }
         );
       }
 

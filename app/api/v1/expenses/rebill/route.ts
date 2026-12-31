@@ -7,6 +7,7 @@ import {
 import {
   ApiError,
   assertSameOrigin,
+  extractPgErrorCode,
   handleApiError,
   jsonNoStore,
   parseJsonBody,
@@ -44,6 +45,15 @@ export async function POST(req: Request) {
       201
     );
   } catch (err) {
+    if (extractPgErrorCode(err) === '23505') {
+      return handleApiError(
+        new ApiError(
+          409,
+          'conflict',
+          'Invoice number conflict while rebilling expenses. Please retry.'
+        )
+      );
+    }
     return handleApiError(err);
   }
 }

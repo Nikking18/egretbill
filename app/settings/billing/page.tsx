@@ -25,6 +25,7 @@ import {
   clearCloudWorkspaceCache,
   warmCloudWorkspaceCache,
 } from '../../../hooks/useRepository';
+import { useDialogA11y } from '../../../hooks/useDialogA11y';
 import { computePlanCostCents, formatUsdCents } from '../../../lib/billing/plans';
 import { FREE_CLOUD_LIMITS } from '../../../lib/entitlements';
 import {
@@ -146,16 +147,17 @@ function BillingSettingsContent() {
     };
   }, [wsMenuOpen]);
 
-  useEffect(() => {
-    if (!cancelModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && actionLoading === null) {
-        setCancelModalOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [cancelModalOpen, actionLoading]);
+  const cancelDialogRef = useRef<HTMLDivElement>(null);
+  const closeCancelModal = useCallback(() => {
+    if (actionLoading === null) {
+      setCancelModalOpen(false);
+    }
+  }, [actionLoading]);
+  useDialogA11y(
+    Boolean(cancelModalOpen && workspace?.organization.hasActiveSubscription),
+    closeCancelModal,
+    cancelDialogRef
+  );
 
   const loadWorkspace = useCallback(async (): Promise<WorkspaceApiResponse | null> => {
     setLoadError(null);
@@ -1358,10 +1360,12 @@ function BillingSettingsContent() {
 
       {cancelModalOpen && org.hasActiveSubscription && (
         <div
+          ref={cancelDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-plan-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget && actionLoading === null) {
               setCancelModalOpen(false);

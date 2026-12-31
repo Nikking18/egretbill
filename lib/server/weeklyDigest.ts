@@ -1,8 +1,13 @@
-import { and, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, lte, notLike, sql } from 'drizzle-orm';
 import { getCurrencyFractionDigits } from '../csvExport';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
-import { getResendClient, sanitizeEmailHeaderValue, withResendTimeout } from './email';
+import {
+  assertSingleRecipientEmail,
+  getResendClient,
+  sanitizeEmailHeaderValue,
+  withResendTimeout,
+} from './email';
 import { fromMinorUnits } from './money';
 import {
   buildWorkspaceTaxSummary,
@@ -46,6 +51,7 @@ export async function buildWeeklyCashDigest(
     await Promise.all([
       db
         .select({
+          invoiceId: schema.payments.invoiceId,
           currencyCode: schema.payments.currencyCode,
           amountMu: schema.payments.amountMu,
           refundedMu: schema.payments.refundedMu,
@@ -56,6 +62,7 @@ export async function buildWeeklyCashDigest(
             eq(schema.payments.organizationId, organizationId),
             eq(schema.payments.direction, 'inbound'),
             eq(schema.payments.status, 'succeeded'),
+            notLike(schema.payments.idempotencyKey, 'deposit_carryover:%'),
             gte(schema.payments.paidAt, sevenDaysAgo)
           )
         ),
@@ -108,8 +115,35 @@ export async function buildWeeklyCashDigest(
       buildWorkspaceTaxSummary(db, organizationId, { taxYear: year, regime: 'calendar' }),
     ]);
 
+  const paidInvIds = Array.from(
+    new Set(paidRows.map((r) => r.invoiceId).filter((id): id is string => Boolean(id)))
+  );
+  const invalidPayInvIds = new Set<string>();
+  for (let i = 0; i < paidInvIds.length; i += 500) {
+    const idChunk = paidInvIds.slice(i, i + 500);
+    const linkedInvs = await db
+      .select({
+        id: schema.invoices.id,
+        status: schema.invoices.status,
+        voidedAt: schema.invoices.voidedAt,
+      })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          inArray(schema.invoices.id, idChunk)
+        )
+      );
+    for (const inv of linkedInvs) {
+      if (inv.voidedAt || inv.status === 'Cancelled') {
+        invalidPayInvIds.add(inv.id);
+      }
+    }
+  }
+
   const paidMuByCurrency = new Map<string, number>();
   for (const r of paidRows) {
+    if (r.invoiceId && invalidPayInvIds.has(r.invoiceId)) continue;
     const cc = r.currencyCode.trim().toUpperCase() || 'USD';
     const net = Math.max(0, r.amountMu - r.refundedMu);
     if (net > 0) paidMuByCurrency.set(cc, (paidMuByCurrency.get(cc) ?? 0) + net);
@@ -158,6 +192,7 @@ export async function sendWeeklyCashDigestEmail(params: {
   digest: WeeklyCashDigest;
   dashboardUrl?: string;
 }): Promise<{ id: string | null; delivered: boolean; simulated?: boolean }> {
+  const safeTo = assertSingleRecipientEmail(params.to, 'weekly cash digest');
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const safeBiz =
     sanitizeEmailHeaderValue(params.businessName.replace(/[<>]/g, ' '), 100) || 'Your Workspace';
@@ -225,7 +260,7 @@ export async function sendWeeklyCashDigestEmail(params: {
 
   const resend = getResendClient(apiKey);
   const { data, error } = await withResendTimeout(
-    resend.emails.send({ from, to: params.to, subject, text, html }),
+    resend.emails.send({ from, to: safeTo, subject, text, html }),
     'weekly_digest.send'
   );
   if (error) {

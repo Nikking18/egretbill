@@ -106,6 +106,10 @@ export async function GET(
       };
 
       if (!quota.allowed) {
+        const parsedResetMs = Date.parse(quota.resetsAt);
+        const retryAfterSec = Number.isFinite(parsedResetMs)
+          ? Math.max(1, Math.ceil((parsedResetMs - Date.now()) / 1000))
+          : 60;
         return json(
           {
             error: 'quota',
@@ -121,7 +125,7 @@ export async function GET(
             },
           },
           429,
-          quotaHeaders
+          { ...quotaHeaders, 'Retry-After': String(retryAfterSec) }
         );
       }
 

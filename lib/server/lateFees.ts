@@ -4,8 +4,9 @@ import { CURRENCIES } from '../types';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import * as schema from './db/schema';
+import { ApiError } from './http';
 import { currencyMinorDigits, fromMinorUnits } from './money';
-import { computeNetPayableMu } from './payments';
+import { computeNetPayableMu, sumInvoiceSettledAmounts } from './payments';
 
 export interface LateFeePolicy {
   enabled: boolean;
@@ -361,6 +362,23 @@ export async function waiveLateFeeOnInvoice(
 
     const feeMu = Math.max(0, Math.round(snap.lateFeeAmountMu ?? 0));
 
+    const nextSubtotalMu = Math.max(0, inv.subtotalMu - feeMu);
+    const nextGrandTotalMu = Math.max(0, inv.grandTotalMu - feeMu);
+    const nextNetPayableMu = computeNetPayableMu(
+      nextGrandTotalMu,
+      inv.withholdingRateBps ?? 0,
+      0
+    );
+    const settled = await sumInvoiceSettledAmounts(tx, organizationId, invoiceId);
+    const settledMu = Math.max(inv.amountPaidMu, settled.totalSettledMu);
+    if (settledMu > nextNetPayableMu) {
+      throw new ApiError(
+        409,
+        'conflict',
+        'Cannot waive late fee because recorded payments already exceed the post-waive balance. Record a refund or credit adjustment first.'
+      );
+    }
+
     if (snap.lateFeeLineItemId) {
       const deletedLines = await tx
         .delete(schema.invoiceLineItems)
@@ -394,19 +412,12 @@ export async function waiveLateFeeOnInvoice(
       }
     }
 
-    const nextSubtotalMu = Math.max(0, inv.subtotalMu - feeMu);
-    const nextGrandTotalMu = Math.max(0, inv.grandTotalMu - feeMu);
-    const nextNetPayableMu = computeNetPayableMu(
-      nextGrandTotalMu,
-      inv.withholdingRateBps ?? 0,
-      0
-    );
     const nextBalanceDueMu =
-      inv.amountPaidMu > 0 || (inv.withholdingRateBps ?? 0) > 0
-        ? Math.max(0, nextNetPayableMu - inv.amountPaidMu)
+      settledMu > 0 || (inv.withholdingRateBps ?? 0) > 0
+        ? Math.max(0, nextNetPayableMu - settledMu)
         : Math.max(0, inv.balanceDueMu - feeMu);
     const nextStatus =
-      nextBalanceDueMu === 0 && inv.amountPaidMu > 0 ? 'Paid' : inv.status;
+      nextBalanceDueMu === 0 && settledMu > 0 ? 'Paid' : inv.status;
 
     const [updated] = await tx
       .update(schema.invoices)

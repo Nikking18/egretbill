@@ -8,6 +8,7 @@ import {
   Percent,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatCurrency } from '../lib/calculations';
 import { fromMinorUnits } from '../lib/server/money';
 import type { ProgressDrawSummary } from '../lib/server/progressDraws';
@@ -33,21 +34,19 @@ export function ProgressDrawModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [percentInput, setPercentInput] = useState('30');
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [label, setLabel] = useState('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y(open, onClose, dialogRef);
 
   useEffect(() => {
     if (!open) return undefined;
-    const prevActive = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const raf = window.requestAnimationFrame(() => closeBtnRef.current?.focus());
     return () => {
-      window.cancelAnimationFrame(raf);
       document.body.style.overflow = prevOverflow;
-      prevActive?.focus?.();
     };
   }, [open]);
-  const [label, setLabel] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -81,15 +80,6 @@ export function ProgressDrawModal({
       active = false;
     };
   }, [open, sourceQuote.id]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -148,6 +138,7 @@ export function ProgressDrawModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="progress-draw-title"
@@ -168,7 +159,6 @@ export function ProgressDrawModal({
             </p>
           </div>
           <button
-            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close progress draw modal"

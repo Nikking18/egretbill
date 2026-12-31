@@ -53,10 +53,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const isInFreeTrial =
-      ctx.organization.subscriptionStatus === 'trialing' ||
-      (ctx.organization.trialEndsAt !== null &&
-        ctx.organization.trialEndsAt.getTime() > Date.now());
+    const isInFreeTrial = ctx.organization.subscriptionStatus === 'trialing';
     if (isInFreeTrial) {
       throw new ApiError(
         409,

@@ -1,8 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   BusinessProfile,
   CURRENCIES,
@@ -82,6 +83,9 @@ export function BusinessSettings({
   const [reviewLinkUrl, setReviewLinkUrl] = useState<string>('');
   const [reviewLinkDirty, setReviewLinkDirty] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const clearDialogRef = useRef<HTMLDivElement>(null);
+  const closeClearConfirm = useCallback(() => setShowClearConfirm(false), []);
+  useDialogA11y(showClearConfirm, closeClearConfirm, clearDialogRef);
 
   useEffect(() => {
     if (mode !== 'cloud') return;
@@ -103,15 +107,6 @@ export function BusinessSettings({
       alive = false;
     };
   }, [mode, planInfo.orgId]);
-
-  useEffect(() => {
-    if (!showClearConfirm) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowClearConfirm(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [showClearConfirm]);
 
   if (prevProfile !== profile) {
     const onlyLogoChanged =
@@ -1056,10 +1051,12 @@ export function BusinessSettings({
       {/* Clear Confirmation Modal */}
       {showClearConfirm && (
         <div
+          ref={clearDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="reset-settings-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowClearConfirm(false);
           }}

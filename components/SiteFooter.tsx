@@ -42,27 +42,27 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
             </h2>
             <ul className="space-y-2 text-xs text-[#CBE0D2]">
               <li>
-                <Link href="/builder" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/builder" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Invoice Builder
                 </Link>
               </li>
               <li>
-                <Link href="/dashboard" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/dashboard" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Money-in-Flight Dashboard
                 </Link>
               </li>
               <li>
-                <Link href="/pricing" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/pricing" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Pricing &amp; Plans
                 </Link>
               </li>
               <li>
-                <Link href="/settings/billing" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/settings/billing" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Billing &amp; Plan
                 </Link>
               </li>
               <li>
-                <Link href="/settings/team" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/settings/team" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Team &amp; Seats
                 </Link>
               </li>
@@ -76,32 +76,32 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
             </h2>
             <ul className="space-y-2 text-xs text-[#CBE0D2]">
               <li>
-                <Link href="/blog" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/blog" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   {t('blogTitle')}
                 </Link>
               </li>
               <li>
-                <Link href="/tools" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/tools" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Free Tools
                 </Link>
               </li>
               <li>
-                <Link href="/alternatives" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/alternatives" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Compare Alternatives (2026)
                 </Link>
               </li>
               <li>
-                <Link href="/answers" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/answers" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Buyer Answers &amp; FAQs
                 </Link>
               </li>
               <li>
-                <Link href="/login" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/login" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Sign In
                 </Link>
               </li>
               <li>
-                <Link href="/sign-up" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/sign-up" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Create Free Account
                 </Link>
               </li>
@@ -110,7 +110,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
                   <button
                     type="button"
                     onClick={onShowPrivacy}
-                    className="inline-flex items-center gap-1.5 min-h-[28px] py-1 text-[#CBE0D2] hover:text-[#9FE870] transition-colors cursor-pointer text-left"
+                    className="inline-flex items-center gap-1.5 min-h-[28px] py-1 text-[#CBE0D2] hover:text-[#9FE870] transition-colors cursor-pointer text-left focus-visible:outline-[#9FE870]"
                   >
                     <ShieldCheck className="w-3.5 h-3.5 text-[#9FE870] shrink-0" />
                     <span>{t('footerPrivacyNotice')}</span>
@@ -127,47 +127,47 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
             </h2>
             <ul className="space-y-2 text-xs text-[#CBE0D2]">
               <li>
-                <Link href="/privacy" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/privacy" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   {t('footerPrivacyPolicy')}
                 </Link>
               </li>
               <li>
-                <Link href="/dpa" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/dpa" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   DPA &amp; Security
                 </Link>
               </li>
               <li>
-                <Link href="/terms" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/terms" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Terms of Service
                 </Link>
               </li>
               <li>
-                <Link href="/refund-policy" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/refund-policy" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Refund Policy
                 </Link>
               </li>
               <li>
-                <Link href="/accessibility" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/accessibility" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Accessibility Statement
                 </Link>
               </li>
               <li>
-                <Link href="/cookies" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/cookies" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Cookie Policy
                 </Link>
               </li>
               <li>
-                <Link href="/security" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/security" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Security
                 </Link>
               </li>
               <li>
-                <Link href="/dmca" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/dmca" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   DMCA &amp; Acceptable Use
                 </Link>
               </li>
               <li>
-                <Link href="/imprint" className="hover:text-[#9FE870] transition-colors">
+                <Link href="/imprint" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
                   Imprint
                 </Link>
               </li>
@@ -179,7 +179,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
                       window.dispatchEvent(new Event('fi:open-cookie-consent'));
                     }
                   }}
-                  className="hover:text-[#9FE870] transition-colors cursor-pointer text-left"
+                  className="hover:text-[#9FE870] transition-colors cursor-pointer text-left focus-visible:outline-[#9FE870]"
                 >
                   Your Privacy Choices / Cookie preferences
                 </button>
@@ -187,7 +187,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
               <li className="pt-1">
                 <a
                   href={`mailto:${SUPPORT_EMAIL}`}
-                  className="inline-flex items-center gap-1.5 text-white hover:text-[#9FE870] font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 text-white hover:text-[#9FE870] font-medium transition-colors focus-visible:outline-[#9FE870]"
                 >
                   <Mail className="w-3.5 h-3.5 text-[#9FE870] shrink-0" />
                   <span>{SUPPORT_EMAIL}</span>
@@ -198,7 +198,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
                   href="https://www.linkedin.com/company/egretbill/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 hover:text-[#9FE870] transition-colors"
+                  className="inline-flex items-center gap-1.5 hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]"
                 >
                   <Linkedin className="w-3.5 h-3.5 shrink-0" />
                   <span>LinkedIn</span>

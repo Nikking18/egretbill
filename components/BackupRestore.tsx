@@ -427,10 +427,20 @@ export function BackupRestore({
     setImportAnalysis(analysis);
   };
 
+  const MAX_BACKUP_FILE_BYTES = 4.5 * 1024 * 1024;
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setNotification({
+        type: 'error',
+        message: 'Backup file exceeds the 4.5 MB limit. Split or trim older records before importing.',
+      });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {

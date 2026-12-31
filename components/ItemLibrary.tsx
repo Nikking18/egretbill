@@ -165,12 +165,12 @@ export function ItemLibrary({
   return (
     <div className="space-y-5 font-sans">
       {/* Top Header & Search Controls */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col lg:flex-row lg:items-center lg:flex-wrap justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-11 h-11 bg-slate-100 text-slate-900 rounded-xl border border-slate-200 flex items-center justify-center shrink-0">
             <Package className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                 {t('tabItemLibrary')}
@@ -192,8 +192,8 @@ export function ItemLibrary({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <div className="relative">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 min-w-0">
+          <div className="relative min-w-0">
             <label htmlFor="items-search" className="sr-only">
               {t('phItemSearch')}
             </label>
@@ -207,7 +207,7 @@ export function ItemLibrary({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('phItemSearch')}
               aria-label={t('phItemSearch')}
-              className="pl-9 pr-4 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-900 w-full sm:w-64 focus:outline-none focus:border-slate-900 focus:bg-white transition-colors"
+              className="pl-9 pr-4 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-900 w-full sm:w-56 focus:outline-none focus:border-slate-900 focus:bg-white transition-colors"
             />
           </div>
 

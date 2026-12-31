@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -10,6 +10,7 @@ import {
   Lock,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { getEntitlements } from '../lib/entitlements';
 import { localToday } from '../lib/calculations';
 import type { WorkspacePlanInfo } from '../lib/repo/types';
@@ -89,6 +90,8 @@ export function RecurringScheduleModal({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [prevKey, setPrevKey] = useState<string>(`${open}:${invoice.id}`);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(open, onClose, dialogRef);
 
   const currentKey = `${open}:${invoice.id}`;
   if (currentKey !== prevKey) {
@@ -106,12 +109,12 @@ export function RecurringScheduleModal({
 
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -164,6 +167,7 @@ export function RecurringScheduleModal({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"

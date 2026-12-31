@@ -88,6 +88,11 @@ export async function GET(req: Request) {
           or(
             eq(schema.organization.subscriptionStatus, 'active'),
             and(
+              eq(schema.organization.subscriptionStatus, 'trialing'),
+              isNotNull(schema.organization.trialEndsAt),
+              gt(schema.organization.trialEndsAt, now)
+            ),
+            and(
               eq(schema.organization.subscriptionStatus, 'past_due'),
               isNotNull(schema.organization.gracePeriodEndsAt),
               gt(schema.organization.gracePeriodEndsAt, now)

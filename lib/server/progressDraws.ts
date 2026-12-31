@@ -100,7 +100,10 @@ export function computeProgressDrawSummary(
   const billedPercentBps = draws.reduce((sum, d) => sum + Math.max(0, d.percentBps), 0);
   const billedTotalMu = draws.reduce((sum, d) => sum + Math.max(0, d.grandTotalMu), 0);
   const remainingPercentBps = fullyConverted ? 0 : Math.max(0, 10_000 - billedPercentBps);
-  const remainingTotalMu = fullyConverted ? 0 : Math.max(0, sourceQuote.grandTotalMu - billedTotalMu);
+  const remainingTotalMu =
+    fullyConverted || remainingPercentBps === 0
+      ? 0
+      : Math.max(0, sourceQuote.grandTotalMu - billedTotalMu);
 
   return {
     sourceQuoteId: sourceQuote.id,
@@ -188,9 +191,18 @@ export function computeProgressDrawLineItems(params: {
   if (isInclusive && rawSourceTaxableGrossMu > 0) {
     if (secondaryRate > 0 && primaryRate > 0) {
       const combinedTaxMu = Math.round(
-        Math.max(0, sourceQuote.taxTotalMu) * (totalInclusiveRatePct / primaryRate)
+        sourceQuote.taxableSubtotalMu * (totalInclusiveRatePct / 100)
       );
       rawSourceTaxableGrossMu = sourceQuote.taxableSubtotalMu + combinedTaxMu;
+      // Eliminate 1-mu rounding mismatch when 100% of net subtotal reconstructs the exact taxable net
+      if (sourceNetSubtotalMu - rawSourceTaxableGrossMu === 1) {
+        const netIfAllTaxable =
+          sourceNetSubtotalMu -
+          Math.round(sourceNetSubtotalMu - sourceNetSubtotalMu / (1 + totalInclusiveRatePct / 100));
+        if (netIfAllTaxable === sourceQuote.taxableSubtotalMu) {
+          rawSourceTaxableGrossMu = sourceNetSubtotalMu;
+        }
+      }
     } else if (secondaryRate > 0) {
       rawSourceTaxableGrossMu = Math.round(
         sourceQuote.taxableSubtotalMu * (1 + secondaryRate / 100)
@@ -213,12 +225,17 @@ export function computeProgressDrawLineItems(params: {
       const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
       let taxableGross = Math.max(0, d.taxableSubtotalMu);
       if (isInclusive && taxableGross > 0) {
-        if (typeof d.taxTotalMu === 'number' && Number.isFinite(d.taxTotalMu)) {
-          const combined =
-            secondaryRate > 0 && primaryRate > 0
-              ? Math.round(Math.max(0, d.taxTotalMu) * (totalInclusiveRatePct / primaryRate))
-              : Math.max(0, d.taxTotalMu);
-          taxableGross += combined;
+        if (secondaryRate > 0 && primaryRate > 0) {
+          taxableGross += Math.round(taxableGross * (totalInclusiveRatePct / 100));
+          if (net - taxableGross === 1) {
+            const netIfAllTaxable =
+              net - Math.round(net - net / (1 + totalInclusiveRatePct / 100));
+            if (netIfAllTaxable === d.taxableSubtotalMu) {
+              taxableGross = net;
+            }
+          }
+        } else if (typeof d.taxTotalMu === 'number' && Number.isFinite(d.taxTotalMu)) {
+          taxableGross += Math.max(0, d.taxTotalMu);
         } else if (totalInclusiveRatePct > 0) {
           taxableGross = Math.round(taxableGross * (1 + totalInclusiveRatePct / 100));
         }

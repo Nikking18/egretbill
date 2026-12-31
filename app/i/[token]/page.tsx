@@ -387,6 +387,7 @@ export default async function PublicInvoicePage(context: {
             agreementTitle={invoice.agreementTitle}
             agreementBody={invoice.agreementBody}
             agreementAcceptedAt={invoice.agreementAcceptedAt}
+            expectedUpdatedAt={invoice.updatedAt}
           />
         ) : invoice.estimateApprovedAt ? (
           <section

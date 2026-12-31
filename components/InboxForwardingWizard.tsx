@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 export interface ForwardingVerificationEntry {
   id: string;
@@ -91,29 +92,19 @@ export function InboxForwardingWizard({
   const [copiedKey, setCopiedKey] = useState<'address' | 'filter' | 'code' | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(true, onClose, dialogRef);
 
   useEffect(() => {
-    const prevActive = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const raf = window.requestAnimationFrame(() => closeBtnRef.current?.focus());
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.cancelAnimationFrame(raf);
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
-      prevActive?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   const activeAddress = target === 'bill' ? billAddress : arAddress;
   const latestVerification =
@@ -148,6 +139,7 @@ export function InboxForwardingWizard({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D1912]/55 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
@@ -178,7 +170,6 @@ export function InboxForwardingWizard({
             </p>
           </div>
           <button
-            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close setup guide"

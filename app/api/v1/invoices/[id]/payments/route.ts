@@ -15,7 +15,11 @@ import {
   parseUuidParam,
   resolveAppOrigin,
 } from '../../../../../../lib/server/http';
-import { toMinorUnits } from '../../../../../../lib/server/money';
+import {
+  currencyMinorDigits,
+  fromMinorUnits,
+  toMinorUnits,
+} from '../../../../../../lib/server/money';
 import {
   PAYMENT_METHODS,
   computeNetPayableMu,
@@ -126,6 +130,8 @@ export async function POST(req: Request, context: RouteContext) {
       }
 
       const inv = record.invoice;
+      const currencyCode = inv.currencyCode.trim() || 'USD';
+      const amountMu = toMinorUnits(input.amount, currencyCode);
 
       // Safe idempotent replay (strictly scoped to THIS organization — no cross-org key oracle)
       const [existingPayment] = await tx
@@ -147,6 +153,16 @@ export async function POST(req: Request, context: RouteContext) {
             'This idempotency key has already been used for another payment.'
           );
         }
+        if (
+          existingPayment.amountMu !== amountMu ||
+          existingPayment.method !== input.method
+        ) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'This idempotency key has already been used with different payment parameters.'
+          );
+        }
         return {
           replayed: true,
           payment: existingPayment,
@@ -164,10 +180,17 @@ export async function POST(req: Request, context: RouteContext) {
         );
       }
 
-      const currencyCode = inv.currencyCode.trim() || 'USD';
-      const amountMu = toMinorUnits(input.amount, currencyCode);
-      if (amountMu <= 0) {
-        throw new ApiError(400, 'validation_error', 'Payment amount must be greater than 0.');
+      if (
+        amountMu <= 0 ||
+        Math.abs(input.amount - fromMinorUnits(amountMu, currencyCode)) > 1e-9
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          currencyMinorDigits(currencyCode) === 0
+            ? `${currencyCode} payment amount must be a whole number.`
+            : `Payment amount has more decimal places than ${currencyCode} supports.`
+        );
       }
 
       // Preserve any pre-ledger amountPaidMu before inserting the first payment row

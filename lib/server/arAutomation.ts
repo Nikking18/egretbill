@@ -204,7 +204,7 @@ export function isReminderSnoozed(
   if (!snoozedUntilIso || !isValidIsoDate(snoozedUntilIso) || !isValidIsoDate(todayIso)) {
     return false;
   }
-  return snoozedUntilIso > todayIso;
+  return snoozedUntilIso >= todayIso;
 }
 
 export function resolveReminderBucket(
@@ -452,7 +452,10 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     .orderBy(asc(schema.invoices.dueDate), asc(schema.invoices.id))
     .limit(MAX_AR_REMINDERS_PER_RUN);
 
-  const profileNameCache = new Map<string, { name: string; replyTo?: string }>();
+  const profileNameCache = new Map<
+    string,
+    { name: string; replyTo?: string; defaultCurrencyCode: string }
+  >();
   const getBusinessMeta = async (orgId: string, fallbackName: string) => {
     const cached = profileNameCache.get(orgId);
     if (cached) return cached;
@@ -461,6 +464,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         name: schema.businessProfiles.name,
         email: schema.businessProfiles.email,
         emailVerified: schema.businessProfiles.emailVerified,
+        defaultCurrency: schema.businessProfiles.defaultCurrency,
       })
       .from(schema.businessProfiles)
       .where(
@@ -473,6 +477,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     const meta = {
       name: profile?.name?.trim() || fallbackName || 'EgretBill',
       replyTo: profile?.emailVerified && profile.email ? profile.email.trim() : undefined,
+      defaultCurrencyCode: (profile?.defaultCurrency || 'USD').trim().toUpperCase(),
     };
     profileNameCache.set(orgId, meta);
     return meta;
@@ -483,7 +488,8 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     const org = row.org;
     if (!inv.dueDate) continue;
 
-    if (!getEntitlements(getEffectivePlan(org, now)).email) continue;
+    const effectivePlan = getEffectivePlan(org, now);
+    if (!getEntitlements(effectivePlan).email) continue;
 
     // Skip invoices snoozed while bank transfer / ACH is clearing
     if (isReminderSnoozed(inv.reminderSnoozedUntil, todayIso)) continue;
@@ -517,6 +523,43 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
 
     const recipient = (inv.clientSnapshot?.email || '').trim().toLowerCase();
     if (!recipient || !recipient.includes('@')) continue;
+
+    // Dual Approval safety check (Business plan only): never dispatch automated reminders for an unapproved high-value invoice
+    const bizMeta = await getBusinessMeta(org.id, org.name);
+    const dualPolicy = parseDualApprovalPolicy(org.metadata);
+    if (
+      effectivePlan === 'business' &&
+      requiresDualApproval(
+        dualPolicy,
+        inv.grandTotalMu,
+        inv.issuerSnapshot?.documentType,
+        inv.currencyCode,
+        bizMeta.defaultCurrencyCode
+      )
+    ) {
+      const [lineRows, latestApprovals] = await Promise.all([
+        db
+          .select()
+          .from(schema.invoiceLineItems)
+          .where(
+            and(
+              eq(schema.invoiceLineItems.organizationId, org.id),
+              eq(schema.invoiceLineItems.invoiceId, inv.id)
+            )
+          ),
+        getLatestInvoiceApprovals(db, org.id, [inv.id]),
+      ]);
+      const dualCheck = checkDualApprovalForSend({
+        policy: dualPolicy,
+        invoice: inv,
+        defaultCurrencyCode: bizMeta.defaultCurrencyCode,
+        lineItems: lineRows,
+        latestApproval: latestApprovals.get(inv.id),
+      });
+      if (!dualCheck.ok) {
+        continue;
+      }
+    }
 
     emptyResult.reminders.evaluated += 1;
 
@@ -579,7 +622,6 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     }
 
     try {
-      const bizMeta = await getBusinessMeta(org.id, org.name);
       const currencyCode = inv.currencyCode.trim() || 'USD';
       const amountFormatted = formatCurrency(
         fromMinorUnits(inv.balanceDueMu, currencyCode),
@@ -708,6 +750,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             kind: 'generated';
             scheduleId: string;
             shouldAutoSend: boolean;
+            autoSendBlockedReason: string | null;
             notifId: string;
             clonedInvoice: typeof schema.invoices.$inferSelect;
             clonedLines: Array<typeof schema.invoiceLineItems.$inferSelect>;
@@ -1046,26 +1089,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         const passedEndDate = Boolean(sched.endDate && nextRunDate > sched.endDate);
         const keepActive = !(reachedMaxRuns || passedEndDate);
 
-        await tx
-          .update(schema.recurringSchedules)
-          .set({
-            anchorDay: sched.anchorDay ?? effectiveAnchorDay,
-            nextRunDate,
-            runCount: nextRunCount,
-            active: keepActive,
-            lastRunAt: now,
-            lastRunStatus: 'ok',
-            lastRunError: null,
-            updatedAt: now,
-          })
-          .where(eq(schema.recurringSchedules.id, sched.id));
-
         const defaultProfileForCurrency = await scoped.getDefaultProfile();
         const defaultCurrencyCode =
           defaultProfileForCurrency?.defaultCurrency?.trim().toUpperCase() || 'USD';
         const dualPolicy = parseDualApprovalPolicy(org.metadata);
         const needsDualApproval = Boolean(
           sched.autoSend &&
+            effectivePlan === 'business' &&
             requiresDualApproval(
               dualPolicy,
               clonedInvoice.grandTotalMu,
@@ -1076,12 +1106,43 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         );
 
         const recipient = (source.invoice.clientSnapshot?.email || '').trim().toLowerCase();
+        const hasValidRecipient = Boolean(recipient && recipient.includes('@'));
+        const canEmailByPlan = getEntitlements(effectivePlan).email;
+        const autoSendBlockedReason =
+          sched.autoSend && !needsDualApproval
+            ? !hasValidRecipient
+              ? 'Client email address is missing for auto-send.'
+              : !canEmailByPlan
+                ? 'Auto-send requires a Pro or Business plan with email delivery.'
+                : org.emailSendingPaused
+                  ? org.emailPauseReason || 'Workspace email sending is paused.'
+                  : null
+            : null;
+        const autoSendBlockedErrorCode = !hasValidRecipient
+          ? 'missing_client_email'
+          : !canEmailByPlan
+            ? 'plan_required'
+            : 'email_sending_paused';
+
+        await tx
+          .update(schema.recurringSchedules)
+          .set({
+            anchorDay: sched.anchorDay ?? effectiveAnchorDay,
+            nextRunDate,
+            runCount: nextRunCount,
+            active: keepActive,
+            lastRunAt: now,
+            lastRunStatus: autoSendBlockedReason ? 'failed' : 'ok',
+            lastRunError: autoSendBlockedReason,
+            updatedAt: now,
+          })
+          .where(eq(schema.recurringSchedules.id, sched.id));
+
         const shouldAutoSend = Boolean(
           sched.autoSend &&
             !needsDualApproval &&
-            getEntitlements(effectivePlan).email &&
-            recipient &&
-            recipient.includes('@') &&
+            canEmailByPlan &&
+            hasValidRecipient &&
             !org.emailSendingPaused
         );
 
@@ -1091,13 +1152,17 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             invoiceId: clonedInvoice.id,
             recipient,
             channel: shouldAutoSend ? 'email' : 'in_app',
-            status: needsDualApproval
+            status: needsDualApproval || autoSendBlockedReason
               ? 'suppressed'
               : shouldAutoSend
                 ? 'queued'
                 : 'sent',
-            lastError: needsDualApproval ? 'dual_approval_required' : null,
-            sentAt: needsDualApproval || shouldAutoSend ? null : now,
+            lastError: needsDualApproval
+              ? 'dual_approval_required'
+              : autoSendBlockedReason
+                ? autoSendBlockedErrorCode
+                : null,
+            sentAt: needsDualApproval || shouldAutoSend || autoSendBlockedReason ? null : now,
           })
           .where(eq(schema.notifications.id, notif.id));
 
@@ -1140,6 +1205,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               frequency: sched.frequency,
               autoSend: shouldAutoSend,
               ...(needsDualApproval ? { heldForDualApproval: true } : {}),
+              ...(autoSendBlockedReason ? { autoSendBlockedReason } : {}),
             },
           },
           tx
@@ -1149,6 +1215,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           kind: 'generated',
           scheduleId: sched.id,
           shouldAutoSend,
+          autoSendBlockedReason,
           notifId: notif.id,
           clonedInvoice,
           clonedLines,
@@ -1178,6 +1245,9 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       }
 
       emptyResult.recurring.generated += 1;
+      if (outcome.autoSendBlockedReason) {
+        emptyResult.recurring.failed += 1;
+      }
 
       const deliverRecurringNotice = async (params: {
         scheduleId: string;
@@ -1192,13 +1262,25 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         const sentToday = await getSentToday(params.org.id);
 
         if (sentToday >= dailyLimit) {
+          const limitErr = `Daily email sending limit reached (${dailyLimit}/day).`;
+          newlyFailedRecurringNotifIds.add(params.notifId);
           await db
             .update(schema.notifications)
             .set({
-              status: 'suppressed',
+              status: 'failed',
+              attempts: params.attemptCount,
               lastError: 'daily_email_limit_reached',
             })
             .where(eq(schema.notifications.id, params.notifId));
+          await db
+            .update(schema.recurringSchedules)
+            .set({
+              lastRunStatus: 'failed',
+              lastRunError: limitErr,
+              updatedAt: now,
+            })
+            .where(eq(schema.recurringSchedules.id, params.scheduleId));
+          emptyResult.recurring.failed += 1;
           return;
         }
 
@@ -1457,49 +1539,75 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       continue;
     }
 
-    // V14-02: Enforce Dual Approval check on retry before sending
-    const dualPolicy = parseDualApprovalPolicy(orgRow.metadata);
-    const [retryProfile] = await db
-      .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
-      .from(schema.businessProfiles)
-      .where(
-        and(
-          eq(schema.businessProfiles.organizationId, orgRow.id),
-          eq(schema.businessProfiles.isDefault, true)
+    // V14-02: Enforce Dual Approval check on retry before sending (Business plan only)
+    if (getEffectivePlan(orgRow, now) === 'business') {
+      const dualPolicy = parseDualApprovalPolicy(orgRow.metadata);
+      const [retryProfile] = await db
+        .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
+        .from(schema.businessProfiles)
+        .where(
+          and(
+            eq(schema.businessProfiles.organizationId, orgRow.id),
+            eq(schema.businessProfiles.isDefault, true)
+          )
         )
-      )
-      .limit(1);
-    const latestApprovals = await getLatestInvoiceApprovals(db, orgRow.id, [
-      invWithItems.invoice.id,
-    ]);
-    const dualCheck = checkDualApprovalForSend({
-      policy: dualPolicy,
-      invoice: invWithItems.invoice,
-      defaultCurrencyCode: retryProfile?.defaultCurrency?.trim().toUpperCase() || 'USD',
-      lineItems: invWithItems.lineItems,
-      latestApproval: latestApprovals.get(invWithItems.invoice.id),
-    });
-    if (!dualCheck.ok) {
-      await db
-        .update(schema.notifications)
-        .set({
-          status: 'suppressed',
-          lastError: 'dual_approval_required',
-        })
-        .where(eq(schema.notifications.id, reclaimed.id));
-      continue;
+        .limit(1);
+      const latestApprovals = await getLatestInvoiceApprovals(db, orgRow.id, [
+        invWithItems.invoice.id,
+      ]);
+      const dualCheck = checkDualApprovalForSend({
+        policy: dualPolicy,
+        invoice: invWithItems.invoice,
+        defaultCurrencyCode: retryProfile?.defaultCurrency?.trim().toUpperCase() || 'USD',
+        lineItems: invWithItems.lineItems,
+        latestApproval: latestApprovals.get(invWithItems.invoice.id),
+      });
+      if (!dualCheck.ok) {
+        await db
+          .update(schema.notifications)
+          .set({
+            status: 'suppressed',
+            lastError: 'dual_approval_required',
+          })
+          .where(eq(schema.notifications.id, reclaimed.id));
+        continue;
+      }
     }
 
     const dailyLimit = getDailyEmailLimit(orgRow.createdAt, now);
     const sentToday = await getSentToday(orgRow.id);
     if (sentToday >= dailyLimit) {
+      const limitErr = `Daily email sending limit reached (${dailyLimit}/day).`;
       await db
         .update(schema.notifications)
         .set({
-          status: 'suppressed',
+          status: 'failed',
+          attempts: reclaimed.attempts,
           lastError: 'daily_email_limit_reached',
         })
         .where(eq(schema.notifications.id, reclaimed.id));
+      if (scheduleId) {
+        await db
+          .update(schema.recurringSchedules)
+          .set({
+            lastRunStatus: 'failed',
+            lastRunError: limitErr,
+            updatedAt: now,
+          })
+          .where(eq(schema.recurringSchedules.id, scheduleId));
+      }
+      if (reclaimed.attempts >= 3) {
+        await sendOwnerRecurringFailureAlert({
+          db,
+          org: orgRow,
+          scheduleId: scheduleId ?? candidate.id,
+          dedupeKey: `rec_alert:${scheduleId ?? candidate.id}:${reclaimed.id}`,
+          reason: limitErr,
+          invoiceNumber: invWithItems.invoice.invoiceNumber,
+          now,
+        });
+      }
+      emptyResult.recurring.failed += 1;
       continue;
     }
 
@@ -1902,7 +2010,8 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       .where(
         and(
           eq(schema.webhookEvents.id, lease.event.id),
-          eq(schema.webhookEvents.status, 'received')
+          eq(schema.webhookEvents.status, 'received'),
+          eq(schema.webhookEvents.receivedAt, lease.event.receivedAt)
         )
       )
       .catch((leaseErr) => {

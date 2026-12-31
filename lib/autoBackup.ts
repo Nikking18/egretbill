@@ -89,7 +89,13 @@ function openIdb(): Promise<IDBDatabase> {
         db.createObjectStore(SNAPSHOT_STORE, { keyPath: 'id' });
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -98,6 +104,14 @@ function idbRequest<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+  });
+}
+
+function idbTransactionComplete(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -129,14 +143,17 @@ async function migrateLegacySnapshots(db: IDBDatabase): Promise<void> {
 
 export async function getAutoBackupSnapshots(): Promise<AutoBackupSnapshot[]> {
   if (typeof window === 'undefined') return [];
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openIdb();
+    db = await openIdb();
     await migrateLegacySnapshots(db);
     const all = await idbRequest(db.transaction(SNAPSHOT_STORE, 'readonly').objectStore(SNAPSHOT_STORE).getAll());
     return (all as AutoBackupSnapshot[]).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   } catch (err) {
     console.warn('Could not read backup snapshots:', err);
     return [];
+  } finally {
+    db?.close();
   }
 }
 
@@ -154,18 +171,29 @@ export async function saveAutoBackupSnapshot(data: BackupData): Promise<AutoBack
   };
 
   if (typeof window !== 'undefined') {
+    let db: IDBDatabase | null = null;
     try {
-      const db = await openIdb();
-      await idbRequest(db.transaction(SNAPSHOT_STORE, 'readwrite').objectStore(SNAPSHOT_STORE).put(snapshot));
+      db = await openIdb();
+      await migrateLegacySnapshots(db);
+      const putTx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+      putTx.objectStore(SNAPSHOT_STORE).put(snapshot);
+      await idbTransactionComplete(putTx);
+
       // Keep only the newest MAX_SNAPSHOTS
-      const all = await getAutoBackupSnapshots();
-      const stale = all.slice(MAX_SNAPSHOTS);
+      const all = (await idbRequest(
+        db.transaction(SNAPSHOT_STORE, 'readonly').objectStore(SNAPSHOT_STORE).getAll()
+      )) as AutoBackupSnapshot[];
+      const sorted = all.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      const stale = sorted.slice(MAX_SNAPSHOTS);
       if (stale.length > 0) {
-        const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
-        for (const s of stale) tx.objectStore(SNAPSHOT_STORE).delete(s.id);
+        const delTx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+        for (const s of stale) delTx.objectStore(SNAPSHOT_STORE).delete(s.id);
+        await idbTransactionComplete(delTx);
       }
     } catch (err) {
       console.warn('Failed saving backup snapshot:', err);
+    } finally {
+      db?.close();
     }
   }
 
@@ -174,32 +202,45 @@ export async function saveAutoBackupSnapshot(data: BackupData): Promise<AutoBack
 
 export async function deleteAutoBackupSnapshot(id: string): Promise<AutoBackupSnapshot[]> {
   if (typeof window === 'undefined') return [];
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openIdb();
-    await idbRequest(db.transaction(SNAPSHOT_STORE, 'readwrite').objectStore(SNAPSHOT_STORE).delete(id));
+    db = await openIdb();
+    const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+    tx.objectStore(SNAPSHOT_STORE).delete(id);
+    await idbTransactionComplete(tx);
   } catch (err) {
     console.error('Failed to delete backup snapshot:', err);
+  } finally {
+    db?.close();
   }
   return getAutoBackupSnapshots();
 }
 
 export async function saveDirectoryHandle(handle: FileSystemDirectoryHandle): Promise<void> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openIdb();
-    await idbRequest(db.transaction(HANDLE_STORE, 'readwrite').objectStore(HANDLE_STORE).put(handle, HANDLE_KEY));
+    db = await openIdb();
+    const tx = db.transaction(HANDLE_STORE, 'readwrite');
+    tx.objectStore(HANDLE_STORE).put(handle, HANDLE_KEY);
+    await idbTransactionComplete(tx);
   } catch (err) {
     console.warn('Could not save folder handle to IndexedDB:', err);
+  } finally {
+    db?.close();
   }
 }
 
 export async function getDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openIdb();
+    db = await openIdb();
     const result = await idbRequest(db.transaction(HANDLE_STORE, 'readonly').objectStore(HANDLE_STORE).get(HANDLE_KEY));
     return (result as FileSystemDirectoryHandle) || null;
   } catch (err) {
     console.warn('Could not retrieve folder handle from IndexedDB:', err);
     return null;
+  } finally {
+    db?.close();
   }
 }
 

@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { getEffectivePlan } from '../../../../../lib/entitlements';
 import { getLatestInvoiceApprovals } from '../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { getDb, type DbOrTx } from '../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../lib/server/dualApproval';
+import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   extractPgErrorCode,
   handleApiError,
@@ -32,6 +39,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+const LIVE_STATUSES = new Set(['Sent', 'Viewed', 'Overdue', 'Paid']);
 
 function haveLineItemsChanged(
   existingLines: Array<typeof schema.invoiceLineItems.$inferSelect>,
@@ -137,6 +146,7 @@ export async function PUT(req: Request, context: RouteContext) {
 
     const updated = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
       const existing = await scoped.getInvoiceWithItems(validId, { forUpdate: true });
       if (!existing) {
         throw new ApiError(404, 'not_found', 'Invoice not found.');
@@ -374,6 +384,61 @@ export async function PUT(req: Request, context: RouteContext) {
               }
             : nextSnap;
 
+      if (
+        getEffectivePlan(lockedOrg ?? ctx.organization) === 'business' &&
+        LIVE_STATUSES.has(targetStatus)
+      ) {
+        const dualPolicy = parseDualApprovalPolicy((lockedOrg ?? ctx.organization).metadata);
+        const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        if (
+          requiresDualApproval(
+            dualPolicy,
+            nextGrandTotalMu,
+            preservedIssuerSnapshot?.documentType,
+            targetCurrency,
+            defaultCurrencyCode
+          )
+        ) {
+          const latestApprovals = await getLatestInvoiceApprovals(
+            tx,
+            ctx.organization.id,
+            [validId]
+          );
+          const candidateLineItems = encoded.lineItemValues.map((li) => ({
+            position: li.position,
+            description: li.description ?? '',
+            quantityMilli: li.quantityMilli ?? 1000,
+            unitType: li.unitType ?? 'hour',
+            unitPriceMu: li.unitPriceMu ?? 0,
+            discountMu: li.discountMu ?? 0,
+            taxable: Boolean(li.taxable),
+          }));
+          const approvalCheck = checkDualApprovalForSend({
+            policy: dualPolicy,
+            invoice: {
+              ...existing.invoice,
+              ...encoded.invoiceValues,
+              currencyCode: targetCurrency,
+              issuerSnapshot: preservedIssuerSnapshot,
+              grandTotalMu: nextGrandTotalMu,
+              createdByUserId: existing.invoice.createdByUserId,
+            },
+            defaultCurrencyCode,
+            lineItems: candidateLineItems,
+            latestApproval: latestApprovals.get(validId),
+          });
+          if (!approvalCheck.ok) {
+            throw new ApiError(
+              403,
+              'dual_approval_required' as ApiErrorCode,
+              approvalCheck.reason
+            );
+          }
+        }
+      }
+
       const [updatedInv] = await tx
         .update(schema.invoices)
         .set({
@@ -554,6 +619,7 @@ export async function PATCH(req: Request, context: RouteContext) {
 
     const result = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
       const record = await scoped.getInvoiceWithItems(validId, { forUpdate: true });
       if (!record) {
         throw new ApiError(404, 'not_found', 'Invoice not found.');
@@ -639,6 +705,47 @@ export async function PATCH(req: Request, context: RouteContext) {
       const ledgerExists = await hasLedgerRows(tx, ctx.organization.id, validId);
       let row: typeof schema.invoices.$inferSelect | undefined;
 
+      const enforcePatchDualApproval = async (candidateStatus: string) => {
+        if (getEffectivePlan(lockedOrg ?? ctx.organization) !== 'business') return;
+        if (!LIVE_STATUSES.has(candidateStatus)) return;
+        const dualPolicy = parseDualApprovalPolicy((lockedOrg ?? ctx.organization).metadata);
+        if (!dualPolicy.enabled) return;
+        const defaultProfile = await scoped.getDefaultProfile();
+        const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        if (
+          !requiresDualApproval(
+            dualPolicy,
+            existing.grandTotalMu,
+            existing.issuerSnapshot?.documentType,
+            existing.currencyCode,
+            defaultCurrencyCode
+          )
+        ) {
+          return;
+        }
+        const latestApprovals = await getLatestInvoiceApprovals(
+          tx,
+          ctx.organization.id,
+          [validId]
+        );
+        const approvalCheck = checkDualApprovalForSend({
+          policy: dualPolicy,
+          invoice: existing,
+          defaultCurrencyCode,
+          lineItems: record.lineItems,
+          latestApproval: latestApprovals.get(validId),
+        });
+        if (!approvalCheck.ok) {
+          throw new ApiError(
+            403,
+            'dual_approval_required' as ApiErrorCode,
+            approvalCheck.reason
+          );
+        }
+      };
+
       if (!ledgerExists) {
         const validatedState = validateInvoiceStatusAndPayment({
           currentStatus: existing.status,
@@ -652,6 +759,7 @@ export async function PATCH(req: Request, context: RouteContext) {
               ? toMinorUnits(input.amountPaid, currencyCode)
               : undefined,
         });
+        await enforcePatchDualApproval(validatedState.status);
 
         const [updatedRow] = await tx
           .update(schema.invoices)
@@ -707,6 +815,7 @@ export async function PATCH(req: Request, context: RouteContext) {
           currentAmountPaidMu: settled.totalSettledMu,
           requestedAmountPaidMu: undefined,
         });
+        await enforcePatchDualApproval(validatedState.status);
 
         if (input.status === 'Paid' && settled.totalSettledMu < netPayableMu) {
           await tx.insert(schema.payments).values({

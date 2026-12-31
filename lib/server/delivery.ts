@@ -219,10 +219,7 @@ export async function loadPublicInvoiceByToken(
 
   const stripeConnectChargesEnabled = Boolean(row.org.stripeConnectChargesEnabled);
   const stripeConnectAccountId = row.org.stripeConnectAccountId?.trim() || null;
-  const onlinePayEnabled =
-    (effectivePlan === 'pro' || effectivePlan === 'business') &&
-    Boolean(stripeConnectAccountId) &&
-    stripeConnectChargesEnabled;
+  const onlinePayEnabled = false;
 
   return {
     invoice,

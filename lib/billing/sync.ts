@@ -373,12 +373,19 @@ export async function processBillingEvent(
         }
       }
 
-      if (!isStale && lockedOrg.plan !== 'free') {
+      const inActiveUnpaidTrial =
+        lockedOrg.subscriptionStatus === 'trialing' &&
+        lockedOrg.trialEndsAt !== null &&
+        lockedOrg.trialEndsAt.getTime() > now.getTime();
+      const isZeroTrialSetup = event.amountCents === 0 && inActiveUnpaidTrial;
+
+      if (!isStale && lockedOrg.plan !== 'free' && !isZeroTrialSetup) {
         await tx
           .update(schema.organization)
           .set({
             subscriptionStatus: 'active',
             gracePeriodEndsAt: null,
+            trialEndsAt: null,
             updatedAt: now,
           })
           .where(eq(schema.organization.id, lockedOrg.id));

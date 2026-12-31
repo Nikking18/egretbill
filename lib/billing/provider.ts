@@ -91,6 +91,7 @@ export type NormalizedBillingEvent =
       organizationId: string | null;
       customerId: string | null;
       subscriptionId: string | null;
+      amountCents?: number | null;
       eventTimestamp?: Date | null;
       rawSummary?: Record<string, unknown>;
     }

@@ -329,8 +329,12 @@ export async function executeAutopilotJob(
         return { status: 'skipped' };
       }
 
-      const businessEmail = (profileRow?.email || '').trim().toLowerCase();
-      let replyToVerified = !businessEmail || Boolean(profileRow?.emailVerified);
+      const profileEmail = (profileRow?.email || '').trim().toLowerCase();
+      const snapshotEmail = (record.invoice.issuerSnapshot?.email || '').trim().toLowerCase();
+      const businessEmail = snapshotEmail || profileEmail;
+      let replyToVerified =
+        !businessEmail ||
+        (Boolean(profileRow?.emailVerified) && businessEmail === profileEmail);
       if (!replyToVerified && businessEmail) {
         if (record.invoice.createdByUserId) {
           const [creator] = await db
@@ -394,6 +398,7 @@ export async function executeAutopilotJob(
       const dualPolicy = parseDualApprovalPolicy(org.metadata);
       const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
       if (
+        effectivePlan === 'business' &&
         requiresDualApproval(
           dualPolicy,
           record.invoice.grandTotalMu,
@@ -538,7 +543,7 @@ export async function executeAutopilotJob(
       try {
         sent = await sendInvoiceEmail({
           to: recipient,
-          replyTo: profile.email || 'support@egretbill.com',
+          replyTo: replyToVerified && businessEmail ? businessEmail : 'support@egretbill.com',
           businessName: profile.name || org.name || 'EgretBill User',
           invoiceNumber: invoice.invoiceNumber,
           amountFormatted: formatCurrency(Math.max(0, invoice.balanceDue), code, symbol),

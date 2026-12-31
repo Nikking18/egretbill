@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { Invoice, InvoiceStatus, BusinessProfile, UUID_RE, type DocumentType } from '../lib/types';
 import { formatCurrency, getInvoiceCurrency, localToday, parseLocalDate } from '../lib/calculations';
 import {
@@ -106,6 +107,9 @@ export function SavedInvoices({
   const [waivingLateFeeId, setWaivingLateFeeId] = useState<string | null>(null);
   const [openMenuInvoiceId, setOpenMenuInvoiceId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement | null>(null);
+  const closeDeleteConfirm = useCallback(() => setDeleteConfirmId(null), []);
+  useDialogA11y(Boolean(deleteConfirmId), closeDeleteConfirm, deleteDialogRef);
   const [sendTargetInvoice, setSendTargetInvoice] = useState<Invoice | null>(null);
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
   const [recurringInvoiceId, setRecurringInvoiceId] = useState<string | null>(null);
@@ -189,15 +193,6 @@ export function SavedInvoices({
       setWaivingLateFeeId(null);
     }
   };
-
-  useEffect(() => {
-    if (!deleteConfirmId) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDeleteConfirmId(null);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [deleteConfirmId]);
 
   const defaultCurrencyCode = businessProfile.defaultCurrency || 'USD';
   const defaultCurrencySymbol = businessProfile.defaultCurrencySymbol || '$';
@@ -1926,6 +1921,7 @@ export function SavedInvoices({
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
         <div
+          ref={deleteDialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-invoice-title"
