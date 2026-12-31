@@ -30,8 +30,10 @@ function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
   const clerk = useClerk();
 
   const handleSignOut = useCallback(async () => {
+    const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
+    clearCloudWorkspaceCache(user?.id);
     await clerk.signOut({ redirectUrl: '/' });
-  }, [clerk]);
+  }, [clerk, user?.id]);
 
   const value = useMemo<AppSessionState>(() => {
     if (!isLoaded) {
@@ -86,8 +88,10 @@ function BetterAuthBridge({ children }: { children: React.ReactNode }) {
   const { data, isPending } = betterAuthClient.useSession();
 
   const handleSignOut = useCallback(async () => {
+    const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
+    clearCloudWorkspaceCache(data?.user?.id);
     await betterAuthClient.signOut();
-  }, []);
+  }, [data?.user?.id]);
 
   const value = useMemo<AppSessionState>(() => {
     if (!data?.user) {
@@ -139,6 +143,8 @@ export function useAuthBridge(): AppSessionState {
       isPending: false,
       authProvider: 'better-auth',
       signOut: async () => {
+        const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
+        clearCloudWorkspaceCache();
         await betterAuthClient.signOut();
       },
     };

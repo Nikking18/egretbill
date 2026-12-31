@@ -388,7 +388,7 @@ export function TaxPrepClient() {
     <div className="space-y-6">
       {/* Header & Filing Controls */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="inline-flex items-center gap-2 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#1A6E35] bg-[#EBF9E1] border border-[#B7E999] px-2.5 py-1 rounded-full mb-2">
             <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
             <span>North America Annual Tax Prep</span>
@@ -396,20 +396,20 @@ export function TaxPrepClient() {
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.035em] text-[#0D1912] leading-tight">
             Tax Prep Center
           </h1>
-          <p className="text-sm text-[#4A5D52] mt-1 max-w-2xl">
+          <p className="text-sm text-[#4A5D52] mt-1 max-w-xl">
             {filingProfile === 'ca'
               ? 'Stop spending a Sunday digging through old PDFs. Review Cash vs. Accrual totals, Q1–Q4 estimated tax buckets, annual client totals, and hand your CPA one clean ZIP pack.'
               : 'Stop spending a Sunday digging through old PDFs. Review Cash vs. Accrual totals, Q1–Q4 estimated tax buckets, client 1099-NEC totals, and hand your CPA one clean ZIP pack.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <div className="inline-flex rounded-full bg-white border border-[#D4DFD7] p-1" role="group" aria-label="Tax filing country">
             <button
               type="button"
               onClick={() => setFilingProfile('us')}
               aria-pressed={filingProfile === 'us'}
-              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 filingProfile === 'us'
                   ? 'bg-[#112A1F] text-[#9FE870]'
                   : 'text-[#4A5D52] hover:text-[#0D1912]'
@@ -421,7 +421,7 @@ export function TaxPrepClient() {
               type="button"
               onClick={() => setFilingProfile('ca')}
               aria-pressed={filingProfile === 'ca'}
-              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 filingProfile === 'ca'
                   ? 'bg-[#112A1F] text-[#9FE870]'
                   : 'text-[#4A5D52] hover:text-[#0D1912]'
@@ -457,14 +457,14 @@ export function TaxPrepClient() {
       </div>
 
       {/* Secondary controls: Cash/Accrual, Currency, Regime */}
-      <div className="bg-white border border-[#D4DFD7] rounded-2xl p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2.5">
+      <div className="bg-white border border-[#D4DFD7] rounded-2xl p-4 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="inline-flex rounded-full bg-[#F5F8F5] border border-[#D4DFD7] p-1" role="group" aria-label="Accounting basis">
             <button
               type="button"
               onClick={() => setBasis('cash')}
               aria-pressed={basis === 'cash'}
-              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 basis === 'cash'
                   ? 'bg-[#9FE870] text-[#0B1F16]'
                   : 'text-[#4A5D52] hover:text-[#0D1912]'
@@ -476,7 +476,7 @@ export function TaxPrepClient() {
               type="button"
               onClick={() => setBasis('accrual')}
               aria-pressed={basis === 'accrual'}
-              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3.5 h-8 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 basis === 'accrual'
                   ? 'bg-[#9FE870] text-[#0B1F16]'
                   : 'text-[#4A5D52] hover:text-[#0D1912]'
@@ -487,7 +487,7 @@ export function TaxPrepClient() {
           </div>
 
           {currencyList.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F8F5] border border-[#D4DFD7] px-3 h-9">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F8F5] border border-[#D4DFD7] px-3 h-9 shrink-0">
               <span className="font-mono text-[10px] font-bold uppercase text-[#4A5D52]">Currency</span>
               <select
                 value={activeCode}
@@ -508,7 +508,7 @@ export function TaxPrepClient() {
             value={taxRegime}
             onChange={(e) => setTaxRegime(e.target.value as TaxYearRegime)}
             aria-label="Tax year calendar regime"
-            className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912]"
+            className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912] whitespace-nowrap shrink-0 max-w-full"
           >
             {TAX_YEAR_REGIMES.map((r) => (
               <option key={r.id} value={r.id}>

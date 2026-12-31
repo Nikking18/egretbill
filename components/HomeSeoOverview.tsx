@@ -32,7 +32,12 @@ export const HOME_FAQS = [
   },
 ];
 
-export function HomeSeoOverview() {
+export function HomeSeoOverview({
+  headingLevel = 'h1',
+}: {
+  headingLevel?: 'h1' | 'h2';
+} = {}) {
+  const HeadingTag = headingLevel;
   return (
     <section
       aria-label="About EgretBill"
@@ -45,9 +50,9 @@ export function HomeSeoOverview() {
             <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
               EgretBill · www.egretbill.com
             </p>
-            <h1 className="text-2xl font-bold text-slate-950 tracking-tight leading-snug">
+            <HeadingTag className="text-2xl font-bold text-slate-950 tracking-tight leading-snug">
               EgretBill — Online Invoice Generator &amp; PDF Maker for Small Businesses and Freelancers
-            </h1>
+            </HeadingTag>
             <p className="text-sm text-slate-600 leading-relaxed">
               Build and download a PDF invoice in under a minute — no account needed and 0% platform
               fees on Payment Links &amp; bank transfers (no platform markup). Start free in Guest

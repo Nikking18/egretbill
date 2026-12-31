@@ -1621,9 +1621,9 @@ export function InvoiceBuilder({
           className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 xl:gap-3"
         >
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
-            <h2 className="hidden sm:block font-display text-sm sm:text-base font-bold text-white tracking-[-0.02em] shrink-0 whitespace-nowrap">
+            <h1 className="font-display text-sm sm:text-base font-bold text-white tracking-[-0.02em] shrink-0 whitespace-nowrap">
               {t('tabNewInvoice')}
-            </h2>
+            </h1>
             <span className="shrink-0 sm:min-w-0 truncate text-xs font-mono font-semibold text-[#9FE870] bg-[rgba(159,232,112,0.12)] border border-[rgba(159,232,112,0.3)] px-2.5 py-0.5 rounded-md tabular-nums whitespace-nowrap">
               #{invoice.invoiceNumber || 'INV-0001'}
             </span>

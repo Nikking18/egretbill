@@ -47,5 +47,5 @@ export default async function BuilderPage({
     rawTab && VALID_BUILDER_TABS.has(rawTab)
       ? (rawTab as 'builder' | 'saved' | 'clients' | 'items' | 'settings' | 'backup')
       : 'builder';
-  return <HomeWorkspaceClient initialTab={initialTab} seoOverview={<HomeSeoOverview />} />;
+  return <HomeWorkspaceClient initialTab={initialTab} seoOverview={<HomeSeoOverview headingLevel="h2" />} />;
 }

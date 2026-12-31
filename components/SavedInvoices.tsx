@@ -737,7 +737,24 @@ export function SavedInvoices({
 
   return (
     <div className="space-y-5 font-sans">
-      <h1 className="sr-only">Saved Invoices</h1>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center gap-3.5">
+        <div className="w-11 h-11 bg-slate-100 text-slate-900 rounded-xl border border-slate-200 flex items-center justify-center shrink-0">
+          <Receipt className="w-5 h-5" aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+              Saved Invoices
+            </h1>
+            <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums font-semibold rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+              {invoices.length}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Track payment status, download PDFs, export spreadsheets, and send client reminders.
+          </p>
+        </div>
+      </div>
       <QuotaBanner quotaState={quotaState} mode={mode} orgId={planInfo.orgId} />
 
       {mode === 'cloud' && planInfo.effectivePlan === 'free' && (

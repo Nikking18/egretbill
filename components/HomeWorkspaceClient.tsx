@@ -6,7 +6,6 @@ import type { Driver } from 'driver.js';
 import {
   AlertCircle,
   CheckCircle2,
-  Loader2,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -76,6 +75,38 @@ function persistPrivacyAck(): void {
   }
 }
 
+function subscribeClientSessionHint(): () => void {
+  return () => {};
+}
+
+function getClientSessionHintSnapshot(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i);
+      if (key && key.startsWith('egretbill_ws_meta_')) {
+        return true;
+      }
+    }
+  } catch {
+    /* sessionStorage blocked */
+  }
+  try {
+    const cookieMatch = /(?:^|;\s*)__client_uat=([^;]+)/.exec(document.cookie || '');
+    const rawUat = cookieMatch?.[1]?.trim();
+    if (rawUat && rawUat !== '0') {
+      return true;
+    }
+  } catch {
+    /* cookie read blocked */
+  }
+  return false;
+}
+
+function getClientSessionHintServerSnapshot(): boolean {
+  return false;
+}
+
 const VALID_TABS: readonly TabType[] = ['builder', 'saved', 'clients', 'items', 'settings', 'backup'];
 
 export interface HomeWorkspaceClientProps {
@@ -100,6 +131,11 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
     subscribeTourSeen,
     hasSeenProductTour,
     getTourSeenServerSnapshot
+  );
+  const hasClientSessionHint = useSyncExternalStore(
+    subscribeClientSessionHint,
+    getClientSessionHintSnapshot,
+    getClientSessionHintServerSnapshot
   );
 
   useEffect(() => {
@@ -320,7 +356,23 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
         }
       : undefined;
 
-  const isCloud = ws.mode === 'cloud';
+  const isCloud = ws.mode === 'cloud' || (ws.isSessionPending && hasClientSessionHint);
+  const showWorkspaceSkeleton =
+    !ws.workspaceError &&
+    ((ws.isSessionPending || ws.isWorkspaceLoading) && !ws.currentInvoice);
+
+  const skeletonHeading =
+    activeTab === 'saved'
+      ? 'Saved Invoices'
+      : activeTab === 'clients'
+        ? t('tabClients')
+        : activeTab === 'items'
+          ? t('tabItemLibrary')
+          : activeTab === 'settings'
+            ? 'Business Settings'
+            : activeTab === 'backup'
+              ? t('tabBackup')
+              : t('tabNewInvoice');
 
   const workspaceBody = (
     <div
@@ -479,16 +531,58 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
               )}
             </div>
           </div>
-        ) : (ws.isSessionPending || ws.isWorkspaceLoading) && !ws.currentInvoice ? (
-          <div className="flex items-center justify-center py-24">
-            <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 shadow-sm flex items-center gap-3 text-xs font-medium text-slate-600">
-              <Loader2 className="w-4 h-4 animate-spin text-slate-900" />
-              <span>
-                {ws.mode === 'cloud'
-                  ? 'Loading your cloud workspace...'
-                  : 'Preparing invoice workspace...'}
-              </span>
-            </div>
+        ) : showWorkspaceSkeleton ? (
+          <div aria-busy="true" className="space-y-4">
+            <span className="sr-only">Loading workspace</span>
+            {activeTab === 'builder' ? (
+              <>
+                <div className="bg-[#112A1F] text-white border border-[rgba(203,224,210,0.16)] rounded-2xl px-3 py-2.5 sm:px-5 sm:py-3 shadow-[0_10px_28px_rgba(11,31,22,0.18)] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <h1 className="font-display text-sm sm:text-base font-bold text-white tracking-[-0.02em] shrink-0 whitespace-nowrap">
+                      {skeletonHeading}
+                    </h1>
+                    <div className="h-5 w-20 rounded-md bg-white/15 animate-pulse" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="hidden sm:block h-7 w-20 rounded-full bg-white/10 animate-pulse" />
+                    <div className="h-8 w-28 rounded-full bg-[#9FE870]/30 animate-pulse" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+                  <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                    <div className="h-5 w-40 rounded bg-slate-100 animate-pulse" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="h-10 rounded-lg bg-slate-100 animate-pulse" />
+                      <div className="h-10 rounded-lg bg-slate-100 animate-pulse" />
+                    </div>
+                    <div className="h-28 rounded-xl bg-slate-100 animate-pulse" />
+                    <div className="h-24 rounded-xl bg-slate-100 animate-pulse" />
+                  </div>
+                  <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                    <div className="h-5 w-32 rounded bg-slate-100 animate-pulse" />
+                    <div className="h-72 rounded-xl bg-slate-100 animate-pulse" />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                      {skeletonHeading}
+                    </h1>
+                    <div className="h-3.5 w-56 max-w-full rounded bg-slate-100 animate-pulse" />
+                  </div>
+                  <div className="h-9 w-28 rounded-lg bg-slate-100 animate-pulse shrink-0" />
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="h-10 rounded-lg bg-slate-100 animate-pulse" />
+                  <div className="h-14 rounded-lg bg-slate-100 animate-pulse" />
+                  <div className="h-14 rounded-lg bg-slate-100 animate-pulse" />
+                  <div className="h-14 rounded-lg bg-slate-100 animate-pulse" />
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <>
