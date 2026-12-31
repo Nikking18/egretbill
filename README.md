@@ -1,6 +1,6 @@
 # EgretBill
 
-> **Private, no-signup invoice & billing platform** for freelancers, agencies, contractors, and small businesses. Create, manage, and export professional PDF invoices in your browser. Drafts stay on your device in guest mode; optional cloud accounts sync across devices.
+> **0% platform-fee invoicing, accounts receivable pipeline, and 2026 US/Canada tax-prep SaaS** for freelancers, contractors, and small businesses. Start in your browser with zero signup in Private Guest Mode, or sync across devices with a cloud account.
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-egretbill.com-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://www.egretbill.com)
 [![Built with Next.js](https://img.shields.io/badge/Next.js_15-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
@@ -10,52 +10,70 @@
 
 ---
 
-## 🌐 Live Application
+## Live Application
 
 - **Website:** [https://www.egretbill.com/](https://www.egretbill.com/)
+- **Pricing:** [https://www.egretbill.com/pricing](https://www.egretbill.com/pricing)
+- **Free PDF Tools:** [https://www.egretbill.com/tools](https://www.egretbill.com/tools)
 
 ---
 
-## ✨ Features
+## Features
 
-- 🔒 **Private Guest Mode:** No sign-up required. Business profile, clients and invoice history stay in your browser (IndexedDB). PDFs are generated on the server and never stored.
-- 🧾 **Crisp Vector PDFs:** Server-side rendering with `@react-pdf/renderer` and bundled Noto fonts (₹ € £ ¥ supported), selectable text, small files.
-- 🛡️ **Fair-Use Limits:** Guests get 2 watermarked PDFs per day per network, enforced on the server with a privacy-preserving daily IP fingerprint and Cloudflare Turnstile bot protection.
-- 🎨 **5 Templates:** Classic, Minimal and Compact for everyone; Modern and Bold for Pro (coming soon).
-- 👥 **Client Management Directory:** Save recurring client details for 1-click invoice auto-fill.
-- 📦 **Item & Service Library:** Pre-save standard line items, unit pricing, and default taxes.
-- 📊 **Saved Invoices & Status Tracking:** Per-currency dashboard totals; Draft, Sent, Paid, Overdue and Cancelled filters.
-- 🌍 **Multi-Currency & 4 PDF Languages:** Per-invoice currency (18 ISO currencies) and English-only UI (with EN/ES/FR/DE PDF output).
-- 💾 **Backup & Restore:** Export everything as JSON, restore on any device, and schedule automatic backups that run on every tab.
+### Invoicing & Guest Privacy
+- **Private Guest Mode:** No sign-up required. Business profile, clients, and invoice history stay in your browser (IndexedDB), and guest PDFs are generated on the server without being stored in the cloud database.
+- **Crisp Vector PDFs:** Server-side rendering with `@react-pdf/renderer` and bundled Noto fonts for selectable text and multi-currency symbols (₹ € £ ¥ supported).
+- **5 PDF Templates:** Classic, Minimal, and Compact on all plans; Modern and Bold unlocked on Pro and Business.
+- **Fair-Use Protection:** Guest mode allows 2 watermarked PDFs/day per network, enforced server-side with Upstash Redis rate limiting and Cloudflare Turnstile bot protection.
+- **0% Platform Fee:** Paste your own PayPal, Wise, Square, or bank checkout URL in the Payment Link field — EgretBill never holds client funds (external processors or banks may charge their own fees).
+- **Multi-Currency & Exports:** 18 ISO currencies, 1-click 15-column CSV ledger export, JSON backup & restore with automatic background backups, and optional beta browser-local XRechnung 3.0 / EN 16931 XML export.
+- **Client Directory & Item Library:** Save recurring clients and standard line items for 1-click invoice auto-fill.
 
-### Plans (rolling out in stages)
-
-| Plan | Price | Invoices | Watermark | Logo on PDF |
-| :--- | :--- | :--- | :--- | :--- |
-| Guest | Free, no login | 2 / day | Yes | No |
-| Free account | Free | 10 / month | No | Preview only |
-| Pro | $10/mo or $96/yr | Unlimited | No | Yes |
-| Business | $19.99/mo incl. 3 seats (+$4.99/seat), up to 5 free Accountant & Approver seats (6 roles: Owner, Admin, Member, Viewer, Accountant, Approver) | Unlimited | No | Yes |
-
-
----
-
-## 🛠️ Tech Stack
-
-- **Framework:** [Next.js 15](https://nextjs.org/) (App Router)
-- **Library:** [React 19](https://react.dev/)
-- **Language:** [TypeScript](https://www.typescriptlang.org/)
-- **Styling:** [TailwindCSS 4](https://tailwindcss.com/)
-- **Icons:** [Lucide React](https://lucide.dev/)
-- **PDF Generation:** [@react-pdf/renderer](https://react-pdf.org/) (server-side, Node.js route)
-- **Rate limiting:** [Upstash Redis](https://upstash.com/) + [Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/)
-- **Storage:** Browser IndexedDB & LocalStorage (guest mode)
-- **Testing:** [Vitest](https://vitest.dev/)
-- **Deployment:** [Vercel](https://vercel.com/)
+### Shipped Workflows & SaaS Platform
+- **Autopilot Co-Pilot (`/autopilot`):** Forward-to-Invoice and Paste-to-Invoice drafts using Zero Data Retention AI (does not train on your invoices), 10-minute Cancel-Before-Send safety window, deterministic AR reply auto-pause, Weekly Cash Digest, and Trust Dial controls.
+- **2026 US & Canada Tax Prep Center (`/tax-prep`):** Cash vs accrual breakdowns, Q1–Q4 summaries, 2026 IRS `$2,000` 1099-NEC vendor-paid tracking, CRA `$30,000 CAD` single-quarter and rolling 4-quarter GST/HST small-supplier cliff alerts, and 1-click CPA CSV/ZIP export packs.
+- **Time Tracker (`/time`):** Track billable hours and turn logged work into invoices.
+- **Expense & Receipt Log (`/expenses`):** Log expenses and receipts tied into Tax Prep reporting.
+- **Client Hub & Hosted Links:** Share hosted client links with live viewed tracking, no-login Client Hub, direct email (Resend) with PDF attachments, and WhatsApp sharing.
+- **E-Signed Estimates & AR Pipeline:** Estimates with client e-signatures, deposits, partial payments (including 1-tap Interac e-Transfer, Zelle, and Check logging), auto late fees, recurring schedules, credit notes, and workspace audit logs.
+- **6 Free Browser PDF Tools (+ Fee Calculator):**
+  - Construction & Contractor Invoice Generator (`/tools/invoice-generator-construction`)
+  - Freelance Invoice Generator (`/tools/invoice-generator-freelancer`)
+  - Consulting Invoice Generator (`/tools/invoice-generator-consultant`)
+  - Auto Repair Invoice Generator (`/tools/invoice-generator-auto-repair`)
+  - Free Payment Receipt Generator (`/tools/receipt-generator`)
+  - Free Purchase Order Generator (`/tools/purchase-order-generator`)
+  - Payment Fee Calculator (`/tools/payment-fee-calculator`)
 
 ---
 
-## 🚀 Getting Started (Local Development)
+## Plans & Pricing (USD)
+
+See [egretbill.com/pricing](https://www.egretbill.com/pricing) for full terms and current billing details.
+
+| Plan | Price | PDF Allowance | Watermark | Logo on Export | Highlights |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Guest** | `$0` (no account) | 2 / day per network | Yes | No | Local browser storage, 3 templates, CSV/JSON export |
+| **Free Cloud** | `$0/mo` (no card) | 10 / month | No | Preview only | Cloud sync up to 25 invoices, 5 clients, 10 items; 3 templates |
+| **Pro** | `$15/mo` or `$144/yr` (`$12/mo`) | Unlimited | No | Yes | All 5 templates, email/WhatsApp delivery, Client Hub, e-signed estimates, Autopilot Co-Pilot, 2026 Tax Prep, Time & Expenses; 7-day free trial |
+| **Business** | `$35/mo` or `$336/yr` (`$28/mo`) | Unlimited | No | Yes | Includes 3 paid seats (`+$7/seat/mo` or `+$60/seat/yr`) + up to 5 free Accountant/Approver seats (6 roles), approval workflows & immutable audit logs; 7-day free trial |
+
+---
+
+## Tech Stack
+
+- **Framework:** [Next.js 15](https://nextjs.org/) (App Router) & [React 19](https://react.dev/)
+- **Language & Styling:** [TypeScript](https://www.typescriptlang.org/) & [Tailwind CSS v4](https://tailwindcss.com/)
+- **Database & ORM:** PostgreSQL with [Drizzle ORM](https://orm.drizzle.team/)
+- **Rate Limiting & Bot Protection:** [Upstash Redis](https://upstash.com/) & [Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/)
+- **Storage & Email:** [Vercel Blob](https://vercel.com/storage/blob) & [Resend](https://resend.com/)
+- **Billing (Merchant of Record):** [Dodo Payments](https://dodopayments.com/)
+- **PDF Rendering:** [@react-pdf/renderer](https://react-pdf.org/) (server-side Node.js route)
+- **Icons, Testing & Hosting:** [Lucide React](https://lucide.dev/), [Vitest](https://vitest.dev/), and [Vercel](https://vercel.com/)
+
+---
+
+## Getting Started (Local Development)
 
 ### Prerequisites
 - **Node.js:** v18.0.0 or higher
@@ -74,11 +92,11 @@
    npm install
    ```
 
-3. **Configure environment variables (optional for local development):**
+3. **Configure environment variables (optional for local guest mode):**
    ```bash
    cp .env.example .env.local
    ```
-   Without keys, guest limits use an in-memory counter and the bot check is skipped. See `.env.example` for details.
+   See `.env.example` for database, Redis, Turnstile, email, blob storage, and billing variables.
 
 4. **Start the local development server:**
    ```bash
@@ -86,69 +104,71 @@
    ```
 
 5. **Open in Browser:**
-   Navigate to [http://localhost:3000](http://localhost:3000) in your web browser.
+   Navigate to [http://localhost:3000](http://localhost:3000).
 
 ### Checks
 
 ```bash
 npm run typecheck   # TypeScript
 npm run lint        # ESLint
-npm test            # Vitest unit tests (includes real PDF rendering)
+npm test            # Vitest unit tests
 npm run build       # Production build
 ```
 
 ---
 
-## 📂 Project Structure
+## Project Structure
 
 ```text
 egretbill/
 ├── app/
-│   ├── api/pdf/            # Server PDF rendering + guest quota endpoints
-│   ├── blog/               # SEO knowledge hub
-│   ├── privacy/            # Privacy policy
-│   ├── layout.tsx          # Root layout & metadata
-│   └── page.tsx            # Main application tab views & layout
-├── assets/fonts/           # Noto Sans / Noto Serif TTFs embedded in PDFs
-├── components/
-│   ├── templates/          # HTML preview templates (Classic, Minimal, Compact, Modern, Bold)
-│   ├── InvoiceBuilder.tsx  # Live invoice builder & previewer
-│   ├── SavedInvoices.tsx   # Invoice history dashboard
-│   ├── QuotaBanner.tsx     # Guest daily allowance notice
-│   ├── TurnstileWidget.tsx # Invisible bot check
+│   ├── api/                # PDF rendering, billing, auth, webhooks, v1 & cron routes
+│   ├── autopilot/          # Autopilot Co-Pilot workspace
+│   ├── builder/            # Invoice builder route
+│   ├── compare/            # Competitor comparisons
+│   ├── dashboard/          # Cloud dashboard
+│   ├── expenses/           # Expense & receipt log
+│   ├── pricing/            # Live pricing page (+ /pricing.md)
+│   ├── tax-prep/           # 2026 US & Canada Tax Prep Center
+│   ├── time/               # Time tracker
+│   ├── tools/              # 6 free PDF generators + payment fee calculator
 │   └── ...
+├── assets/fonts/           # Bundled Noto TTF fonts embedded in PDFs
+├── components/
+│   ├── templates/          # Classic, Minimal, Compact, Modern, Bold templates
+│   └── ...
+├── drizzle/                # Drizzle SQL migrations
 ├── hooks/
-│   └── useAutoBackupScheduler.ts # Background JSON backups on every tab
+│   └── useAutoBackupScheduler.ts
 └── lib/
+    ├── billing/            # Dodo Payments pricing, promo & retention logic
     ├── entitlements.ts     # Plan rules (single source of truth)
-    ├── invoiceDefaults.ts  # New-invoice factory
     ├── pdf/                # Server PDF document, fonts, watermark
-    ├── server/             # IP fingerprint, quota, Turnstile, request validation
-    ├── pdfClient.ts        # Browser side of PDF download
-    ├── db.ts               # IndexedDB database manager
-    └── __tests__/          # Vitest unit tests
+    ├── server/             # IP fingerprint, quota, Turnstile, validation
+    ├── taxYear.ts          # Tax-year bounds helpers
+    ├── toolPresets.ts      # 6 free PDF tool presets
+    └── __tests__/          # Vitest test suite
 ```
 
 ---
 
-## ☕ Support & Feedback
+## Support & Feedback
 
-If you find this tool helpful, consider supporting independent open-source development:
-
-- 💬 **Share Suggestions:** [Submit Feedback Form](https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header)
+- **Share Suggestions:** [Submit Feedback Form](https://docs.google.com/forms/d/e/1FAIpQLScUP7c8Av1NXwCB5oKcO51P0cdisGfSnpc8kVa6osjpa37jZQ/viewform?usp=header)
 
 ---
 
-## 👨‍💻 Author
+## Author
 
-Created with ❤️ by **Nikhil Khanpara**
+Created by **Nikhil Khanpara**
 
+- **Website:** [egretbill.com](https://www.egretbill.com)
 - **GitHub:** [@Nikking18](https://github.com/Nikking18)
 - **LinkedIn:** [Nikhil Khanpara](https://www.linkedin.com/in/nikhilkhanpara/)
-- **Twitter / X:** [@nikhilkhanpara](https://x.com/nikhilkhanpara)
+- **X (Twitter):** [@nikhilkhanpara](https://x.com/nikhilkhanpara)
 
 ---
 
-## 📄 License
+## License
 
 This project is open-source and available under the [MIT License](LICENSE).
