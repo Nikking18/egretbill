@@ -168,7 +168,7 @@ function reconcileDraftWithCache(
   if (storedDraft.id === cachedInvoice.id) {
     const storedTs = Date.parse(storedDraft.updatedAt || '');
     const cachedTs = Date.parse(cachedInvoice.updatedAt || '');
-    if (Number.isFinite(storedTs) && (!Number.isFinite(cachedTs) || storedTs >= cachedTs)) {
+    if (Number.isFinite(storedTs) && (!Number.isFinite(cachedTs) || storedTs > cachedTs)) {
       return storedDraft;
     }
     return cachedInvoice;
@@ -262,6 +262,26 @@ function patchWarmCloudWorkspaceEntry(
 
 export function clearCloudWorkspaceCache(userId?: string): void {
   bumpCacheGeneration(userId);
+  if (typeof window !== 'undefined') {
+    try {
+      if (userId) {
+        window.sessionStorage.removeItem(`egretbill_ws_meta_${userId}`);
+      } else {
+        const metaKeys: string[] = [];
+        for (let i = 0; i < window.sessionStorage.length; i += 1) {
+          const key = window.sessionStorage.key(i);
+          if (key && key.startsWith('egretbill_ws_meta_')) {
+            metaKeys.push(key);
+          }
+        }
+        for (const key of metaKeys) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      /* sessionStorage blocked */
+    }
+  }
   if (userId) {
     const prefix = `${userId}:`;
     for (const key of Array.from(cloudWorkspaceCache.keys())) {
@@ -459,10 +479,18 @@ export function useRepository() {
 
       if (!opts?.preserveCurrentBuilder || !draftRef.current) {
         const reconciled = reconcileDraftWithCache(entry.orgId, entry.currentInvoice);
+        const isSameInvoice = Boolean(
+          draftRef.current &&
+            reconciled &&
+            draftRef.current.id === reconciled.id &&
+            draftRef.current.updatedAt === reconciled.updatedAt
+        );
         draftRef.current = reconciled;
         handoffFromGuestRef.current = entry.handoffFromGuest;
-        setCurrentInvoice(reconciled);
-        setBuilderSessionKey((k) => k + 1);
+        if (!isSameInvoice) {
+          setCurrentInvoice(reconciled);
+          setBuilderSessionKey((k) => k + 1);
+        }
         setHandoffMessage(
           entry.handoffFromGuest
             ? 'We kept your unsaved invoice draft ready — click Save Invoice to save it to your cloud workspace.'
@@ -667,7 +695,7 @@ export function useRepository() {
         const warmEntry = getWarmCloudWorkspaceEntry(sessionUserId);
         if (warmEntry) {
           applyWarmEntryToState(warmEntry, {
-            preserveCurrentBuilder: opts?.preserveCurrentBuilder,
+            preserveCurrentBuilder: opts?.preserveCurrentBuilder || Boolean(draftRef.current),
           });
           // Silent background revalidation: keep current builder intact while refreshing lists/planInfo
           void fetchAndSyncCloudWorkspace(loadId, sessionUserId, {
@@ -687,7 +715,7 @@ export function useRepository() {
           if (loadIdRef.current !== loadId) return;
           if (resolvedWarm) {
             applyWarmEntryToState(resolvedWarm, {
-              preserveCurrentBuilder: opts?.preserveCurrentBuilder,
+              preserveCurrentBuilder: opts?.preserveCurrentBuilder || Boolean(draftRef.current),
             });
             await runCloudMigrationDetection(
               loadId,
