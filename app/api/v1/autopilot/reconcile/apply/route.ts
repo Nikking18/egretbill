@@ -17,6 +17,7 @@ import {
   PAYMENT_METHODS,
   computeNetPayableMu,
   ensureLegacyPaymentBackfill,
+  getActiveLateFeeAmountMu,
   recomputeInvoiceSettlement,
   sumInvoiceSettledAmounts,
 } from '../../../../../../lib/server/payments';
@@ -152,7 +153,11 @@ export async function POST(req: Request) {
               ctx.organization.id,
               inv.id
             );
-            const netPayableMu = computeNetPayableMu(inv.grandTotalMu, inv.withholdingRateBps);
+            const netPayableMu = computeNetPayableMu(
+              inv.grandTotalMu,
+              inv.withholdingRateBps,
+              getActiveLateFeeAmountMu(inv.issuerSnapshot)
+            );
             remainingByInvoice.set(inv.id, Math.max(0, netPayableMu - settledBefore.totalSettledMu));
             backfilledIds.add(inv.id);
           }

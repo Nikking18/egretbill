@@ -248,8 +248,23 @@ export function serializeInvoice(
     row.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
   const withholdingRateBps = row.withholdingRateBps ?? 0;
   const safeGrandMu = Math.max(0, row.grandTotalMu);
-  const netPayableMu = computeNetPayableMu(safeGrandMu, withholdingRateBps);
-  const withholdingMu = Math.max(0, safeGrandMu - netPayableMu);
+  const activeLateFeeLineItemId =
+    row.issuerSnapshot?.lateFeeAppliedAt && !row.issuerSnapshot?.lateFeeWaivedAt
+      ? row.issuerSnapshot.lateFeeLineItemId ?? null
+      : null;
+  const activeLateFeeMu =
+    row.issuerSnapshot?.lateFeeAppliedAt && !row.issuerSnapshot?.lateFeeWaivedAt
+      ? Math.max(0, Math.round(row.issuerSnapshot.lateFeeAmountMu ?? 0))
+      : 0;
+  const safeWithholdingBps = Math.min(
+    10_000,
+    Math.max(0, Math.round(withholdingRateBps || 0))
+  );
+  const withholdingMu =
+    safeWithholdingBps === 0
+      ? 0
+      : Math.round((Math.max(0, safeGrandMu - activeLateFeeMu) * safeWithholdingBps) / 10_000);
+  const netPayableMu = Math.max(0, safeGrandMu - withholdingMu);
 
   const effectiveTaxRatePpm =
     typeof row.taxRatePpm === 'number' && Number.isSafeInteger(row.taxRatePpm) && row.taxRatePpm >= 0
@@ -276,6 +291,7 @@ export function serializeInvoice(
         taxInclusive: taxMode === 'inclusive',
         withholdingTaxRate: bpsToPercent(withholdingRateBps),
         ratePpm: effectiveTaxRatePpm,
+        lateFeeLineItemId: activeLateFeeLineItemId,
       }
     );
     secondaryTaxTotal = computed.secondaryTaxTotal ?? 0;
@@ -478,6 +494,7 @@ export function encodeInvoiceWrite(
   opts: {
     defaultProfile: ProfileRow | null;
     verifiedClientId: string | null;
+    activeLateFeeLineItemId?: string | null;
   }
 ): EncodedInvoiceRecord {
   const currencyCode = (
@@ -504,11 +521,17 @@ export function encodeInvoiceWrite(
   const taxMode: 'exclusive' | 'inclusive' =
     input.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
   const withholdingRateBps = input.withholdingRateBps ?? 0;
-  const resolvedTaxRatePpm =
-    typeof input.taxRatePpm === 'number' && Number.isSafeInteger(input.taxRatePpm)
-      ? input.taxRatePpm
-      : percentToPpm(input.taxRate);
+  const hasExplicitPpm =
+    typeof input.taxRatePpm === 'number' && Number.isSafeInteger(input.taxRatePpm);
+  const ppmMatchesTaxRate =
+    hasExplicitPpm &&
+    (input.taxRate === undefined ||
+      Math.abs(ppmToPercent(input.taxRatePpm!) - input.taxRate) <= 0.0001);
+  const resolvedTaxRatePpm = ppmMatchesTaxRate
+    ? input.taxRatePpm!
+    : percentToPpm(input.taxRate);
   const resolvedTaxRatePercent = ppmToPercent(resolvedTaxRatePpm);
+  const activeLateFeeLineItemId = opts.activeLateFeeLineItemId?.trim() || null;
 
   const totals = calculateInvoiceTotals(
     normalizedLines,
@@ -526,6 +549,7 @@ export function encodeInvoiceWrite(
       taxInclusive: taxMode === 'inclusive',
       withholdingTaxRate: bpsToPercent(withholdingRateBps),
       ratePpm: resolvedTaxRatePpm,
+      lateFeeLineItemId: activeLateFeeLineItemId,
     }
   );
 
@@ -535,7 +559,27 @@ export function encodeInvoiceWrite(
       : toMinorUnits(input.invoiceDiscountValue, currencyCode);
 
   const grandTotalMu = toMinorUnits(totals.grandTotal, currencyCode);
-  const netPayableMu = computeNetPayableMu(grandTotalMu, withholdingRateBps);
+  const activeLateFeeMu = activeLateFeeLineItemId
+    ? normalizedLines.reduce((sum, li) => {
+        if (li.id !== activeLateFeeLineItemId) return sum;
+        const unitMu = toMinorUnits(li.unitPrice, currencyCode);
+        const discMu = toMinorUnits(li.discount, currencyCode);
+        const qtyMilli = quantityToMilli(li.quantity);
+        return sum + Math.max(0, Math.round((qtyMilli * unitMu) / 1000) - discMu);
+      }, 0)
+    : 0;
+  const safeWithholdingBps = Math.min(
+    10_000,
+    Math.max(0, Math.round(withholdingRateBps || 0))
+  );
+  const withholdingMu =
+    safeWithholdingBps === 0
+      ? 0
+      : Math.round((Math.max(0, grandTotalMu - activeLateFeeMu) * safeWithholdingBps) / 10_000);
+  const netPayableMu =
+    activeLateFeeMu > 0
+      ? Math.max(0, grandTotalMu - withholdingMu)
+      : computeNetPayableMu(grandTotalMu, withholdingRateBps);
   const amountPaidMu =
     input.status === 'Paid'
       ? netPayableMu

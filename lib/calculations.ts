@@ -54,6 +54,8 @@ export interface InvoiceCalculationOptions {
   withholdingTaxRate?: number;
   /** Optional exact parts-per-million primary tax rate (e.g. 88750 = 8.875%, 99750 = 9.975%). */
   ratePpm?: number | null;
+  /** Optional ID of an auto-applied late-fee line item (exempt from invoice discounts & withholding). */
+  lateFeeLineItemId?: string | null;
 }
 
 const DOCUMENT_TYPE_TITLES: Record<Exclude<DocumentType, 'invoice'>, Record<InvoiceLanguage, string>> = {
@@ -133,9 +135,12 @@ export function roundToCurrency(amount: number, currencyCode = 'USD'): number {
 }
 
 export function calculateLineItemTotal(item: LineItem, currencyCode = 'USD'): number {
-  const qty = Math.max(0, item.quantity || 0);
-  const price = Math.max(0, item.unitPrice || 0);
-  const discount = Math.max(0, item.discount || 0);
+  const rawQty = Number.isFinite(item.quantity) ? item.quantity : 0;
+  const rawPrice = Number.isFinite(item.unitPrice) ? item.unitPrice : 0;
+  const rawDiscount = Number.isFinite(item.discount) ? item.discount : 0;
+  const qty = Math.max(0, rawQty);
+  const price = roundToCurrency(Math.max(0, rawPrice), currencyCode);
+  const discount = roundToCurrency(Math.max(0, rawDiscount), currencyCode);
   return Math.max(0, roundToCurrency(qty * price - discount, currencyCode));
 }
 
@@ -152,38 +157,49 @@ export function calculateInvoiceTotals(
 ): InvoiceCalculations {
   const safeItems = lineItems || [];
   const r = (n: number) => roundToCurrency(n, currencyCode);
+  const lateFeeId = options?.lateFeeLineItemId?.trim() || null;
 
-  // 1. Calculate line item subtotal and raw taxable subtotal
+  // 1. Calculate line item subtotal, discountable subtotal, and raw taxable subtotal
   let subtotal = 0;
+  let discountableSubtotal = 0;
   let rawTaxableSubtotal = 0;
+  let lateFeeTotal = 0;
 
   safeItems.forEach(item => {
     const lineTotal = calculateLineItemTotal(item, currencyCode);
     subtotal += lineTotal;
+    if (lateFeeId && item.id === lateFeeId) {
+      lateFeeTotal += lineTotal;
+      return;
+    }
+    discountableSubtotal += lineTotal;
     if (item.taxable === true || String(item.taxable) === 'true') {
       rawTaxableSubtotal += lineTotal;
     }
   });
 
   subtotal = r(subtotal);
+  discountableSubtotal = r(discountableSubtotal);
   rawTaxableSubtotal = r(rawTaxableSubtotal);
+  lateFeeTotal = r(lateFeeTotal);
 
-  // 2. Invoice Level Discount
-  const safeDiscountVal = Math.max(0, invoiceDiscountValue || 0);
+  // 2. Invoice Level Discount (never discounts an auto-applied late-fee line item)
+  const finiteDiscountVal = Number.isFinite(invoiceDiscountValue) ? invoiceDiscountValue : 0;
+  const safeDiscountVal = Math.max(0, finiteDiscountVal);
   let discountTotal = 0;
 
   if (invoiceDiscountType === 'percent') {
-    discountTotal = (subtotal * safeDiscountVal) / 100;
+    discountTotal = (discountableSubtotal * safeDiscountVal) / 100;
   } else {
-    discountTotal = safeDiscountVal;
+    discountTotal = r(safeDiscountVal);
   }
-  discountTotal = Math.min(subtotal, Math.max(0, discountTotal));
+  discountTotal = Math.min(discountableSubtotal, Math.max(0, discountTotal));
   discountTotal = r(discountTotal);
 
-  // 3. Taxable Subtotal (Apply proportional discount if subtotal > 0)
+  // 3. Taxable Subtotal (Apply proportional discount if discountableSubtotal > 0)
   let taxableSubtotal = rawTaxableSubtotal;
-  if (subtotal > 0 && discountTotal > 0) {
-    const discountRatio = discountTotal / subtotal;
+  if (discountableSubtotal > 0 && discountTotal > 0) {
+    const discountRatio = discountTotal / discountableSubtotal;
     taxableSubtotal = rawTaxableSubtotal * (1 - discountRatio);
   }
   taxableSubtotal = Math.max(0, r(taxableSubtotal));
@@ -200,12 +216,15 @@ export function calculateInvoiceTotals(
     : hasExplicitPpm
       ? Math.min(1_000_000, Math.round(options.ratePpm!))
       : null;
+  const finiteTaxRate = Number.isFinite(taxRate) ? taxRate : 0;
   const safeTaxRate = isTaxExempt
     ? 0
     : safeRatePpm !== null
       ? safeRatePpm / 10_000
-      : Math.max(0, taxRate || 0);
-  const safeSecondaryTaxRate = isTaxExempt ? 0 : Math.max(0, options?.secondaryTaxRate || 0);
+      : Math.max(0, finiteTaxRate);
+  const rawSecondary = options?.secondaryTaxRate ?? 0;
+  const finiteSecondary = Number.isFinite(rawSecondary) ? rawSecondary : 0;
+  const safeSecondaryTaxRate = isTaxExempt ? 0 : Math.max(0, finiteSecondary);
   const isTaxInclusive = options?.taxInclusive === true;
 
   let taxableNetSubtotal = taxableSubtotal;
@@ -214,7 +233,7 @@ export function calculateInvoiceTotals(
 
   if (isTaxInclusive) {
     const totalRatePct = safeTaxRate + safeSecondaryTaxRate;
-    if (totalRatePct > 0 && taxableSubtotal > 0) {
+    if (Number.isFinite(totalRatePct) && totalRatePct > 0 && taxableSubtotal > 0) {
       const combinedTaxTotal = r(taxableSubtotal - taxableSubtotal / (1 + totalRatePct / 100));
       taxTotal = r((combinedTaxTotal * safeTaxRate) / totalRatePct);
       secondaryTaxTotal = r(combinedTaxTotal - taxTotal);
@@ -229,7 +248,8 @@ export function calculateInvoiceTotals(
   }
 
   // 5. Grand Total, Withholding Tax & Balance Due
-  const safeShipping = Math.max(0, r(shippingFee || 0));
+  const finiteShipping = Number.isFinite(shippingFee) ? shippingFee : 0;
+  const safeShipping = Math.max(0, r(finiteShipping));
   const grandTotal = Math.max(
     0,
     isTaxInclusive
@@ -241,10 +261,12 @@ export function calculateInvoiceTotals(
   const safeWithholdingRate = Number.isFinite(rawWithholdingRate)
     ? Math.min(100, Math.max(0, rawWithholdingRate))
     : 0;
-  const withholdingTaxTotal = r((grandTotal * safeWithholdingRate) / 100);
+  const withholdingBase = Math.max(0, r(grandTotal - lateFeeTotal));
+  const withholdingTaxTotal = r((withholdingBase * safeWithholdingRate) / 100);
   const netPayable = Math.max(0, r(grandTotal - withholdingTaxTotal));
 
-  let effectiveAmountPaid = Math.max(0, r(amountPaid || 0));
+  const finiteAmountPaid = Number.isFinite(amountPaid) ? amountPaid : 0;
+  let effectiveAmountPaid = Math.max(0, r(finiteAmountPaid));
   if (status === 'Paid') {
     effectiveAmountPaid = netPayable;
   }

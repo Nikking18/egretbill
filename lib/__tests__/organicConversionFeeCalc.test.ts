@@ -33,8 +33,9 @@ describe('PR #18: Fee-Leak Calculator, Viral PLG Footers & CTR Metadata', () => 
     expect(res.annualFeeLeak).toBe(2100);
     expect(res.fiveYearFeeLeak).toBe(10500);
     expect(res.egretBillPlatformFee).toBe(0);
-    expect(res.proYearsCovered).toBe(21.9);
-    expect(res.netAnnualSavingsVsPro).toBe(2004);
+    expect(res.proAnnualCostUsd).toBe(144);
+    expect(res.proYearsCovered).toBe(14.6);
+    expect(res.netAnnualSavingsVsPro).toBe(1956);
 
     const withFlat = calculateFeeSavings({
       annualRevenue: 100000,

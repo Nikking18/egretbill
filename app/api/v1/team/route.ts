@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     const db = getDb();
     const now = new Date();
 
-    const [members, invitations] = await Promise.all([
+    const [members, invitations, defaultProfile] = await Promise.all([
       db
         .select({
           id: schema.member.id,
@@ -55,6 +55,7 @@ export async function GET(req: Request) {
           )
         )
         .orderBy(desc(schema.invitation.createdAt)),
+      ctx.scoped.getDefaultProfile(),
     ]);
 
     let activePaidMembers = 0;
@@ -73,6 +74,9 @@ export async function GET(req: Request) {
 
     const used = activePaidMembers + pendingPaidInvites;
     const purchased = ctx.organization.seatsPurchased;
+
+    const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+    const defaultCurrency = (defaultProfile?.defaultCurrency || 'USD').trim().toUpperCase();
 
     return jsonNoStore({
       organization: {
@@ -93,7 +97,10 @@ export async function GET(req: Request) {
       effectivePlan: ctx.effectivePlan,
       canManageTeam: hasPermission(ctx.role, 'team:manage'),
       canManageBilling: hasPermission(ctx.role, 'billing:manage'),
-      dualApproval: parseDualApprovalPolicy(ctx.organization.metadata),
+      dualApproval: {
+        ...dualPolicy,
+        currencyCode: dualPolicy.currencyCode || defaultCurrency,
+      },
       seats: {
         purchased,
         activeMembers: activePaidMembers,

@@ -117,7 +117,8 @@ export const TAX_SUMMARY_CSV_HEADERS = [
   'Secondary Tax Collected',
   'Withholding Tax',
   'Net Payable Total',
-  'Cash Collected',
+  'Cash Basis Collected',
+  'Accrual-Cohort Collected',
   'Credits Applied',
 ] as const;
 
@@ -163,7 +164,7 @@ export const TAX_RATE_BREAKDOWN_CSV_HEADERS = [
  * Matches spreadsheet formula-injection triggers per OWASP CSV Injection guidance:
  * leading `=`, `+`, `-`, `@`, `\t`, `\r` (plus leading ASCII spaces before formula operators).
  */
-const FORMULA_INJECTION_RE = /^(?:[=+\-@\t\r]| +[=+\-@])/;
+const FORMULA_INJECTION_RE = /^(?:[=+\-@\t\r\n]|[ \t\r\n]+[=+\-@])/;
 
 const CURRENCY_DECIMALS_CACHE = new Map<string, number>();
 
@@ -611,6 +612,7 @@ export interface TaxSummaryCsvEntry {
   withholdingTaxTotal: number;
   netPayableTotal: number;
   collectedCash: number;
+  cashBasisCollected?: number;
   creditsApplied: number;
 }
 
@@ -620,6 +622,7 @@ export function serializeTaxSummaryToCsv(
 ): string {
   const rows = entries.map((e) => {
     const cc = (e.currencyCode || 'USD').trim().toUpperCase();
+    const cashBasis = e.cashBasisCollected ?? e.collectedCash;
     return [
       period.startDate || 'All Time',
       period.endDate || 'Present',
@@ -636,6 +639,7 @@ export function serializeTaxSummaryToCsv(
       formatCsvAmount(e.secondaryTaxCollected, cc),
       formatCsvAmount(e.withholdingTaxTotal, cc),
       formatCsvAmount(e.netPayableTotal, cc),
+      formatCsvAmount(cashBasis, cc),
       formatCsvAmount(e.collectedCash, cc),
       formatCsvAmount(e.creditsApplied, cc),
     ];

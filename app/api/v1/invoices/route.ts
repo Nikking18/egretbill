@@ -17,7 +17,7 @@ import {
   formatLateFeeTermsNotice,
   parseLateFeePolicy,
 } from '../../../../lib/server/lateFees';
-import { toMinorUnits } from '../../../../lib/server/money';
+import { currencyMinorDigits, toMinorUnits } from '../../../../lib/server/money';
 import { assertPermission } from '../../../../lib/server/permissions';
 import { InvoiceWriteSchema } from '../../../../lib/server/schemas';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
@@ -119,17 +119,25 @@ export async function POST(req: Request) {
       let finalTerms = encoded.invoiceValues.terms ?? '';
 
       // Snapshot late-fee rule onto new invoices ONLY (never estimates/quotes/receipts or retroactive old rows).
+      // Never snapshot ineligible flat late fees onto zero-decimal (e.g. JPY) or mismatched-currency invoices.
+      const invoiceCurrency = (encoded.invoiceValues.currencyCode || 'USD').trim().toUpperCase();
+      const policyCurrency =
+        lateFeePolicy.currencyCode?.trim().toUpperCase() ||
+        defaultProfile?.defaultCurrency?.trim().toUpperCase() ||
+        invoiceCurrency;
+      const isFlatFeeIneligible =
+        lateFeePolicy.mode === 'flat' &&
+        (currencyMinorDigits(invoiceCurrency) === 0 || policyCurrency !== invoiceCurrency);
+
       if (
         entitlements.autoLateFees &&
         docType === 'invoice' &&
         lateFeePolicy.enabled &&
-        !input.lateFeeOptOut
+        !input.lateFeeOptOut &&
+        !isFlatFeeIneligible
       ) {
         const snapshotCurrency =
-          lateFeePolicy.currencyCode ||
-          defaultProfile?.defaultCurrency?.trim().toUpperCase() ||
-          encoded.invoiceValues.currencyCode ||
-          'USD';
+          lateFeePolicy.mode === 'flat' ? invoiceCurrency : policyCurrency;
         const lateFeeRule: schema.LateFeeRule = {
           enabled: true,
           mode: lateFeePolicy.mode,

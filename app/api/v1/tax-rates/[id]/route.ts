@@ -122,6 +122,7 @@ export async function PUT(req: Request, context: RouteContext) {
           rateBps: nextRates.rateBps,
           ratePpm: nextRates.ratePpm,
           taxType: input.taxType ?? existing.taxType,
+          calculationMode: input.calculationMode ?? existing.calculationMode,
           statutoryNote: input.statutoryNote ?? existing.statutoryNote,
           isDefault: nextIsDefault,
           updatedAt: now,
@@ -155,6 +156,7 @@ export async function PUT(req: Request, context: RouteContext) {
               rateBps: existing.rateBps,
               ratePpm: existing.ratePpm,
               taxType: existing.taxType,
+              calculationMode: existing.calculationMode,
               isDefault: existing.isDefault,
             },
             after: {
@@ -163,6 +165,7 @@ export async function PUT(req: Request, context: RouteContext) {
               rateBps: saved.rateBps,
               ratePpm: saved.ratePpm,
               taxType: saved.taxType,
+              calculationMode: saved.calculationMode,
               isDefault: saved.isDefault,
             },
           },

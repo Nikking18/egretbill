@@ -186,6 +186,7 @@ export async function POST(req: Request, context: RouteContext) {
           subtotalMu: d.subtotalMu,
           discountTotalMu: d.discountTotalMu,
           taxableSubtotalMu: d.taxableSubtotalMu,
+          taxTotalMu: d.taxTotalMu,
           shippingFeeMu: d.shippingFeeMu,
         })),
         requestedPercentBps,

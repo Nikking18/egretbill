@@ -59,6 +59,13 @@ export async function POST(
     if (!sourceInv) {
       throw new ApiError(404, 'not_found', 'Source quote or invoice not found.');
     }
+    if (sourceInv.voidedAt || sourceInv.status === 'Cancelled') {
+      throw new ApiError(
+        409,
+        'already_voided',
+        'Voided or cancelled quotes and invoices cannot be used for change orders.'
+      );
+    }
 
     const preview = await extractAndComputeDraft({
       rawText: input.scopeText,

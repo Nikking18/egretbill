@@ -1,6 +1,6 @@
 import { renderToBuffer } from '@react-pdf/renderer';
 import type { BusinessProfile, Invoice } from '../types';
-import { calculateInvoiceTotals, getInvoiceCurrency } from '../calculations';
+import { calculateInvoiceTotals, calculateLineItemTotal, getInvoiceCurrency } from '../calculations';
 import { getEntitlements, resolveTemplate, type Plan } from '../entitlements';
 import type { PublicStatementBundle } from '../server/statements';
 import type { WorkspaceTaxSummaryResult } from '../server/taxSummary';
@@ -39,6 +39,27 @@ export function policyFor(plan: Plan): RenderPolicy {
   return { plan, watermark: e.watermark, logoOnExport: e.logoOnExport };
 }
 
+function resolveActiveLateFeeLineItemId(invoice: Invoice, currencyCode: string): string | undefined {
+  if (!invoice.lateFeeAppliedAt || invoice.lateFeeWaivedAt) {
+    return undefined;
+  }
+  const explicitId = (invoice as Invoice & { lateFeeLineItemId?: string | null }).lateFeeLineItemId;
+  if (typeof explicitId === 'string' && explicitId.trim()) {
+    return explicitId.trim();
+  }
+  if (!(invoice.lateFeeAmount && invoice.lateFeeAmount > 0)) {
+    return undefined;
+  }
+  const labelLower = (invoice.lateFeeRule?.label || 'late fee').trim().toLowerCase();
+  const matched = invoice.lineItems.find(
+    (li) =>
+      !li.taxable &&
+      li.description.toLowerCase().includes(labelLower) &&
+      Math.abs(calculateLineItemTotal(li, currencyCode) - invoice.lateFeeAmount!) < 0.01
+  );
+  return matched?.id;
+}
+
 /**
  * Render an invoice to PDF bytes on the server.
  * Everything that matters for tiers is decided here, never by the browser:
@@ -66,6 +87,8 @@ export async function renderInvoicePdf(invoice: Invoice, profile: BusinessProfil
       secondaryTaxRate: invoice.secondaryTaxRate,
       taxInclusive: invoice.taxMode === 'inclusive',
       withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
+      ratePpm: invoice.taxRatePpm,
+      lateFeeLineItemId: resolveActiveLateFeeLineItemId(invoice, currency.code),
     }
   );
 

@@ -5,12 +5,18 @@ import { formatCurrency, formatDate, getInvoiceCurrency } from '../../../../../l
 import { serializeInvoicesCsvByFormat, type CsvExportFormat } from '../../../../../lib/csvExport';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { policyFor, renderInvoicePdf } from '../../../../../lib/pdf/render';
+import { getLatestInvoiceApprovals } from '../../../../../lib/server/approvals';
 import { sanitizeAttachmentFileName } from '../../../../../lib/server/attachments';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady, type DbOrTx } from '../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from '../../../../../lib/server/delivery';
+import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../lib/server/dualApproval';
 import {
   sendInvoiceEmail,
   type InvoiceEmailAttachment,
@@ -27,6 +33,7 @@ import {
 import { utcMonth } from '../../../../../lib/server/monthlyQuota';
 import {
   computeNetPayableMu,
+  getActiveLateFeeAmountMu,
   recomputeInvoiceSettlement,
   sumInvoiceSettledAmounts,
 } from '../../../../../lib/server/payments';
@@ -165,7 +172,8 @@ export async function POST(req: Request) {
           const currencyCode = existing.currencyCode.trim() || 'USD';
           const netPayableMu = computeNetPayableMu(
             existing.grandTotalMu,
-            existing.withholdingRateBps
+            existing.withholdingRateBps,
+            getActiveLateFeeAmountMu(existing.issuerSnapshot)
           );
           const ledgerExists = await hasLedgerRows(tx, ctx.organization.id, id);
 
@@ -507,7 +515,7 @@ export async function POST(req: Request) {
     const byId = new Map(invRows.map((r) => [r.id, r]));
     const foundIds = invRows.map((r) => r.id);
 
-    const [lineRows, attachmentRows] = await Promise.all([
+    const [lineRows, attachmentRows, approvalsMap] = await Promise.all([
       foundIds.length > 0
         ? db
             .select()
@@ -532,6 +540,9 @@ export async function POST(req: Request) {
             )
             .orderBy(asc(schema.invoiceAttachments.createdAt))
         : Promise.resolve([]),
+      foundIds.length > 0
+        ? getLatestInvoiceApprovals(db, ctx.organization.id, foundIds)
+        : Promise.resolve(new Map()),
     ]);
 
     const linesByInv = new Map<string, Array<typeof schema.invoiceLineItems.$inferSelect>>();
@@ -558,6 +569,8 @@ export async function POST(req: Request) {
     const appOrigin = resolveAppOrigin(req);
     const renderPolicy = policyFor(ctx.effectivePlan);
     const month = utcMonth(now);
+    const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+    const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
 
     const succeeded: string[] = [];
     const skipped: Array<{ id: string; reason: string }> = [];
@@ -577,6 +590,28 @@ export async function POST(req: Request) {
       if (!recipient || !recipient.includes('@')) {
         skipped.push({ id, reason: 'missing_client_email' });
         continue;
+      }
+
+      if (
+        requiresDualApproval(
+          dualPolicy,
+          row.grandTotalMu,
+          row.issuerSnapshot?.documentType,
+          row.currencyCode,
+          defaultCurrencyCode
+        )
+      ) {
+        const approvalCheck = checkDualApprovalForSend({
+          policy: dualPolicy,
+          invoice: row,
+          defaultCurrencyCode,
+          lineItems: linesByInv.get(row.id) ?? [],
+          latestApproval: approvalsMap.get(row.id),
+        });
+        if (!approvalCheck.ok) {
+          failed.push({ id, reason: 'dual_approval_required' });
+          continue;
+        }
       }
 
       // Reserve daily sending slot atomically before sending

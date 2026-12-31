@@ -78,17 +78,25 @@ export async function POST(req: Request, context: RouteContext) {
         );
       }
 
-      const [existingConverted] = await tx
+      const linkedInvoices = await tx
         .select({
           id: schema.invoices.id,
           invoiceNumber: schema.invoices.invoiceNumber,
           issuerSnapshot: schema.invoices.issuerSnapshot,
+          voidedAt: schema.invoices.voidedAt,
+          status: schema.invoices.status,
         })
         .from(schema.invoices)
         .where(
           scoped.whereOrg(schema.invoices, eq(schema.invoices.convertedFromId, source.id))
-        )
-        .limit(1);
+        );
+
+      const existingConverted = linkedInvoices.find(
+        (inv) =>
+          !inv.voidedAt &&
+          inv.status !== 'Cancelled' &&
+          inv.issuerSnapshot?.isChangeOrder !== true
+      );
 
       if (existingConverted) {
         if (existingConverted.issuerSnapshot?.progressDraw) {

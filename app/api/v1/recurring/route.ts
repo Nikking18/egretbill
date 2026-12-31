@@ -70,11 +70,14 @@ function serializeSchedule(
     sourceStatus: inv?.status ?? '',
     frequency: sched.frequency,
     nextRunDate: sched.nextRunDate,
+    anchorDay: sched.anchorDay ?? Number(sched.nextRunDate.slice(8, 10)),
     endDate: sched.endDate ?? null,
     maxRuns: sched.maxRuns ?? null,
     autoSend: sched.autoSend,
     active: sched.active,
     lastRunAt: sched.lastRunAt ? sched.lastRunAt.toISOString() : null,
+    lastRunStatus: (sched.lastRunStatus as 'ok' | 'failed' | null) ?? null,
+    lastRunError: sched.lastRunError ?? null,
     runCount: sched.runCount,
     createdAt: sched.createdAt.toISOString(),
     updatedAt: sched.updatedAt.toISOString(),
@@ -192,6 +195,7 @@ export async function POST(req: Request) {
         );
       }
 
+      const anchorDay = Number(nextRunDate.slice(8, 10));
       const [inserted] = await tx
         .insert(schema.recurringSchedules)
         .values({
@@ -199,6 +203,7 @@ export async function POST(req: Request) {
           sourceInvoiceId: sourceInvoice.id,
           frequency: input.frequency,
           nextRunDate,
+          anchorDay,
           endDate: normalizedEndDate,
           maxRuns: input.maxRuns ?? null,
           autoSend: input.autoSend,

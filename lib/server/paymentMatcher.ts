@@ -497,14 +497,14 @@ function extractAmountAndCurrencyFromText(
   block: string,
   fallbackCurrency: string
 ): { amountMu: number; currencyCode: string } | null {
-  const isoPrefix = /\b([A-Z]{3})\s*[$€£]?\s*([0-9][0-9.,]*)\b/i.exec(block);
+  const isoPrefix = /\b([A-Z]{3})\s*[$€£¥₹]?\s*([0-9][0-9.,]*)\b/i.exec(block);
   if (isoPrefix && KNOWN_CURRENCIES.has(isoPrefix[1].toUpperCase())) {
     const cc = isoPrefix[1].toUpperCase();
     const mu = parsePositiveAmountMu(isoPrefix[2], cc);
     if (mu !== null) return { amountMu: mu, currencyCode: cc };
   }
 
-  const symPrefix = /([$€£])\s*([0-9][0-9.,]*)(?:\s*([A-Z]{3})\b)?/i.exec(block);
+  const symPrefix = /([$€£¥₹])\s*([0-9][0-9.,]*)(?:\s*([A-Z]{3})\b)?/i.exec(block);
   if (symPrefix) {
     const sym = symPrefix[1];
     const trailingIso = symPrefix[3]?.toUpperCase();
@@ -515,7 +515,11 @@ function extractAmountAndCurrencyFromText(
           ? 'GBP'
           : sym === '€'
             ? 'EUR'
-            : fallbackCurrency;
+            : sym === '¥'
+              ? 'JPY'
+              : sym === '₹'
+                ? 'INR'
+                : fallbackCurrency;
     const mu = parsePositiveAmountMu(symPrefix[2], cc);
     if (mu !== null) return { amountMu: mu, currencyCode: cc };
   }

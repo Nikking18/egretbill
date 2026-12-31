@@ -28,6 +28,7 @@ import {
 import {
   BUSINESS_INCLUDED_SEATS,
   MAX_BUSINESS_SEATS,
+  PLAN_PRICING,
   computePlanCostCents,
   formatUsdCents,
   type BillingInterval,
@@ -189,9 +190,15 @@ export default function TeamSettingsPage() {
   const bizMonthlyDiscounted = applyPromoDiscountCents(bizMonthlyCents, activePromo);
   const bizYearlyDiscounted = applyPromoDiscountCents(bizYearlyCents, activePromo);
   const bizYearlyMonthlyDiscounted = Math.round(bizYearlyDiscounted / 12);
-  const bizExtraSeatYearly = applyPromoDiscountCents(4800, activePromo);
+  const bizExtraSeatYearly = applyPromoDiscountCents(
+    PLAN_PRICING.business.extraSeatYearlyCents!,
+    activePromo
+  );
   const bizExtraSeatYearlyMonthly = Math.round(bizExtraSeatYearly / 12);
-  const bizExtraSeatMonthly = applyPromoDiscountCents(499, activePromo);
+  const bizExtraSeatMonthly = applyPromoDiscountCents(
+    PLAN_PRICING.business.extraSeatMonthlyCents!,
+    activePromo
+  );
 
   useEffect(() => {
     if (!wsMenuOpen) return;
@@ -287,6 +294,9 @@ export default function TeamSettingsPage() {
             setDaEnabled(data.dualApproval.enabled);
             setDaThresholdDollars(String(Math.round(data.dualApproval.thresholdMu / 100)));
             setDaRequireDiff(data.dualApproval.requireDifferentApprover);
+            if (data.dualApproval.currencyCode) {
+              setDaCurrencyCode(data.dualApproval.currencyCode);
+            }
           }
           setLoadError(null);
         }

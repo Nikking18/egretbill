@@ -12,7 +12,7 @@ import {
   resolveEffectiveTaxRatePercent,
   toMinorUnits,
 } from './money';
-import { computeNetPayableMu } from './payments';
+import { computeNetPayableMu, getActiveLateFeeAmountMu } from './payments';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -274,6 +274,7 @@ export async function computeCraGstCliff(
 
   const accrualMuByQ = new Map<string, number>();
   const cashMuByQ = new Map<string, number>();
+  const countedInvIds = new Set<string>();
   const invalidInvIds = new Set<string>();
   let anyCadActivity = false;
 
@@ -289,13 +290,16 @@ export async function computeCraGstCliff(
       continue;
     }
     if (inv.status === 'Draft' && !includeDrafts) continue;
+    countedInvIds.add(inv.id);
     const qKey = isoToCalendarQuarterKey(inv.issueDate);
     accrualMuByQ.set(qKey, (accrualMuByQ.get(qKey) ?? 0) + Math.max(0, inv.grandTotalMu));
     if (inv.grandTotalMu > 0) anyCadActivity = true;
   }
 
   for (const p of cadPayRows) {
-    if (p.invoiceId && invalidInvIds.has(p.invoiceId)) continue;
+    if (p.invoiceId && (invalidInvIds.has(p.invoiceId) || countedInvIds.has(p.invoiceId))) {
+      continue;
+    }
     const netMu = Math.max(0, p.amountMu - p.refundedMu);
     if (netMu <= 0) continue;
     const qKey = isoToCalendarQuarterKey(p.paidAt.toISOString().slice(0, 10));
@@ -311,7 +315,7 @@ export async function computeCraGstCliff(
     return {
       key: q.key,
       label: q.label,
-      revenueCad: fromMinorUnits(Math.max(accrualMu, cashMu), 'CAD'),
+      revenueCad: fromMinorUnits(accrualMu + cashMu, 'CAD'),
     };
   });
 
@@ -994,7 +998,11 @@ export async function buildWorkspaceTaxSummary(
     const isSmallBizExempt = snap?.smallBusinessExempt === true;
 
     const netSubtotalMu = Math.max(0, inv.subtotalMu - inv.discountTotalMu);
-    const netPayableMu = computeNetPayableMu(inv.grandTotalMu, inv.withholdingRateBps);
+    const netPayableMu = computeNetPayableMu(
+      inv.grandTotalMu,
+      inv.withholdingRateBps,
+      getActiveLateFeeAmountMu(inv.issuerSnapshot)
+    );
     const withholdingMu = Math.max(0, inv.grandTotalMu - netPayableMu);
 
     let secondaryTaxMu = 0;

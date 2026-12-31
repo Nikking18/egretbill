@@ -4,7 +4,7 @@ import {
   buildInteractiveEmailActionBlockText,
   extractPublicTokenFromHostedUrl,
 } from './clientActions';
-import { getResendClient, withResendTimeout } from './email';
+import { getResendClient, sanitizeEmailHeaderValue, withResendTimeout } from './email';
 import { sanitizeSafeUrl } from './schemas';
 
 export type DefaultReminderBucket = '-3d' | '+1d' | '+7d' | '+14d';
@@ -26,17 +26,17 @@ function escapeHtml(value: string): string {
 }
 
 function sanitizeHeaderText(raw: string, fallback = 'EgretBill'): string {
-  const cleaned = raw.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').trim();
-  return (cleaned || fallback).slice(0, 120);
+  return sanitizeEmailHeaderValue(raw, 120) || fallback;
 }
 
 function resolveFromAddress(businessName: string): string {
   const explicit = process.env.RESEND_FROM_EMAIL?.trim();
-  if (explicit) return explicit;
+  if (explicit) return sanitizeEmailHeaderValue(explicit, 200);
   const legacy = process.env.EMAIL_FROM_INVOICES?.trim();
-  if (legacy) return legacy;
+  if (legacy) return sanitizeEmailHeaderValue(legacy, 200);
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
-  return `${sanitizeHeaderText(businessName)} via EgretBill <invoices@${fromDomain}>`;
+  const safeBizDisplay = sanitizeHeaderText(businessName).replace(/["<>\\]/g, '').slice(0, 60) || 'Business';
+  return sanitizeEmailHeaderValue(`${safeBizDisplay} via EgretBill <invoices@${fromDomain}>`, 200);
 }
 
 function interpolateReminderTemplate(
@@ -276,12 +276,13 @@ export async function sendReminderEmail(params: {
     </div>
   `;
 
+  const safeReplyTo = sanitizeEmailHeaderValue(params.replyTo, 200);
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from,
       to: params.to,
-      replyTo: params.replyTo?.trim() || undefined,
-      subject: copy.subject,
+      replyTo: safeReplyTo || undefined,
+      subject: sanitizeEmailHeaderValue(copy.subject, 220),
       tags: [{ name: 'category', value: 'invoice_delivery' }],
       text,
       html,
@@ -392,12 +393,13 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
     </div>
   `;
 
+  const safeReplyTo = sanitizeEmailHeaderValue(params.replyTo, 200);
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from,
       to: params.to,
-      replyTo: params.replyTo?.trim() || undefined,
-      subject,
+      replyTo: safeReplyTo || undefined,
+      subject: sanitizeEmailHeaderValue(subject, 220),
       tags: [{ name: 'category', value: 'invoice_delivery' }],
       text,
       html,
@@ -405,7 +407,7 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
         ? {
             attachments: [
               {
-                filename: params.pdfFilename,
+                filename: sanitizeEmailHeaderValue(params.pdfFilename, 140) || 'invoice.pdf',
                 content: params.pdfBuffer,
               },
             ],

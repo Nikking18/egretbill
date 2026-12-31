@@ -295,6 +295,13 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const lang: InvoiceLanguage =
     invoice.invoiceLanguage || profile.defaultInvoiceLanguage || 'en';
   const cur = escapeXml(currencyCode);
+  const isTaxInclusive = invoice.taxMode === 'inclusive';
+  const effectiveTaxRate =
+    typeof invoice.taxRatePpm === 'number' &&
+    Number.isFinite(invoice.taxRatePpm) &&
+    invoice.taxRatePpm >= 0
+      ? invoice.taxRatePpm / 10_000
+      : invoice.taxRate;
   const totals = calculateInvoiceTotals(
     invoice.lineItems,
     invoice.invoiceDiscountType,
@@ -308,22 +315,27 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
       reverseCharge: invoice.reverseCharge,
       smallBusinessExempt: invoice.smallBusinessExempt,
       secondaryTaxRate: invoice.secondaryTaxRate,
+      taxInclusive: isTaxInclusive,
+      ratePpm: invoice.taxRatePpm,
     }
   );
 
-  const primaryCat = resolveTaxCategory(invoice, lang);
+  const primaryCat = resolveTaxCategory(
+    {
+      reverseCharge: invoice.reverseCharge,
+      smallBusinessExempt: invoice.smallBusinessExempt,
+      taxRate: effectiveTaxRate,
+    },
+    lang
+  );
   const secondaryRate =
     !invoice.reverseCharge && !invoice.smallBusinessExempt
       ? Math.max(0, invoice.secondaryTaxRate || 0)
       : 0;
   const secondaryTaxTotal = totals.secondaryTaxTotal ?? 0;
-  const combinedTaxTotal = totals.taxTotal + secondaryTaxTotal;
-  const safeShipping = Math.max(0, invoice.shippingFee || 0);
-  const taxExclusiveAmount = Math.max(
-    0,
-    totals.subtotal - totals.discountTotal + safeShipping
-  );
-  const paidAmount = Math.max(0, totals.grandTotal - totals.balanceDue);
+  const combinedTaxTotal = roundAmount(totals.taxTotal + secondaryTaxTotal, currencyCode);
+  const safeShipping = Math.max(0, roundAmount(invoice.shippingFee || 0, currencyCode));
+  const paidAmount = Math.max(0, roundAmount(totals.grandTotal - totals.balanceDue, currencyCode));
 
   const invoiceNumber = invoice.invoiceNumber?.trim() || 'INV-0000';
   const issueDate = ISO_DATE_RE.test(invoice.date || '') ? invoice.date : '';
@@ -334,9 +346,10 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const buyerReference = invoice.poNumber?.trim() || invoiceNumber;
 
   const instructions = invoice.paymentInstructions || '';
-  const isSepa = /\b(iban|bic|sepa)\b/i.test(instructions);
   const ibanMatch = IBAN_RE.exec(instructions.toUpperCase());
   const iban = ibanMatch ? ibanMatch[1].replace(/\s+/g, '') : '';
+  const hasValidIban = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban);
+  const isSepa = hasValidIban && /\b(iban|bic|sepa)\b/i.test(instructions);
 
   const notes: string[] = [];
   if (primaryCat.exemptionReason) notes.push(primaryCat.exemptionReason);
@@ -400,13 +413,13 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     );
   }
 
-  // PaymentMeans (58 = SEPA credit transfer, 30 = Credit transfer)
+  // PaymentMeans (58 = SEPA credit transfer with valid IBAN, 30 = Credit transfer)
   parts.push(
     '  <cac:PaymentMeans>',
     `    <cbc:PaymentMeansCode>${isSepa ? '58' : '30'}</cbc:PaymentMeansCode>`,
     `    <cbc:PaymentID>${escapeXml(invoiceNumber)}</cbc:PaymentID>`
   );
-  if (iban) {
+  if (hasValidIban) {
     parts.push(
       '    <cac:PayeeFinancialAccount>',
       `      <cbc:ID>${escapeXml(iban)}</cbc:ID>`,
@@ -423,9 +436,13 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     );
   }
 
-  // Invoice-level discount (Allowance) & shipping (Charge)
-  // For standard-rated (S) invoices with mixed taxable & zero-rated lines,
-  // split the proportional discount across S and Z so EN 16931 BR-S-08 / BR-Z-08 reconcile.
+  // Compute EN 16931 tax-exclusive (net) line extensions, allowances, and totals.
+  // For tax-inclusive invoices, strip included VAT from taxable lines so
+  // TaxExclusiveAmount + TaxAmount = TaxInclusiveAmount without double-charging VAT.
+  const combinedRatePct = primaryCat.percent + secondaryRate;
+  const extractNetFromInclusive =
+    isTaxInclusive && primaryCat.code === 'S' && combinedRatePct > 0;
+
   const rawTaxableSubtotal = roundAmount(
     invoice.lineItems.reduce((sum, li) => {
       const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
@@ -433,19 +450,142 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     }, 0),
     currencyCode
   );
-  const taxableDiscount =
-    primaryCat.code === 'S'
-      ? Math.min(
-          totals.discountTotal,
-          Math.max(0, roundAmount(rawTaxableSubtotal - totals.taxableSubtotal, currencyCode))
-        )
-      : totals.discountTotal;
-  const zeroDiscount =
-    primaryCat.code === 'S'
-      ? Math.max(0, roundAmount(totals.discountTotal - taxableDiscount, currencyCode))
-      : 0;
+  const rawZeroSubtotal = roundAmount(
+    invoice.lineItems.reduce((sum, li) => {
+      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
+      return !isLineTaxable ? sum + calculateLineItemTotal(li, currencyCode) : sum;
+    }, 0),
+    currencyCode
+  );
 
-  if (totals.discountTotal > 0) {
+  let taxExclusiveAmount: number;
+  let lineExtensionAmount: number;
+  let allowanceTotalAmount: number;
+  let taxableDiscount: number;
+  let zeroDiscount: number;
+  const lineEntries: Array<{
+    li: Invoice['lineItems'][number];
+    idx: number;
+    lineExt: number;
+    priceAmt: number;
+    cat: { code: 'AE' | 'E' | 'S' | 'Z'; percent: number };
+  }> = [];
+
+  if (extractNetFromInclusive) {
+    taxExclusiveAmount = Math.max(
+      0,
+      roundAmount(totals.grandTotal - combinedTaxTotal, currencyCode)
+    );
+    const grossTaxableDiscount =
+      totals.subtotal > 0 && totals.discountTotal > 0
+        ? (rawTaxableSubtotal * totals.discountTotal) / totals.subtotal
+        : 0;
+    taxableDiscount =
+      grossTaxableDiscount > 0
+        ? roundAmount(grossTaxableDiscount / (1 + combinedRatePct / 100), currencyCode)
+        : 0;
+    let netTaxableLinesTarget = roundAmount(
+      totals.taxableSubtotal + taxableDiscount,
+      currencyCode
+    );
+    const rawZeroDiff = roundAmount(
+      netTaxableLinesTarget + rawZeroSubtotal - taxableDiscount + safeShipping - taxExclusiveAmount,
+      currencyCode
+    );
+    if (rawZeroDiff < 0) {
+      taxableDiscount = Math.max(0, roundAmount(taxableDiscount + rawZeroDiff, currencyCode));
+      netTaxableLinesTarget = roundAmount(
+        totals.taxableSubtotal + taxableDiscount,
+        currencyCode
+      );
+      zeroDiscount = 0;
+    } else {
+      zeroDiscount = rawZeroDiff;
+    }
+    allowanceTotalAmount = roundAmount(taxableDiscount + zeroDiscount, currencyCode);
+    lineExtensionAmount = roundAmount(netTaxableLinesTarget + rawZeroSubtotal, currencyCode);
+
+    const taxableLineIndices: number[] = [];
+    invoice.lineItems.forEach((li, idx) => {
+      if (li.taxable === true || String(li.taxable) === 'true') {
+        taxableLineIndices.push(idx);
+      }
+    });
+    const lastTaxableIdx = taxableLineIndices[taxableLineIndices.length - 1] ?? -1;
+    let runningTaxableNet = 0;
+
+    invoice.lineItems.forEach((li, idx) => {
+      const grossExt = calculateLineItemTotal(li, currencyCode);
+      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
+      if (!isLineTaxable) {
+        lineEntries.push({
+          li,
+          idx,
+          lineExt: grossExt,
+          priceAmt: roundAmount(Math.max(0, li.unitPrice || 0), currencyCode),
+          cat: { code: 'Z', percent: 0 },
+        });
+        return;
+      }
+
+      let netExt: number;
+      if (idx === lastTaxableIdx) {
+        netExt = Math.max(0, roundAmount(netTaxableLinesTarget - runningTaxableNet, currencyCode));
+      } else {
+        netExt = roundAmount(grossExt / (1 + combinedRatePct / 100), currencyCode);
+        runningTaxableNet = roundAmount(runningTaxableNet + netExt, currencyCode);
+      }
+      const rawNetUnit =
+        li.quantity > 0 && Math.max(0, li.discount || 0) === 0
+          ? netExt / li.quantity
+          : Math.max(0, li.unitPrice || 0) / (1 + combinedRatePct / 100);
+      lineEntries.push({
+        li,
+        idx,
+        lineExt: netExt,
+        priceAmt: roundAmount(rawNetUnit, currencyCode),
+        cat: primaryCat,
+      });
+    });
+  } else {
+    lineExtensionAmount = totals.subtotal;
+    taxExclusiveAmount = Math.max(
+      0,
+      roundAmount(totals.subtotal - totals.discountTotal + safeShipping, currencyCode)
+    );
+    allowanceTotalAmount = totals.discountTotal;
+    taxableDiscount =
+      primaryCat.code === 'S'
+        ? Math.min(
+            totals.discountTotal,
+            Math.max(0, roundAmount(rawTaxableSubtotal - totals.taxableSubtotal, currencyCode))
+          )
+        : totals.discountTotal;
+    zeroDiscount =
+      primaryCat.code === 'S'
+        ? Math.max(0, roundAmount(totals.discountTotal - taxableDiscount, currencyCode))
+        : 0;
+
+    invoice.lineItems.forEach((li, idx) => {
+      const lineExt = calculateLineItemTotal(li, currencyCode);
+      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
+      const lineCat =
+        primaryCat.code === 'AE' || primaryCat.code === 'E'
+          ? primaryCat
+          : isLineTaxable && primaryCat.code === 'S'
+            ? primaryCat
+            : { code: 'Z' as const, percent: 0 };
+      lineEntries.push({
+        li,
+        idx,
+        lineExt,
+        priceAmt: Math.max(0, li.unitPrice || 0),
+        cat: lineCat,
+      });
+    });
+  }
+
+  if (allowanceTotalAmount > 0) {
     if (taxableDiscount > 0) {
       parts.push(
         '  <cac:AllowanceCharge>',
@@ -493,7 +633,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   // TaxTotal + TaxSubtotal(s)
   const taxableBase =
     primaryCat.code === 'AE' || primaryCat.code === 'E'
-      ? Math.max(0, roundAmount(totals.subtotal - totals.discountTotal, currencyCode))
+      ? Math.max(0, roundAmount(lineExtensionAmount - allowanceTotalAmount, currencyCode))
       : primaryCat.code === 'Z'
         ? taxExclusiveAmount
         : totals.taxableSubtotal;
@@ -565,13 +705,13 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   // LegalMonetaryTotal
   parts.push(
     '  <cac:LegalMonetaryTotal>',
-    `    <cbc:LineExtensionAmount currencyID="${cur}">${fmtAmount(totals.subtotal, currencyCode)}</cbc:LineExtensionAmount>`,
+    `    <cbc:LineExtensionAmount currencyID="${cur}">${fmtAmount(lineExtensionAmount, currencyCode)}</cbc:LineExtensionAmount>`,
     `    <cbc:TaxExclusiveAmount currencyID="${cur}">${fmtAmount(taxExclusiveAmount, currencyCode)}</cbc:TaxExclusiveAmount>`,
     `    <cbc:TaxInclusiveAmount currencyID="${cur}">${fmtAmount(totals.grandTotal, currencyCode)}</cbc:TaxInclusiveAmount>`
   );
-  if (totals.discountTotal > 0) {
+  if (allowanceTotalAmount > 0) {
     parts.push(
-      `    <cbc:AllowanceTotalAmount currencyID="${cur}">${fmtAmount(totals.discountTotal, currencyCode)}</cbc:AllowanceTotalAmount>`
+      `    <cbc:AllowanceTotalAmount currencyID="${cur}">${fmtAmount(allowanceTotalAmount, currencyCode)}</cbc:AllowanceTotalAmount>`
     );
   }
   if (safeShipping > 0) {
@@ -586,16 +726,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   );
 
   // InvoiceLine elements
-  invoice.lineItems.forEach((li, idx) => {
-    const lineExt = calculateLineItemTotal(li, currencyCode);
-    const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
-    const lineCat =
-      primaryCat.code === 'AE' || primaryCat.code === 'E'
-        ? primaryCat
-        : isLineTaxable && primaryCat.code === 'S'
-          ? primaryCat
-          : { code: 'Z' as const, percent: 0 };
-
+  for (const { li, idx, lineExt, priceAmt, cat: lineCat } of lineEntries) {
     parts.push(
       '  <cac:InvoiceLine>',
       `    <cbc:ID>${idx + 1}</cbc:ID>`,
@@ -610,11 +741,11 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
       '      </cac:ClassifiedTaxCategory>',
       '    </cac:Item>',
       '    <cac:Price>',
-      `      <cbc:PriceAmount currencyID="${cur}">${fmtAmount(Math.max(0, li.unitPrice || 0), currencyCode)}</cbc:PriceAmount>`,
+      `      <cbc:PriceAmount currencyID="${cur}">${fmtAmount(priceAmt, currencyCode)}</cbc:PriceAmount>`,
       '    </cac:Price>',
       '  </cac:InvoiceLine>'
     );
-  });
+  }
 
   parts.push('</Invoice>');
   return parts.join('\n');

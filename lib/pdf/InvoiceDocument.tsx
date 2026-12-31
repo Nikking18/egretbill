@@ -13,6 +13,7 @@ import {
 import { INVOICE_LABELS } from '../i18n/translations';
 import { formatSafeDateTime } from '../invoiceDefaults';
 import { getSanitizedClientName, formatUnitLabel } from '../utils';
+import { PDF_FONT_SANS, PDF_FONT_SERIF, pdfFontFamily } from './fonts';
 import { Watermark } from './Watermark';
 
 interface Theme {
@@ -148,7 +149,7 @@ export function InvoiceDocument({
 
   const s = StyleSheet.create({
     page: {
-      fontFamily: 'NotoSans',
+      fontFamily: PDF_FONT_SANS,
       fontSize: 9,
       color: '#0F172A',
       paddingTop: fullBleedTop ? 0 : theme.pagePadding,
@@ -178,7 +179,7 @@ export function InvoiceDocument({
         : {}),
     },
     bizName: {
-      fontFamily: theme.headingFont,
+      fontFamily: pdfFontFamily(theme.headingFont),
       fontSize: isClassic ? 16 : 13,
       fontWeight: 700,
       color: theme.headerBand ? '#ffffff' : '#0F172A',
@@ -189,7 +190,7 @@ export function InvoiceDocument({
       color: theme.headerBand ? '#CBD5E1' : '#475569',
     },
     title: {
-      fontFamily: theme.headingFont,
+      fontFamily: pdfFontFamily(theme.headingFont),
       fontSize: templateStyle === 'minimal' ? 20 : 24,
       fontWeight: theme.titleWeight,
       letterSpacing: templateStyle === 'minimal' ? 3 : 1.2,
@@ -341,7 +342,7 @@ export function InvoiceDocument({
       marginBottom: 4,
     },
     signatureTyped: {
-      fontFamily: 'NotoSerif',
+      fontFamily: PDF_FONT_SERIF,
       fontSize: 13,
       fontWeight: 400,
       color: '#0F172A',
@@ -668,12 +669,12 @@ export function InvoiceDocument({
 
       {(invoice.documentType === 'quote' || invoice.documentType === 'estimate') &&
       invoice.agreementBody?.trim() ? (
-        <Page size="A4" style={{ padding: theme.pagePadding, fontFamily: 'NotoSans', color: '#0F172A' }}>
+        <Page size="A4" style={{ padding: theme.pagePadding, fontFamily: PDF_FONT_SANS, color: '#0F172A' }}>
           <View style={{ borderBottomWidth: 1.5, borderBottomColor: theme.accent, paddingBottom: 10, marginBottom: 16 }}>
             <Text style={{ fontSize: 9, textTransform: 'uppercase', letterSpacing: 1, color: theme.muted, marginBottom: 4 }}>
-              {labels.title} {invoice.invoiceNumber} — Scope &amp; Agreement
+              {docLabels.title} {invoice.invoiceNumber} — Scope &amp; Agreement
             </Text>
-            <Text style={{ fontSize: 16, fontFamily: theme.headingFont, fontWeight: 700, color: '#0F172A' }}>
+            <Text style={{ fontSize: 16, fontFamily: pdfFontFamily(theme.headingFont), fontWeight: 700, color: '#0F172A' }}>
               {invoice.agreementTitle?.trim() || 'Scope & Agreement Terms'}
             </Text>
           </View>

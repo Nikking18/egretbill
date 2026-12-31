@@ -35,6 +35,27 @@ function getSafePaymentLink(raw?: string): string | null {
   }
 }
 
+function resolveActiveLateFeeLineItemId(invoice: Invoice, currencyCode: string): string | undefined {
+  if (!invoice.lateFeeAppliedAt || invoice.lateFeeWaivedAt) {
+    return undefined;
+  }
+  const explicitId = (invoice as Invoice & { lateFeeLineItemId?: string | null }).lateFeeLineItemId;
+  if (typeof explicitId === 'string' && explicitId.trim()) {
+    return explicitId.trim();
+  }
+  if (!(invoice.lateFeeAmount && invoice.lateFeeAmount > 0)) {
+    return undefined;
+  }
+  const labelLower = (invoice.lateFeeRule?.label || 'late fee').trim().toLowerCase();
+  const matched = invoice.lineItems.find(
+    (li) =>
+      !li.taxable &&
+      li.description.toLowerCase().includes(labelLower) &&
+      Math.abs(calculateLineItemTotal(li, currencyCode) - invoice.lateFeeAmount!) < 0.01
+  );
+  return matched?.id;
+}
+
 export const BoldTemplate = memo(function BoldTemplate({ invoice, businessProfile, id }: TemplateProps) {
   const { code: currencyCode, symbol: currencySymbol } = getInvoiceCurrency(invoice, businessProfile);
   const clientName = getSanitizedClientName(invoice.clientName);
@@ -66,23 +87,11 @@ export const BoldTemplate = memo(function BoldTemplate({ invoice, businessProfil
         secondaryTaxRate: invoice.secondaryTaxRate,
         taxInclusive: invoice.taxMode === 'inclusive',
         withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
+        ratePpm: invoice.taxRatePpm,
+        lateFeeLineItemId: resolveActiveLateFeeLineItemId(invoice, currencyCode),
       }
     );
-  }, [
-    invoice.lineItems,
-    invoice.invoiceDiscountType,
-    invoice.invoiceDiscountValue,
-    invoice.taxRate,
-    invoice.shippingFee,
-    invoice.amountPaid,
-    invoice.status,
-    currencyCode,
-    invoice.reverseCharge,
-    invoice.smallBusinessExempt,
-    invoice.secondaryTaxRate,
-    invoice.taxMode,
-    invoice.withholdingRateBps,
-  ]);
+  }, [invoice, currencyCode]);
   const secondaryTaxTotal = totals.secondaryTaxTotal ?? 0;
   const withholdingTaxTotal = totals.withholdingTaxTotal ?? 0;
   const netPayable = totals.netPayable ?? totals.grandTotal;

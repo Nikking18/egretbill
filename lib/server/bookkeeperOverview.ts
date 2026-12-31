@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, isNull, notInArray, notLike } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, lte, notInArray, notLike } from 'drizzle-orm';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
 import { toMinorUnits } from './money';
@@ -67,6 +67,9 @@ export async function buildBookkeeperOverview(
   const todayIso = now.toISOString().slice(0, 10);
   const year = now.getUTCFullYear();
   const yearStart = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
+  const yearStartIso = `${year}-01-01`;
+  const yearEndIso = `${year}-12-31`;
+  const craLookbackStartIso = `${year - 1}-04-01`;
 
   const memberOrgs = await db
     .select({
@@ -101,7 +104,7 @@ export async function buildBookkeeperOverview(
   const orgIds = memberOrgs.map((o) => o.id);
 
   // Batched queries across all member organizations (zero N+1!)
-  const [openInvoices, pendingDrafts, openThreads, defaultProfiles, yearPayments] =
+  const [openInvoices, pendingDrafts, openThreads, defaultProfiles, yearPayments, activityInvoices] =
     await Promise.all([
       db
         .select({
@@ -174,6 +177,24 @@ export async function buildBookkeeperOverview(
             eq(schema.payments.status, 'succeeded'),
             gte(schema.payments.paidAt, yearStart),
             notLike(schema.payments.idempotencyKey, 'deposit_carryover:%')
+          )
+        ),
+      db
+        .select({
+          organizationId: schema.invoices.organizationId,
+          issueDate: schema.invoices.issueDate,
+          currencyCode: schema.invoices.currencyCode,
+          issuerSnapshot: schema.invoices.issuerSnapshot,
+        })
+        .from(schema.invoices)
+        .where(
+          and(
+            inArray(schema.invoices.organizationId, orgIds),
+            isNull(schema.invoices.voidedAt),
+            notInArray(schema.invoices.status, ['Draft', 'Cancelled']),
+            gte(schema.invoices.issueDate, craLookbackStartIso),
+            lte(schema.invoices.issueDate, yearEndIso),
+            gt(schema.invoices.grandTotalMu, 0)
           )
         ),
     ]);
@@ -256,6 +277,22 @@ export async function buildBookkeeperOverview(
     } else if (pay.direction === 'outbound' && cc === 'USD') {
       const vendorKey = (pay.reference || pay.notes || pay.id).trim().toLowerCase();
       agg.outboundUsdByVendor.set(vendorKey, (agg.outboundUsdByVendor.get(vendorKey) ?? 0) + netMu);
+    }
+  }
+
+  for (const inv of activityInvoices) {
+    const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+    if (docType === 'quote' || docType === 'estimate' || docType === 'receipt') {
+      continue;
+    }
+    const agg = aggMap.get(inv.organizationId);
+    if (!agg) continue;
+    const cc = inv.currencyCode.trim().toUpperCase() || 'USD';
+    if (cc === 'CAD') {
+      agg.hasCadActivity = true;
+    }
+    if (inv.issueDate >= yearStartIso) {
+      agg.hasCurrentYearRevenue = true;
     }
   }
 

@@ -24,6 +24,7 @@ import {
   listTaxYears,
   type TaxYearRegime,
 } from '../lib/taxYear';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { CloudCapAlert, type CloudCapResource } from './CloudCapBanner';
 import {
   getStoredAutoBackupConfig,
@@ -36,6 +37,7 @@ import {
   getAutoBackupSnapshots,
   deleteAutoBackupSnapshot,
   markBackupCompleted,
+  DEFAULT_AUTO_BACKUP_CONFIG,
   AUTO_BACKUP_EVENT,
   BACKUP_SCHEMA_VERSION,
 } from '../lib/autoBackup';
@@ -124,19 +126,19 @@ export function BackupRestore({
   const [snapshots, setSnapshots] = useState<AutoBackupSnapshot[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importDialogRef = useRef<HTMLDivElement>(null);
+  const clearDialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!importedJson && !showClearConfirm) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setImportedJson(null);
-        setImportAnalysis(null);
-        setShowClearConfirm(false);
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [importedJson, showClearConfirm]);
+  const closeImportModal = useCallback(() => {
+    setImportedJson(null);
+    setImportAnalysis(null);
+  }, []);
+  const closeClearModal = useCallback(() => {
+    setShowClearConfirm(false);
+  }, []);
+
+  useDialogA11y(Boolean(importedJson), closeImportModal, importDialogRef);
+  useDialogA11y(showClearConfirm, closeClearModal, clearDialogRef);
 
   const refreshSnapshots = useCallback(() => {
     void getAutoBackupSnapshots().then(setSnapshots);
@@ -542,6 +544,10 @@ export function BackupRestore({
     setIsProcessing(true);
     try {
       await onClearAllData();
+      setSnapshots([]);
+      setDirHandle(null);
+      setPermissionState('prompt');
+      setAutoConfig(DEFAULT_AUTO_BACKUP_CONFIG);
       setShowClearConfirm(false);
       setNotification({
         type: 'success',
@@ -1102,10 +1108,12 @@ export function BackupRestore({
       {/* Import Modal */}
       {importedJson && (
         <div
+          ref={importDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-backup-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setImportedJson(null);
@@ -1235,10 +1243,12 @@ export function BackupRestore({
       {/* Wipe Confirmation Modal */}
       {showClearConfirm && (
         <div
+          ref={clearDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="clear-data-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowClearConfirm(false);
           }}

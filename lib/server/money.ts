@@ -56,7 +56,7 @@ export function toMinorUnits(major: number, currencyCode: string): number {
   if (!Number.isSafeInteger(minor) || minor < 0) {
     throw new RangeError(`Monetary amount out of safe bounds: ${major} (${currencyCode})`);
   }
-  return minor;
+  return minor === 0 ? 0 : minor;
 }
 
 /** Integer minor units -> exact major unit number rounded to currency's decimals. */
@@ -66,7 +66,8 @@ export function fromMinorUnits(minor: number, currencyCode: string): number {
   }
   const digits = currencyMinorDigits(currencyCode);
   const factor = currencyFactor(currencyCode);
-  return Number((minor / factor).toFixed(digits));
+  const out = Number((minor / factor).toFixed(digits));
+  return out === 0 ? 0 : out;
 }
 
 /** Percentage (0..100, up to 2 decimals e.g. 8.25) -> basis points (0..10000 e.g. 825). */
@@ -74,14 +75,16 @@ export function percentToBps(percent: number): number {
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
     throw new RangeError(`Percentage out of range (0..100): ${percent}`);
   }
-  return Math.round((percent + Number.EPSILON * Math.max(1, percent)) * 100);
+  const bps = Math.round((percent + Number.EPSILON * Math.max(1, percent)) * 100);
+  return bps === 0 ? 0 : bps;
 }
 
 export function bpsToPercent(bps: number): number {
   if (!Number.isSafeInteger(bps)) {
     throw new RangeError(`Invalid basis points integer: ${bps}`);
   }
-  return Number((bps / 100).toFixed(2));
+  const out = Number((bps / 100).toFixed(2));
+  return out === 0 ? 0 : out;
 }
 
 /** Percentage (0..100, up to 4 decimals e.g. 8.875 or 9.975) -> integer parts-per-million (0..1000000). */
@@ -89,7 +92,8 @@ export function percentToPpm(percent: number): number {
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
     throw new RangeError(`Percentage out of range (0..100): ${percent}`);
   }
-  return Math.round((percent + Number.EPSILON * Math.max(1, percent)) * 10_000);
+  const ppm = Math.round((percent + Number.EPSILON * Math.max(1, percent)) * 10_000);
+  return ppm === 0 ? 0 : ppm;
 }
 
 /** Integer parts-per-million (0..1000000) -> exact percentage up to 4 decimal places. */

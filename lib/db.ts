@@ -382,10 +382,24 @@ export async function clearAllAppData(): Promise<void> {
   try {
     if (isIndexedDBAvailable()) {
       const db = await openDatabase();
-      const tx = db.transaction([STORES.CLIENTS, STORES.ITEMS, STORES.INVOICES], 'readwrite');
-      tx.objectStore(STORES.CLIENTS).clear();
-      tx.objectStore(STORES.ITEMS).clear();
-      tx.objectStore(STORES.INVOICES).clear();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORES.CLIENTS, STORES.ITEMS, STORES.INVOICES], 'readwrite');
+        tx.objectStore(STORES.CLIENTS).clear();
+        tx.objectStore(STORES.ITEMS).clear();
+        tx.objectStore(STORES.INVOICES).clear();
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error ?? new Error('Failed clearing IndexedDB transaction'));
+        };
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error ?? new Error('IndexedDB clear transaction aborted'));
+        };
+      });
     }
   } catch (err) {
     console.error('Failed clearing IndexedDB:', err);

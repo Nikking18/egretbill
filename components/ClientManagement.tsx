@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { Client } from '../lib/types';
 import { FREE_CLOUD_LIMITS } from '../lib/entitlements';
 import { isReadOnlyRole } from '../lib/roles';
@@ -76,18 +77,17 @@ export function ClientManagement({
   const [capAlert, setCapAlert] = useState<{ current?: number; limit?: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    if (!isModalOpen && !deleteConfirmId && !statementClient) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsModalOpen(false);
-        setDeleteConfirmId(null);
-        setStatementClient(null);
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [isModalOpen, deleteConfirmId, statementClient]);
+  const editDialogRef = useRef<HTMLDivElement>(null);
+  const statementDialogRef = useRef<HTMLDivElement>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+
+  const closeEditModal = useCallback(() => setIsModalOpen(false), []);
+  const closeStatementModal = useCallback(() => setStatementClient(null), []);
+  const closeDeleteModal = useCallback(() => setDeleteConfirmId(null), []);
+
+  useDialogA11y(Boolean(isModalOpen && editingClient), closeEditModal, editDialogRef);
+  useDialogA11y(Boolean(statementClient), closeStatementModal, statementDialogRef);
+  useDialogA11y(Boolean(deleteConfirmId), closeDeleteModal, deleteDialogRef);
 
   const filteredClients = clients.filter(
     (c) =>
@@ -584,10 +584,12 @@ export function ClientManagement({
       {/* Add / Edit Client Modal */}
       {isModalOpen && editingClient && (
         <div
+          ref={editDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="client-modal-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsModalOpen(false);
           }}
@@ -617,7 +619,10 @@ export function ClientManagement({
             )}
 
             {modalError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2">
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2"
+              >
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{modalError}</span>
               </div>
@@ -626,7 +631,7 @@ export function ClientManagement({
             <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
               <div>
                 <label htmlFor="client-modal-name" className={LABEL_CLS}>
-                  Client Name <span className="text-rose-500">*</span>
+                  Client Name <span className="text-rose-700">*</span>
                 </label>
                 <input
                   id="client-modal-name"
@@ -756,10 +761,12 @@ export function ClientManagement({
 
         return (
           <div
+            ref={statementDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="client-statement-modal-title"
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
             onClick={(e) => {
               if (e.target === e.currentTarget) setStatementClient(null);
             }}
@@ -790,7 +797,10 @@ export function ClientManagement({
               </p>
 
               {statementError && (
-                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2">
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2"
+                >
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                   <span>{statementError}</span>
                 </div>
@@ -939,10 +949,12 @@ export function ClientManagement({
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
         <div
+          ref={deleteDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-client-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDeleteConfirmId(null);
           }}

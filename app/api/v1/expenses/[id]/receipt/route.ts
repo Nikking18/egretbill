@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { getEntitlements } from '../../../../../../lib/entitlements';
 import {
+  buildAttachmentDownloadHeaders,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENT_CONTENT_LENGTH,
   sanitizeAttachmentFileName,
@@ -172,17 +173,17 @@ export async function GET(req: Request, context: RouteContext) {
 
     const { searchParams } = new URL(req.url);
     const isDownload = searchParams.get('download') === '1';
-    const safeName = sanitizeAttachmentFileName(expense.receiptFileName || 'receipt.pdf');
+    const headers = buildAttachmentDownloadHeaders(
+      expense.receiptFileName || 'receipt.pdf',
+      expense.receiptContentType || 'application/octet-stream',
+      { disposition: isDownload ? 'attachment' : 'inline' }
+    );
+    headers['Cache-Control'] = 'private, no-store';
+    headers['Content-Length'] = String(stored.body.byteLength);
 
     return new Response(new Uint8Array(stored.body), {
       status: 200,
-      headers: {
-        'Content-Type': expense.receiptContentType || 'application/octet-stream',
-        'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'private, no-store',
-        'Content-Length': String(stored.body.byteLength),
-      },
+      headers,
     });
   } catch (err) {
     return handleApiError(err);

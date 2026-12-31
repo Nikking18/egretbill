@@ -34,6 +34,7 @@ import {
   localToday,
   roundToCurrency,
 } from '../lib/calculations';
+import { currencyMinorDigits } from '../lib/server/money';
 import {
   computeDueDate,
   generateSequentialCopyNumber,
@@ -494,6 +495,26 @@ export function InvoiceBuilder({
 
   // Memoize invoice totals
   const activeCurrencyCode = invoice.currencyCode || localProfile.defaultCurrency || 'USD';
+  const activeLateFeeLineItemId = useMemo(() => {
+    if (!invoice.lateFeeAppliedAt || invoice.lateFeeWaivedAt || !(invoice.lateFeeAmount && invoice.lateFeeAmount > 0)) {
+      return null;
+    }
+    const labelLower = (invoice.lateFeeRule?.label || 'late fee').trim().toLowerCase();
+    const matched = invoice.lineItems.find(
+      (li) =>
+        !li.taxable &&
+        li.description.toLowerCase().includes(labelLower) &&
+        Math.abs(calculateLineItemTotal(li, activeCurrencyCode) - invoice.lateFeeAmount!) < 0.01
+    );
+    return matched?.id ?? null;
+  }, [
+    invoice.lateFeeAppliedAt,
+    invoice.lateFeeWaivedAt,
+    invoice.lateFeeAmount,
+    invoice.lateFeeRule?.label,
+    invoice.lineItems,
+    activeCurrencyCode,
+  ]);
   const computedTotals = useMemo(() => {
     return calculateInvoiceTotals(
       invoice.lineItems,
@@ -510,6 +531,8 @@ export function InvoiceBuilder({
         secondaryTaxRate: invoice.secondaryTaxRate ?? 0,
         taxInclusive: invoice.taxMode === 'inclusive',
         withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
+        ratePpm: invoice.taxRatePpm,
+        lateFeeLineItemId: activeLateFeeLineItemId,
       }
     );
   }, [
@@ -517,6 +540,7 @@ export function InvoiceBuilder({
     invoice.invoiceDiscountType,
     invoice.invoiceDiscountValue,
     invoice.taxRate,
+    invoice.taxRatePpm,
     invoice.shippingFee,
     invoice.amountPaid,
     invoice.status,
@@ -526,6 +550,7 @@ export function InvoiceBuilder({
     invoice.taxMode,
     invoice.withholdingRateBps,
     activeCurrencyCode,
+    activeLateFeeLineItemId,
   ]);
 
   // Adjust state when external businessProfile prop changes (e.g. from Settings tab or workspace load)
@@ -564,6 +589,7 @@ export function InvoiceBuilder({
   }
 
   const { code: currencyCode, symbol: currencySymbol } = getInvoiceCurrency(invoice, localProfile);
+  const isZeroDecimalCurrency = currencyMinorDigits(currencyCode) === 0;
   const entitlements = getEntitlements(planInfo.effectivePlan);
   const isReadOnlyViewer = mode === 'cloud' && isReadOnlyRole(planInfo.role);
   const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
@@ -803,6 +829,21 @@ export function InvoiceBuilder({
       ...prev,
       currencyCode: code,
       currencySymbol: curr?.symbol || prev.currencySymbol,
+      lineItems: prev.lineItems.map((li) => ({
+        ...li,
+        unitPrice: roundToCurrency(li.unitPrice, code),
+        discount: roundToCurrency(li.discount, code),
+      })),
+      invoiceDiscountValue:
+        prev.invoiceDiscountType === 'flat'
+          ? roundToCurrency(prev.invoiceDiscountValue, code)
+          : prev.invoiceDiscountValue,
+      shippingFee: roundToCurrency(prev.shippingFee, code),
+      amountPaid: roundToCurrency(prev.amountPaid, code),
+      depositRequired:
+        prev.depositRequired != null
+          ? roundToCurrency(prev.depositRequired, code)
+          : prev.depositRequired,
     }));
   };
 
@@ -1036,6 +1077,16 @@ export function InvoiceBuilder({
         clientId: linkedClientId,
         currencyCode,
         currencySymbol,
+        lineItems: invoice.lineItems.map((li) => ({
+          ...li,
+          unitPrice: roundToCurrency(li.unitPrice, currencyCode),
+          discount: roundToCurrency(li.discount, currencyCode),
+        })),
+        invoiceDiscountValue:
+          invoice.invoiceDiscountType === 'flat'
+            ? roundToCurrency(invoice.invoiceDiscountValue, currencyCode)
+            : invoice.invoiceDiscountValue,
+        shippingFee: roundToCurrency(invoice.shippingFee, currencyCode),
         subtotal: computedTotals.subtotal,
         discountTotal: computedTotals.discountTotal,
         taxableSubtotal: computedTotals.taxableSubtotal,
@@ -1152,6 +1203,8 @@ export function InvoiceBuilder({
           secondaryTaxRate: invoice.secondaryTaxRate ?? 0,
           taxInclusive: invoice.taxMode === 'inclusive',
           withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
+          ratePpm: invoice.taxRatePpm,
+          lateFeeLineItemId: activeLateFeeLineItemId,
         }
       );
 
@@ -1161,6 +1214,16 @@ export function InvoiceBuilder({
         clientId: linkedClientId,
         currencyCode,
         currencySymbol,
+        lineItems: invoice.lineItems.map((li) => ({
+          ...li,
+          unitPrice: roundToCurrency(li.unitPrice, currencyCode),
+          discount: roundToCurrency(li.discount, currencyCode),
+        })),
+        invoiceDiscountValue:
+          invoice.invoiceDiscountType === 'flat'
+            ? roundToCurrency(invoice.invoiceDiscountValue, currencyCode)
+            : invoice.invoiceDiscountValue,
+        shippingFee: roundToCurrency(invoice.shippingFee, currencyCode),
         status: 'Paid' as InvoiceStatus,
         subtotal: totals.subtotal,
         discountTotal: totals.discountTotal,
@@ -1231,6 +1294,7 @@ export function InvoiceBuilder({
         secondaryTaxRate: invoice.secondaryTaxRate ?? 0,
         taxInclusive: invoice.taxMode === 'inclusive',
         withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
+        ratePpm: invoice.taxRatePpm,
       }
     );
 
@@ -2270,7 +2334,7 @@ export function InvoiceBuilder({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
               <div>
                 <label htmlFor="builder-client-name" className={LABEL_CLS}>
-                  {t('lblClientName')} <span className="text-rose-500">*</span>
+                  {t('lblClientName')} <span className="text-rose-700">*</span>
                 </label>
                 <input
                   id="builder-client-name"
@@ -2425,7 +2489,7 @@ export function InvoiceBuilder({
 
               <div>
                 <label htmlFor="builder-invoice-number" className={LABEL_CLS}>
-                  {t('lblInvoiceNumber')} <span className="text-rose-500">*</span>
+                  {t('lblInvoiceNumber')} <span className="text-rose-700">*</span>
                 </label>
                 <input
                   id="builder-invoice-number"
@@ -2472,7 +2536,7 @@ export function InvoiceBuilder({
 
               <div>
                 <label htmlFor="builder-invoice-date" className={LABEL_CLS}>
-                  {t('lblInvoiceDate')} <span className="text-rose-500">*</span>
+                  {t('lblInvoiceDate')} <span className="text-rose-700">*</span>
                 </label>
                 <input
                   id="builder-invoice-date"
@@ -2762,7 +2826,7 @@ export function InvoiceBuilder({
                           id={`item-price-${itemKey}`}
                           name={`item-price-${itemKey}`}
                           type="number"
-                          step="any"
+                          step={isZeroDecimalCurrency ? '1' : 'any'}
                           min="0"
                           value={item.unitPrice === 0 ? '' : item.unitPrice}
                           onChange={(e) =>
@@ -2772,8 +2836,15 @@ export function InvoiceBuilder({
                               e.target.value === '' ? 0 : parseFloat(e.target.value) || 0
                             )
                           }
+                          onBlur={() =>
+                            handleLineItemChange(
+                              idx,
+                              'unitPrice',
+                              roundToCurrency(item.unitPrice, currencyCode)
+                            )
+                          }
                           onFocus={(e) => e.target.select()}
-                          placeholder="0.00"
+                          placeholder={isZeroDecimalCurrency ? '0' : '0.00'}
                           aria-label={`Item ${idx + 1} Unit Price`}
                           className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900"
                         />
@@ -2790,7 +2861,7 @@ export function InvoiceBuilder({
                           id={`item-discount-${itemKey}`}
                           name={`item-discount-${itemKey}`}
                           type="number"
-                          step="any"
+                          step={isZeroDecimalCurrency ? '1' : 'any'}
                           min="0"
                           value={item.discount === 0 ? '' : item.discount}
                           onChange={(e) =>
@@ -2800,8 +2871,15 @@ export function InvoiceBuilder({
                               e.target.value === '' ? 0 : parseFloat(e.target.value) || 0
                             )
                           }
+                          onBlur={() =>
+                            handleLineItemChange(
+                              idx,
+                              'discount',
+                              roundToCurrency(item.discount, currencyCode)
+                            )
+                          }
                           onFocus={(e) => e.target.select()}
-                          placeholder="0.00"
+                          placeholder={isZeroDecimalCurrency ? '0' : '0.00'}
                           aria-label={`Item ${idx + 1} Discount`}
                           className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900"
                         />
@@ -2892,7 +2970,7 @@ export function InvoiceBuilder({
                   id="builder-invoice-discount"
                   name="invoiceDiscountValue"
                   type="number"
-                  step="any"
+                  step={invoice.invoiceDiscountType === 'flat' && isZeroDecimalCurrency ? '1' : 'any'}
                   min="0"
                   value={invoice.invoiceDiscountValue === 0 ? '' : invoice.invoiceDiscountValue}
                   onChange={(e) =>
@@ -2901,8 +2979,22 @@ export function InvoiceBuilder({
                       invoiceDiscountValue: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
                     })
                   }
+                  onBlur={() => {
+                    if (invoice.invoiceDiscountType === 'flat') {
+                      setInvoice((prev) => ({
+                        ...prev,
+                        invoiceDiscountValue: roundToCurrency(prev.invoiceDiscountValue, currencyCode),
+                      }));
+                    }
+                  }}
                   onFocus={(e) => e.target.select()}
-                  placeholder={invoice.invoiceDiscountType === 'flat' ? '0.00' : '0 %'}
+                  placeholder={
+                    invoice.invoiceDiscountType === 'flat'
+                      ? isZeroDecimalCurrency
+                        ? '0'
+                        : '0.00'
+                      : '0 %'
+                  }
                   className={`${INPUT_CLS} text-right font-mono tabular-nums`}
                 />
               </div>
@@ -2920,12 +3012,17 @@ export function InvoiceBuilder({
                   max="100"
                   disabled={isTaxExempt}
                   value={invoice.taxRate === 0 ? '' : invoice.taxRate}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextRate = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
                     setInvoice({
                       ...invoice,
-                      taxRate: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
-                    })
-                  }
+                      taxRate: nextRate,
+                      taxRatePpm:
+                        nextRate > 0 && nextRate <= 100
+                          ? Math.round(nextRate * 10_000)
+                          : null,
+                    });
+                  }}
                   onFocus={(e) => e.target.select()}
                   placeholder="0.00"
                   className={`${INPUT_CLS} text-right font-mono tabular-nums disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`}
@@ -3070,7 +3167,7 @@ export function InvoiceBuilder({
                   id="builder-deposit-required"
                   name="depositRequired"
                   type="number"
-                  step="any"
+                  step={isZeroDecimalCurrency ? '1' : 'any'}
                   min="0"
                   value={invoice.depositRequired && invoice.depositRequired > 0 ? invoice.depositRequired : ''}
                   onChange={(e) => {
@@ -3081,8 +3178,17 @@ export function InvoiceBuilder({
                       depositRequired: parsed && parsed > 0 ? parsed : null,
                     });
                   }}
+                  onBlur={() => {
+                    if (invoice.depositRequired != null) {
+                      const snapped = roundToCurrency(invoice.depositRequired, currencyCode);
+                      setInvoice((prev) => ({
+                        ...prev,
+                        depositRequired: snapped > 0 ? snapped : null,
+                      }));
+                    }
+                  }}
                   onFocus={(e) => e.target.select()}
-                  placeholder="0.00 (optional)"
+                  placeholder={isZeroDecimalCurrency ? '0 (optional)' : '0.00 (optional)'}
                   className={`${INPUT_CLS} text-right font-mono tabular-nums`}
                 />
               </div>
@@ -3116,7 +3222,7 @@ export function InvoiceBuilder({
                   id="builder-shipping-fee"
                   name="shippingFee"
                   type="number"
-                  step="any"
+                  step={isZeroDecimalCurrency ? '1' : 'any'}
                   min="0"
                   value={invoice.shippingFee === 0 ? '' : invoice.shippingFee}
                   onChange={(e) =>
@@ -3125,8 +3231,14 @@ export function InvoiceBuilder({
                       shippingFee: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
                     })
                   }
+                  onBlur={() =>
+                    setInvoice((prev) => ({
+                      ...prev,
+                      shippingFee: roundToCurrency(prev.shippingFee, currencyCode),
+                    }))
+                  }
                   onFocus={(e) => e.target.select()}
-                  placeholder="0.00"
+                  placeholder={isZeroDecimalCurrency ? '0' : '0.00'}
                   className={`${INPUT_CLS} text-right font-mono tabular-nums`}
                 />
               </div>
@@ -3139,7 +3251,7 @@ export function InvoiceBuilder({
                   id="builder-amount-paid"
                   name="amountPaid"
                   type="number"
-                  step="any"
+                  step={isZeroDecimalCurrency ? '1' : 'any'}
                   min="0"
                   value={invoice.amountPaid === 0 ? '' : invoice.amountPaid}
                   onChange={(e) =>
@@ -3148,8 +3260,14 @@ export function InvoiceBuilder({
                       amountPaid: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
                     })
                   }
+                  onBlur={() =>
+                    setInvoice((prev) => ({
+                      ...prev,
+                      amountPaid: roundToCurrency(prev.amountPaid, currencyCode),
+                    }))
+                  }
                   onFocus={(e) => e.target.select()}
-                  placeholder="0.00"
+                  placeholder={isZeroDecimalCurrency ? '0' : '0.00'}
                   className={`${INPUT_CLS} text-right font-mono tabular-nums`}
                 />
               </div>

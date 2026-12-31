@@ -189,10 +189,13 @@ export default async function PublicInvoicePage(context: {
   const { code, symbol } = getInvoiceCurrency(invoice, profile);
   const netPayable = invoice.netPayable ?? invoice.grandTotal;
   const withholdingTaxTotal = invoice.withholdingTaxTotal ?? 0;
+  const isVoided = invoice.status === 'Cancelled' || Boolean(invoice.voidedAt);
   const amountDue = invoice.status === 'Paid' ? 0 : Math.max(0, invoice.balanceDue);
   const amountPaid = invoice.status === 'Paid'
     ? netPayable
-    : Math.max(0, invoice.amountPaid || netPayable - amountDue);
+    : isVoided
+      ? Math.max(0, invoice.amountPaid ?? 0)
+      : Math.max(0, invoice.amountPaid ?? (netPayable - amountDue));
   const amountFormatted = formatCurrency(amountDue, code, symbol);
   const totalFormatted = formatCurrency(invoice.grandTotal, code, symbol);
   const netPayableFormatted = formatCurrency(netPayable, code, symbol);
@@ -469,7 +472,7 @@ export default async function PublicInvoicePage(context: {
 
         <div className="bg-white border border-slate-200/80 rounded-xl shadow-[0_12px_36px_-12px_rgba(15,23,42,0.16)] overflow-hidden">
           <InvoiceTemplateRenderer
-            invoice={invoice}
+            invoice={!isOpen || amountDue <= 0 ? { ...invoice, paymentLink: '' } : invoice}
             businessProfile={profile}
             templateStyle={
               bundle.allowLogoOnExport

@@ -70,6 +70,14 @@ export async function POST(req: Request) {
       throw new ApiError(503, 'billing_unavailable', 'Billing service is currently unavailable.');
     }
 
+    if (ctx.organization.billingProvider !== provider.providerName) {
+      throw new ApiError(
+        400,
+        'no_active_subscription',
+        'No active Dodo Payments subscription found.'
+      );
+    }
+
     const spec = getSaveOfferSpec(ctx.organization.billingInterval);
     const db = getDb();
     const now = new Date();

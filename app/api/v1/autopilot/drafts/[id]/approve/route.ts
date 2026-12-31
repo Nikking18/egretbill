@@ -1,11 +1,16 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateInvoiceTotals } from '../../../../../../../lib/calculations';
+import { getEntitlements } from '../../../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { enqueueAutopilotJob } from '../../../../../../../lib/server/autopilotJobs';
 import { getDb } from '../../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../../lib/server/db/schema';
+import {
+  countEmailsSentToday,
+  getDailyEmailLimit,
+} from '../../../../../../../lib/server/delivery';
 import {
   ApiError,
   assertSameOrigin,
@@ -21,7 +26,7 @@ import { requireOrgContext } from '../../../../../../../lib/server/session';
 import {
   CANCEL_BEFORE_SEND_DELAY_SECONDS,
 } from '../../../../../../../lib/server/trustDial';
-import type { LineItem } from '../../../../../../../lib/types';
+import { CURRENCIES, type LineItem } from '../../../../../../../lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,6 +69,14 @@ export async function POST(
 
     if (input.queueSendWithCancelWindow) {
       assertPermission(ctx, 'invoice:send');
+      const entitlements = getEntitlements(ctx.effectivePlan);
+      if (!entitlements.email) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Direct invoice emailing is included in Pro and Business plans. Upgrade to send invoices with PDF attachments.'
+        );
+      }
       if (ctx.organization.emailSendingPaused) {
         throw new ApiError(
           403,
@@ -77,6 +90,43 @@ export async function POST(
     const db = getDb();
     const now = new Date();
     const todayIso = now.toISOString().slice(0, 10);
+
+    if (input.queueSendWithCancelWindow) {
+      const profileForGate = await ctx.scoped.getDefaultProfile();
+      const businessEmail = (profileForGate?.email || ctx.user.email).trim().toLowerCase();
+      let userEmailVerified = ctx.user.emailVerified;
+      if (userEmailVerified === undefined) {
+        const [uRow] = await db
+          .select({ emailVerified: schema.user.emailVerified })
+          .from(schema.user)
+          .where(eq(schema.user.id, ctx.user.id))
+          .limit(1);
+        userEmailVerified = Boolean(uRow?.emailVerified);
+      }
+      const replyToVerified =
+        (Boolean(userEmailVerified) &&
+          businessEmail === ctx.user.email.trim().toLowerCase()) ||
+        Boolean(profileForGate?.emailVerified);
+      if (!replyToVerified) {
+        throw new ApiError(
+          403,
+          'email_unverified',
+          `Please verify your business Reply-To email (${businessEmail}) before sending client invoices.`,
+          { email: businessEmail }
+        );
+      }
+
+      const dailyLimit = getDailyEmailLimit(ctx.organization.createdAt, now);
+      const sentToday = await countEmailsSentToday(ctx.organization.id, now);
+      if (sentToday >= dailyLimit) {
+        throw new ApiError(
+          429,
+          'daily_send_limit',
+          `You have reached today's email sending limit (${dailyLimit}/day). Limits expand automatically as your account ages.`,
+          { dailyLimit, sentToday }
+        );
+      }
+    }
 
     const outcome = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
@@ -116,7 +166,10 @@ export async function POST(
         paymentTerms?: string | null;
         dueDate?: string | null;
         notes?: string | null;
+        isChangeOrder?: boolean;
       };
+      const isChangeOrder =
+        draft.sourceChannel === 'change_order' || extracted?.isChangeOrder === true;
 
       const recipient = (input.recipientEmail || extracted.clientEmail || '').trim();
       if (input.queueSendWithCancelWindow && !recipient) {
@@ -155,6 +208,11 @@ export async function POST(
             : subtotalMu;
       const profile = await scoped.getDefaultProfile();
       const nextNum = await scoped.computeNextInvoiceNumber();
+      const profileDefaultCurrency = (profile?.defaultCurrency || 'USD').trim().toUpperCase();
+      const currencySymbol =
+        currencyCode === profileDefaultCurrency && profile?.defaultCurrencySymbol
+          ? profile.defaultCurrencySymbol
+          : CURRENCIES.find((c) => c.code === currencyCode)?.symbol || currencyCode;
 
       const [newInvoice] = await tx
         .insert(schema.invoices)
@@ -169,7 +227,7 @@ export async function POST(
           dueDate: extracted.dueDate || null,
           paymentTerms: extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
           currencyCode,
-          currencySymbol: profile?.defaultCurrencySymbol || currencyCode,
+          currencySymbol,
           clientSnapshot: {
             name: extracted.clientName || 'Client',
             company: extracted.clientCompany || undefined,
@@ -185,7 +243,8 @@ export async function POST(
             address: profile?.address || '',
             taxId: profile?.taxId || '',
             documentType: 'invoice',
-          },
+            ...(isChangeOrder ? { isChangeOrder: true } : {}),
+          } as schema.IssuerSnapshot,
           poNumber: extracted.poNumber || '',
           paymentLink: profile?.defaultPaymentLink || '',
           terms: profile?.defaultTerms || '',

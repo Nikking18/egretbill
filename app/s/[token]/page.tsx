@@ -71,7 +71,7 @@ export default async function PublicStatementPage(context: {
   const activeTab: 'open' | 'paid' | 'estimates' =
     query.tab === 'paid' || query.tab === 'estimates' ? query.tab : 'open';
   const activePaidYear =
-    parsedYear && availablePaidYears.includes(parsedYear) ? parsedYear : undefined;
+    parsedYear && parsedYear >= 2000 && parsedYear <= 2100 ? parsedYear : undefined;
   const baseHubHref = `/s/${encodeURIComponent(token)}`;
   const senderName = profile.name || bundle.organizationName || 'Business';
   const currencyBuckets = Object.values(openBalanceByCurrency).sort((a, b) =>
@@ -316,7 +316,7 @@ export default async function PublicStatementPage(context: {
                 key={tab.id}
                 href={href}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex-1 min-w-0 sm:min-w-[130px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`flex-auto min-w-fit sm:flex-1 sm:min-w-[130px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
                   isActive
                     ? 'bg-[#112A1F] text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'

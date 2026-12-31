@@ -65,7 +65,22 @@ function clampMultiline(raw: string | undefined | null, maxLen: number): string 
 
 function parseNumberSafe(raw: string | undefined | null): number | undefined {
   if (!raw) return undefined;
-  const num = Number(raw.replace(/,/g, '').trim());
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const lastComma = trimmed.lastIndexOf(',');
+  const lastDot = trimmed.lastIndexOf('.');
+  let normalized: string;
+  if (lastComma > -1 && lastDot > -1) {
+    normalized =
+      lastComma > lastDot
+        ? trimmed.replaceAll('.', '').replace(',', '.')
+        : trimmed.replaceAll(',', '');
+  } else if (/^-?\d+,\d{1,2}$/.test(trimmed)) {
+    normalized = trimmed.replace(',', '.');
+  } else {
+    normalized = trimmed.replaceAll(',', '');
+  }
+  const num = Number(normalized);
   return Number.isFinite(num) ? num : undefined;
 }
 
@@ -91,6 +106,7 @@ function detectCurrencyCode(text: string): string | undefined {
   if (/NZ\$/i.test(text)) return 'NZD';
   if (/£/.test(text)) return 'GBP';
   if (/€/.test(text)) return 'EUR';
+  if (/¥/.test(text)) return 'JPY';
   if (/₹/.test(text)) return 'INR';
   if (/\$/.test(text)) return 'USD';
   return undefined;
@@ -112,7 +128,9 @@ function countMatchedFields(result: Omit<SmartPasteResult, 'matchedFieldCount'>)
 
 function parseLineItems(lines: string[]): SmartPasteLineItem[] {
   const items: SmartPasteLineItem[] = [];
-  const moneySym = '(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|[$£€₹])?';
+  const moneySym = '(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|JP¥|[$£€₹¥])?';
+  const qtyPat = '(\\d+(?:[.,]\\d+)?)';
+  const amtPat = '(\\d+(?:[.,]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
 
   for (const rawLine of lines) {
     const line = rawLine.replace(/^[\s•*\-–—]+/, '').trim();
@@ -124,7 +142,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 0: "12 hours of UX consulting at $150/hr" or "3 days of workshop at CA$400/day"
     const p0 = new RegExp(
-      `^(\\d+(?:\\.\\d+)?)\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s+of\\s+(.{2,140}?)\\s+(?:@|at)\\s*${moneySym}\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?$`,
+      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s+of\\s+(.{2,140}?)\\s+(?:@|at)\\s*${moneySym}\\s*${amtPat}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?$`,
       'i'
     ).exec(line);
     if (p0) {
@@ -144,7 +162,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 1: "5 hrs @ $120/hr - Kitchen rewiring" or "5 hours at £95 - Consulting"
     const p1 = new RegExp(
-      `^(\\d+(?:\\.\\d+)?)\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:@|at)\\s*${moneySym}\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?\\s*(?:[-–—:]\\s*(.+))?$`,
+      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:@|at)\\s*${moneySym}\\s*${amtPat}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?\\s*(?:[-–—:]\\s*(.+))?$`,
       'i'
     ).exec(line);
     if (p1) {
@@ -163,7 +181,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 2: "Logo design (3 x $150)" or "Consulting: 4 hours at $95/hr" or "Pipe repair, 2 hrs @ $110"
     const p2 = new RegExp(
-      `^(.{2,140}?)[,:(\\-–—]+\\s*(\\d+(?:\\.\\d+)?)\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:x|×|@|at)\\s*${moneySym}\\s*([\\d,]+(?:\\.\\d{1,2})?)(?:\\s*\\/\\s*(?:hr|hour|day|item|unit))?\\)?$`,
+      `^(.{2,140}?)[,:(\\-–—]+\\s*${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:x|×|@|at)\\s*${moneySym}\\s*${amtPat}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit))?\\)?$`,
       'i'
     ).exec(line);
     if (p2) {
@@ -183,7 +201,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 3: "Website audit: £450" or "Emergency pipe repair — $285.00" or "Banner design $300 USD"
     const p3 = new RegExp(
-      `^(.{3,140}?)\\s*(?:[:\\-–—]+\\s*|\\s+)(?:(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|[$£€₹])\\s*([\\d,]+(?:\\.\\d{1,2})?)|([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:USD|CAD|AUD|NZD|GBP|EUR|INR))\\s*(?:USD|CAD|AUD|NZD|GBP|EUR|INR)?$`,
+      `^(.{3,140}?)\\s*(?:[:\\-–—]+\\s*|\\s+)(?:(?:CA\\$|AU\\$|NZ\\$|C\\$|A\\$|JP¥|[$£€₹¥])\\s*${amtPat}|${amtPat}\\s*(?:USD|CAD|AUD|NZD|GBP|EUR|INR|JPY))\\s*(?:USD|CAD|AUD|NZD|GBP|EUR|INR|JPY)?$`,
       'i'
     ).exec(line);
     if (p3) {

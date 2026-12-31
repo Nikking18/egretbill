@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   AlertCircle,
   ArrowRight,
@@ -168,6 +169,8 @@ export function SendInvoiceModal({
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [prevKey, setPrevKey] = useState<string>(`${open}:${invoice.id}`);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(open, onClose, dialogRef);
   const activePromoCode = useSyncExternalStore(
     subscribePromoChange,
     getActivePromoCodeSnapshot,
@@ -246,15 +249,6 @@ export function SendInvoiceModal({
       alive = false;
     };
   }, [open, canSend, invoice, onEnsureSaved, fetchDeliveries]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -496,7 +490,9 @@ export function SendInvoiceModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="send-invoice-title"
@@ -780,7 +776,7 @@ export function SendInvoiceModal({
                       htmlFor="send-recipient-email"
                       className="block text-[11px] font-semibold text-slate-600"
                     >
-                      Client Email Address <span className="text-rose-500">*</span>
+                      Client Email Address <span className="text-rose-700">*</span>
                     </label>
                     <input
                       id="send-recipient-email"

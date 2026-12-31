@@ -81,6 +81,7 @@ export async function PUT(req: Request) {
       existing &&
       existing.email.trim().toLowerCase() !== input.email.trim().toLowerCase();
     const matchesSignedInEmail =
+      Boolean(ctx.user.emailVerified) &&
       input.email.trim().toLowerCase() === ctx.user.email.trim().toLowerCase();
 
     const savedRow = await db.transaction(async (tx) => {

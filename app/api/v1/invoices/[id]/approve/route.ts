@@ -104,6 +104,8 @@ export async function POST(
         );
       }
 
+      const defaultProfile = await scoped.getDefaultProfile();
+      const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD').trim().toUpperCase();
       const policy = parseDualApprovalPolicy(ctx.organization.metadata);
       if (
         policy.enabled &&
@@ -112,7 +114,8 @@ export async function POST(
           policy,
           record.invoice.grandTotalMu,
           record.invoice.issuerSnapshot?.documentType,
-          record.invoice.currencyCode
+          record.invoice.currencyCode,
+          defaultCurrencyCode
         ) &&
         record.invoice.createdByUserId &&
         record.invoice.createdByUserId === ctx.user.id

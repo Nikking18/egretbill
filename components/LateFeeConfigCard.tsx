@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, Lock, Percent, Save } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
+import { currencyFactor, currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 
 interface LateFeePolicyDto {
@@ -42,11 +43,15 @@ export function LateFeeConfigCard() {
         if (!active) return;
         setAllowed(Boolean(json.allowed));
         if (json.policy) {
+          const policyCur = json.policy.currencyCode || 'USD';
+          const isZeroDec = currencyMinorDigits(policyCur) === 0;
+          const nextMode =
+            json.policy.mode === 'flat' && !isZeroDec ? 'flat' : 'percent';
           setEnabled(Boolean(json.policy.enabled));
-          setMode(json.policy.mode === 'flat' ? 'flat' : 'percent');
+          setMode(nextMode);
           setDisplayValue(
-            json.policy.mode === 'flat'
-              ? String((json.policy.value || 0) / 100)
+            nextMode === 'flat'
+              ? String((json.policy.value || 0) / currencyFactor(policyCur))
               : String((json.policy.value || 200) / 100)
           );
           setGraceDays(json.policy.graceDays || 7);
@@ -65,13 +70,17 @@ export function LateFeeConfigCard() {
   }, []);
 
   const sym = CURRENCIES.find((c) => c.code === currencyCode)?.symbol || '$';
+  const isZeroDecimalCurrency = currencyMinorDigits(currencyCode) === 0;
+  const flatFactor = currencyFactor(currencyCode);
+  const effectiveMode: 'flat' | 'percent' =
+    isZeroDecimalCurrency && mode === 'flat' ? 'percent' : mode;
   const parsedNum = Number(displayValue);
   const previewAmount =
     Number.isFinite(parsedNum) && parsedNum > 0
-      ? mode === 'percent'
+      ? effectiveMode === 'percent'
         ? `${Math.min(25, parsedNum)}%`
         : formatCurrency(parsedNum, currencyCode, sym)
-      : mode === 'percent'
+      : effectiveMode === 'percent'
         ? '2%'
         : formatCurrency(25, currencyCode, sym);
   const safeDays = Math.max(1, Math.min(90, Math.round(graceDays || 7)));
@@ -80,14 +89,22 @@ export function LateFeeConfigCard() {
   const handleSave = async () => {
     setError(null);
     setSavedMsg(null);
+    if (isZeroDecimalCurrency && mode === 'flat') {
+      setError(`Flat late fees are unavailable for zero-decimal currencies like ${currencyCode}. Choose Percentage (%) instead.`);
+      return;
+    }
     const num = Number(displayValue);
     if (!Number.isFinite(num) || num <= 0) {
       setError(mode === 'percent' ? 'Enter a percentage between 0.01% and 25%.' : 'Enter a valid flat late fee amount.');
       return;
     }
-    const valueInt = mode === 'percent' ? Math.round(num * 100) : Math.round(num * 100);
+    const valueInt = mode === 'percent' ? Math.round(num * 100) : Math.round(num * flatFactor);
     if (mode === 'percent' && (valueInt < 1 || valueInt > 2500)) {
       setError('Percentage late fee must be between 0.01% and 25%.');
+      return;
+    }
+    if (mode === 'flat' && valueInt < 1) {
+      setError('Enter a valid flat late fee amount.');
       return;
     }
 
@@ -190,24 +207,31 @@ export function LateFeeConfigCard() {
               </label>
               <select
                 id="late-fee-mode"
-                value={mode}
+                value={effectiveMode}
                 onChange={(e) => setMode(e.target.value as 'flat' | 'percent')}
                 className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
               >
                 <option value="percent">Percentage (%)</option>
-                <option value="flat">Flat Amount ({currencyCode})</option>
+                <option value="flat" disabled={isZeroDecimalCurrency}>
+                  Flat Amount ({currencyCode}){isZeroDecimalCurrency ? ' — unavailable' : ''}
+                </option>
               </select>
+              {isZeroDecimalCurrency && (
+                <p className="text-[11px] text-[#4C6255]">
+                  Flat late fees are unavailable for zero-decimal currencies ({currencyCode}).
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <label htmlFor="late-fee-value" className="block font-semibold text-[#0D1912]">
-                {mode === 'percent' ? 'Rate (max 25%)' : `Amount (${sym})`}
+                {effectiveMode === 'percent' ? 'Rate (max 25%)' : `Amount (${sym})`}
               </label>
               <input
                 id="late-fee-value"
                 type="number"
-                step="0.01"
-                min="0.01"
-                max={mode === 'percent' ? 25 : 100000}
+                step={effectiveMode === 'percent' ? '0.01' : String(1 / flatFactor)}
+                min={effectiveMode === 'percent' ? '0.01' : String(1 / flatFactor)}
+                max={effectiveMode === 'percent' ? 25 : 100000}
                 value={displayValue}
                 onChange={(e) => setDisplayValue(e.target.value)}
                 className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"

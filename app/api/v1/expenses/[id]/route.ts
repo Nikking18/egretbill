@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
   encodeExpenseAmounts,
@@ -80,11 +81,38 @@ export async function PATCH(req: Request, context: RouteContext) {
             'Cannot change client on an expense that has already been rebilled.'
           );
         }
+        if (input.isBillable === false) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'Cannot mark a rebilled expense as non-billable.'
+          );
+        }
+        const checkAmt = input.amount ?? fromMinorUnits(existing.amountMu, existingCur);
+        const checkTax = input.tax ?? fromMinorUnits(existing.taxMu, existingCur);
+        const { amountMu: nextCheckAmtMu, taxMu: nextCheckTaxMu } = encodeExpenseAmounts(
+          checkAmt,
+          checkTax,
+          nextCur
+        );
+        if (
+          (input.amount !== undefined && nextCheckAmtMu !== existing.amountMu) ||
+          (input.tax !== undefined && nextCheckTaxMu !== existing.taxMu)
+        ) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'Cannot change amount or tax on an expense that has already been rebilled.'
+          );
+        }
       }
 
       let verifiedClientId = existing.clientId;
       if (input.clientId !== undefined) {
-        verifiedClientId = await ctx.scoped.assertClientBelongsToOrg(input.clientId);
+        verifiedClientId = await withOrgScope(
+          ctx.organization.id,
+          tx
+        ).assertClientBelongsToOrg(input.clientId);
       }
 
       const currentAmt = fromMinorUnits(existing.amountMu, existingCur);

@@ -221,6 +221,18 @@ export async function startLiveTimer(
   const entryDate = now.toISOString().slice(0, 10);
 
   return db.transaction(async (tx) => {
+    // Lock the caller's membership row so concurrent startLiveTimer calls serialize in READ COMMITTED
+    await tx
+      .select({ id: schema.member.id })
+      .from(schema.member)
+      .where(
+        and(
+          eq(schema.member.organizationId, ctx.organization.id),
+          eq(schema.member.userId, ctx.user.id)
+        )
+      )
+      .for('update');
+
     // Auto-stop any existing running timer for this user inside this org
     const runningRows = await tx
       .select()

@@ -37,6 +37,7 @@ import {
   resolveCurrencySymbol,
 } from './serializers';
 import type { OrgContext } from './session';
+import { validateAndSanitizeEstimateSignature } from './signatures';
 import { getObjectStorage } from './storage';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -135,6 +136,11 @@ function isUntouchedString(
   return trimmed === acmeDefault.trim() || trimmed === blankDefault.trim();
 }
 
+function normalizeWebsiteForDefaultCompare(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  return value.trim().replace(/\/+$/, '');
+}
+
 export function isProfileCustomized(
   profile: MigrationProfileInput | null | undefined
 ): boolean {
@@ -149,7 +155,14 @@ export function isProfileCustomized(
   if (!isUntouchedString(profile.ownerName, def.ownerName)) return true;
   if (!isUntouchedString(profile.email, def.email)) return true;
   if (!isUntouchedString(profile.phone, def.phone)) return true;
-  if (!isUntouchedString(profile.website, def.website)) return true;
+  if (
+    !isUntouchedString(
+      normalizeWebsiteForDefaultCompare(profile.website),
+      normalizeWebsiteForDefaultCompare(def.website) ?? ''
+    )
+  ) {
+    return true;
+  }
   if (!isUntouchedString(profile.address, def.address)) return true;
   if (!isUntouchedString(profile.taxId, def.taxId ?? '')) return true;
   if (!isUntouchedString(profile.defaultNotes, def.defaultNotes)) return true;
@@ -734,14 +747,68 @@ export async function runMigrationImport(
         const issueDate = resolveIssueDate(inv, now);
         const dueDate = resolveDueDate(inv);
         const serviceDate = sanitizeISODate(inv.serviceDate, '') || undefined;
-        const issuerSnapshot = buildIssuerSnapshot(defaultProfile, {
+        const baseSnapshot = buildIssuerSnapshot(defaultProfile, {
           documentType: inv.documentType,
           serviceDate,
           reverseCharge: inv.reverseCharge,
           smallBusinessExempt: inv.smallBusinessExempt,
           secondaryTaxLabel: inv.secondaryTaxLabel,
           secondaryTaxRate: inv.secondaryTaxRate,
+          lateFeeOptOut: inv.lateFeeOptOut,
+          agreementTitle: inv.agreementTitle,
+          agreementBody: inv.agreementBody,
         });
+
+        let validAgreementAcceptedAt: string | undefined;
+        if (baseSnapshot?.agreementBody && inv.agreementAcceptedAt) {
+          const parsedAccepted = new Date(inv.agreementAcceptedAt);
+          if (!Number.isNaN(parsedAccepted.getTime())) {
+            validAgreementAcceptedAt = parsedAccepted.toISOString();
+          }
+        }
+        const issuerSnapshot =
+          validAgreementAcceptedAt && baseSnapshot
+            ? { ...baseSnapshot, agreementAcceptedAt: validAgreementAcceptedAt }
+            : baseSnapshot;
+
+        let estimateApprovedAt: Date | null = null;
+        let estimateApprovedBy: string | null = null;
+        let estimateSignatureType: 'typed' | 'drawn' | null = null;
+        let estimateSignatureData: string | null = null;
+        let estimateSignerTitle: string | null = null;
+
+        if (inv.estimateApprovedAt) {
+          const parsedApproved = new Date(inv.estimateApprovedAt);
+          if (!Number.isNaN(parsedApproved.getTime())) {
+            const approverCandidate =
+              inv.estimateApprovedBy?.trim() ||
+              (inv.estimateSignatureType !== 'drawn'
+                ? inv.estimateSignatureData?.trim()
+                : '') ||
+              '';
+            if (approverCandidate) {
+              try {
+                const validatedSig = await validateAndSanitizeEstimateSignature({
+                  approverName: approverCandidate,
+                  signatureType: inv.estimateSignatureType ?? undefined,
+                  signatureData: inv.estimateSignatureData ?? undefined,
+                  signerTitle: inv.estimateSignerTitle ?? undefined,
+                });
+                estimateApprovedAt = parsedApproved;
+                estimateApprovedBy = validatedSig.approverName;
+                estimateSignatureType = validatedSig.signatureType;
+                estimateSignatureData = validatedSig.signatureData;
+                estimateSignerTitle = validatedSig.signerTitle;
+              } catch (sigErr) {
+                warnings.push(
+                  `Skipped invalid signature data on imported ${inv.invoiceNumber ?? 'document'}: ${
+                    sigErr instanceof Error ? sigErr.message : 'invalid signature'
+                  }`
+                );
+              }
+            }
+          }
+        }
 
         const normalizedLines: LineItem[] = (inv.lineItems ?? []).map((li, idx) => ({
           id: li.id || `line-${idx}`,
@@ -778,6 +845,7 @@ export async function runMigrationImport(
             secondaryTaxRate: inv.secondaryTaxRate,
             taxInclusive: taxMode === 'inclusive',
             withholdingTaxRate: bpsToPercent(withholdingRateBps),
+            ratePpm: inv.taxRatePpm,
           }
         );
 
@@ -852,6 +920,11 @@ export async function runMigrationImport(
                 ? toMinorUnits(inv.depositRequired, currencyCode)
                 : null,
             reminderEnabled: inv.reminderEnabled ?? true,
+            estimateApprovedAt,
+            estimateApprovedBy,
+            estimateSignatureType,
+            estimateSignatureData,
+            estimateSignerTitle,
             createdAt: safeTimestamp(inv.createdAt, now),
             updatedAt: safeTimestamp(inv.updatedAt, now),
           })

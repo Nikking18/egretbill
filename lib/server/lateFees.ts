@@ -5,6 +5,7 @@ import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import * as schema from './db/schema';
 import { currencyMinorDigits, fromMinorUnits } from './money';
+import { computeNetPayableMu } from './payments';
 
 export interface LateFeePolicy {
   enabled: boolean;
@@ -361,7 +362,7 @@ export async function waiveLateFeeOnInvoice(
     const feeMu = Math.max(0, Math.round(snap.lateFeeAmountMu ?? 0));
 
     if (snap.lateFeeLineItemId) {
-      await tx
+      const deletedLines = await tx
         .delete(schema.invoiceLineItems)
         .where(
           and(
@@ -369,12 +370,41 @@ export async function waiveLateFeeOnInvoice(
             eq(schema.invoiceLineItems.invoiceId, invoiceId),
             eq(schema.invoiceLineItems.id, snap.lateFeeLineItemId)
           )
-        );
+        )
+        .returning({ id: schema.invoiceLineItems.id });
+
+      if (deletedLines.length === 0) {
+        const cleanedSnap = { ...snap };
+        delete cleanedSnap.lateFeeAppliedAt;
+        delete cleanedSnap.lateFeeLineItemId;
+        delete cleanedSnap.lateFeeAmountMu;
+        await tx
+          .update(schema.invoices)
+          .set({
+            issuerSnapshot: cleanedSnap,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(schema.invoices.organizationId, organizationId),
+              eq(schema.invoices.id, invoiceId)
+            )
+          );
+        return { waived: false, reason: 'not_applied' };
+      }
     }
 
     const nextSubtotalMu = Math.max(0, inv.subtotalMu - feeMu);
     const nextGrandTotalMu = Math.max(0, inv.grandTotalMu - feeMu);
-    const nextBalanceDueMu = Math.max(0, inv.balanceDueMu - feeMu);
+    const nextNetPayableMu = computeNetPayableMu(
+      nextGrandTotalMu,
+      inv.withholdingRateBps ?? 0,
+      0
+    );
+    const nextBalanceDueMu =
+      inv.amountPaidMu > 0 || (inv.withholdingRateBps ?? 0) > 0
+        ? Math.max(0, nextNetPayableMu - inv.amountPaidMu)
+        : Math.max(0, inv.balanceDueMu - feeMu);
     const nextStatus =
       nextBalanceDueMu === 0 && inv.amountPaidMu > 0 ? 'Paid' : inv.status;
 

@@ -6,6 +6,7 @@ import type {
   StatementInvoiceItem,
 } from '../server/statements';
 import type { BusinessProfile } from '../types';
+import { PDF_FONT_SANS, PDF_FONT_SERIF } from './fonts';
 import { Watermark } from './Watermark';
 
 export interface StatementDocumentProps {
@@ -24,7 +25,7 @@ function isEmbeddableImage(src?: string): src is string {
 
 const s = StyleSheet.create({
   page: {
-    fontFamily: 'NotoSans',
+    fontFamily: PDF_FONT_SANS,
     fontSize: 9,
     color: '#0F172A',
     paddingTop: 36,
@@ -42,7 +43,7 @@ const s = StyleSheet.create({
     borderBottomColor: '#0F172A',
   },
   bizName: {
-    fontFamily: 'NotoSerif',
+    fontFamily: PDF_FONT_SERIF,
     fontSize: 15,
     fontWeight: 700,
     color: '#0F172A',
@@ -53,7 +54,7 @@ const s = StyleSheet.create({
     color: '#475569',
   },
   title: {
-    fontFamily: 'NotoSerif',
+    fontFamily: PDF_FONT_SERIF,
     fontSize: 20,
     fontWeight: 700,
     letterSpacing: 0.8,

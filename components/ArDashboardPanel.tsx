@@ -136,11 +136,14 @@ export interface RecurringScheduleItem {
   currencySymbol: string;
   frequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
   nextRunDate: string;
+  anchorDay?: number | null;
   endDate?: string | null;
   maxRuns?: number | null;
   autoSend: boolean;
   active: boolean;
   lastRunAt: string | null;
+  lastRunStatus?: 'ok' | 'failed' | null;
+  lastRunError?: string | null;
   runCount: number;
 }
 
@@ -1624,15 +1627,27 @@ export function ArDashboardPanel() {
                         </div>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
-                            item.active
-                              ? 'bg-[#EBF9E1] text-[#1A6E35]'
-                              : 'bg-[#EFF5F0] text-[#4A5D52]'
-                          }`}
-                        >
-                          {item.active ? 'Active' : 'Paused'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                              item.active
+                                ? 'bg-[#EBF9E1] text-[#1A6E35]'
+                                : 'bg-[#EFF5F0] text-[#4A5D52]'
+                            }`}
+                          >
+                            {item.active ? 'Active' : 'Paused'}
+                          </span>
+                          {item.lastRunStatus === 'failed' && (
+                            <span
+                              role="status"
+                              title={item.lastRunError || 'Last automated run failed'}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 border border-rose-200 text-rose-800"
+                            >
+                              <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>Last run failed</span>
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">

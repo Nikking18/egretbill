@@ -326,4 +326,24 @@ export async function clearLocalBrowserData(): Promise<void> {
   await clearAllAppData();
   clearStoredBusinessProfile();
   clearDraftInvoice({ mode: 'guest' });
+
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem('fig_auto_backup_config');
+    window.localStorage.removeItem('fig_auto_backup_snapshots');
+  } catch {
+    /* ignore storage errors */
+  }
+  try {
+    if ('indexedDB' in window && window.indexedDB) {
+      await new Promise<void>((resolve) => {
+        const req = window.indexedDB.deleteDatabase('fig_autobackup_db');
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      });
+    }
+  } catch {
+    /* ignore IndexedDB errors */
+  }
 }
