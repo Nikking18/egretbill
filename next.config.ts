@@ -1,7 +1,27 @@
 import type { NextConfig } from 'next';
 import { getClerkCspOrigins } from './lib/clerkCsp';
 
-const CLERK_CSP_ORIGINS = getClerkCspOrigins(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY).join(' ');
+const vercelEnv = process.env.VERCEL_ENV?.trim().toLowerCase();
+const isProdRuntime = process.env.NODE_ENV === 'production';
+const isStrictProductionCsp =
+  vercelEnv === 'production' ||
+  (isProdRuntime && vercelEnv !== 'preview' && vercelEnv !== 'development');
+
+const CLERK_CSP_ORIGINS = getClerkCspOrigins(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, {
+  includeDevOrigins: !isStrictProductionCsp,
+}).join(' ');
+
+const DODO_CONNECT_ORIGINS = isStrictProductionCsp
+  ? 'https://live.dodopayments.com'
+  : 'https://live.dodopayments.com https://test.dodopayments.com';
+
+const DODO_FRAME_ORIGINS = isStrictProductionCsp
+  ? 'https://checkout.dodopayments.com'
+  : 'https://checkout.dodopayments.com https://test.checkout.dodopayments.com';
+
+const DODO_FORM_ACTION_ORIGINS = isStrictProductionCsp
+  ? 'https://checkout.dodopayments.com https://customer.dodopayments.com https://app.dodopayments.com'
+  : 'https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://customer.dodopayments.com https://app.dodopayments.com';
 
 const SCRIPT_SRC =
   process.env.NODE_ENV === 'production'
@@ -14,13 +34,13 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   `img-src 'self' data: blob: https://img.clerk.com https://images.clerk.dev ${CLERK_CSP_ORIGINS} https://accounts.google.com https://*.googleusercontent.com https://api.producthunt.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.google.com https://www.google.co.in`,
-  `connect-src 'self' ${CLERK_CSP_ORIGINS} https://*.protect.clerk.com https://*.client.protect.clerk.com:* https://clerk-telemetry.com https://accounts.google.com https://live.dodopayments.com https://test.dodopayments.com https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.google.com https://*.google.com`,
-  `frame-src 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com https://challenges.cloudflare.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://www.googletagmanager.com`,
+  `connect-src 'self' ${CLERK_CSP_ORIGINS} https://*.protect.clerk.com https://*.client.protect.clerk.com:* https://clerk-telemetry.com https://accounts.google.com ${DODO_CONNECT_ORIGINS} https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.google.com https://*.google.com`,
+  `frame-src 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com https://challenges.cloudflare.com ${DODO_FRAME_ORIGINS} https://www.googletagmanager.com`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
-  `form-action 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com https://checkout.dodopayments.com https://test.checkout.dodopayments.com https://customer.dodopayments.com https://app.dodopayments.com`,
+  `form-action 'self' ${CLERK_CSP_ORIGINS} https://accounts.google.com ${DODO_FORM_ACTION_ORIGINS}`,
 ].join('; ');
 
 const PUBLIC_CACHE_HEADERS = [
@@ -83,11 +103,6 @@ const nextConfig: NextConfig = {
       './node_modules/pdfkit/js/data/**/*',
     ],
     '/api/v1/invoices/[id]/payments': [
-      './assets/fonts/**/*',
-      './node_modules/pdfkit/js/standard-fonts/**/*',
-      './node_modules/pdfkit/js/data/**/*',
-    ],
-    '/api/webhooks/stripe-connect': [
       './assets/fonts/**/*',
       './node_modules/pdfkit/js/standard-fonts/**/*',
       './node_modules/pdfkit/js/data/**/*',
@@ -190,6 +205,48 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/tax-prep/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/expenses',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/expenses/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/time',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/time/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/workspaces',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        source: '/workspaces/:path*',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
           { key: 'Cache-Control', value: 'no-store' },
