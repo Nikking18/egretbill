@@ -644,7 +644,7 @@ export function BackupRestore({
               <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-mono text-xs font-bold inline-flex items-center justify-center">
                 1
               </span>
-              <h3 className="text-sm font-bold text-slate-900">Export JSON Backup &amp; CSV Ledger</h3>
+              <h2 className="text-sm font-bold text-slate-900">Export JSON Backup &amp; CSV Ledger</h2>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               Download your complete workspace as a portable JSON backup, or export a spreadsheet-ready CSV invoice ledger for Excel, QuickBooks, or your accountant.
@@ -712,7 +712,7 @@ export function BackupRestore({
               <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-mono text-xs font-bold inline-flex items-center justify-center">
                 2
               </span>
-              <h3 className="text-sm font-bold text-slate-900">Import &amp; Restore JSON</h3>
+              <h2 className="text-sm font-bold text-slate-900">Import &amp; Restore JSON</h2>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               Restore a previously exported backup file to recover invoices, client profiles, and settings on this device.
@@ -744,9 +744,9 @@ export function BackupRestore({
           <div className="flex items-center gap-2.5">
             <Archive className="w-4 h-4 text-emerald-700 shrink-0" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900">
                 1-Click Tax-Period &amp; Offboarding ZIP Bundle
-              </h3>
+              </h2>
               <p className="text-xs text-slate-600 mt-0.5">
                 Download filtered invoice PDFs (up to 100 per archive), supporting attachments, Tax Summary CSV, Payments CSV, Credit Notes CSV, Clients CSV, and QBO/Xero-mapped Invoices CSV in one ZIP.
               </p>
@@ -840,9 +840,9 @@ export function BackupRestore({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Clock className="w-4 h-4 text-emerald-700 shrink-0" />
-              <h3 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900">
                 {t('secAutoBackup').replace(/^\d+\.\s*/, '')}
-              </h3>
+              </h2>
               <span
                 className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border ${
                   autoConfig.enabled
@@ -1065,7 +1065,7 @@ export function BackupRestore({
         <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-6 space-y-3">
           <div className="flex items-center gap-2 text-rose-900">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-            <h3 className="text-sm font-bold">Danger Zone: Clear Local Data</h3>
+            <h2 className="text-sm font-bold">Danger Zone: Clear Local Data</h2>
           </div>
           <p className="text-xs text-rose-800 leading-relaxed">
             Wipe all invoices, saved clients, reusable items, and business profile settings stored in this browser&apos;s IndexedDB and LocalStorage.
@@ -1084,7 +1084,7 @@ export function BackupRestore({
         <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-6 space-y-3">
           <div className="flex items-center gap-2 text-amber-950">
             <HardDrive className="w-5 h-5 text-amber-700 shrink-0" />
-            <h3 className="text-sm font-bold">Local Browser Copy</h3>
+            <h2 className="text-sm font-bold">Local Browser Copy</h2>
           </div>
           <p className="text-xs text-amber-900 leading-relaxed">{t('clearLocalCopyDesc')}</p>
 

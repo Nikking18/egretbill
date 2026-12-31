@@ -613,9 +613,9 @@ export function BusinessSettings({
             <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-mono text-xs font-bold inline-flex items-center justify-center">
               1
             </span>
-            <h3 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900">
               Business Information &amp; Branding
-            </h3>
+            </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -892,9 +892,9 @@ export function BusinessSettings({
             <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-mono text-xs font-bold inline-flex items-center justify-center">
               2
             </span>
-            <h3 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900">
               Default Invoice Settings &amp; Preferences
-            </h3>
+            </h2>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
@@ -1219,9 +1219,9 @@ export function BusinessSettings({
                   <CreditCard className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 id="stripe-connect-heading" className="text-sm font-bold text-slate-900">
+                  <h2 id="stripe-connect-heading" className="text-sm font-bold text-slate-900">
                     Direct Client Payments (Stripe Connect)
-                  </h3>
+                  </h2>
                   <p className="text-[11px] text-slate-500">
                     Accept Card &amp; ACH bank payments directly to your Stripe account — 0% EgretBill platform fee.
                   </p>

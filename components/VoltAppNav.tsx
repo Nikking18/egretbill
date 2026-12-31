@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuthBridge } from './AuthBridgeProvider';
 import { BrandMark } from './BrandMark';
+import { clearCloudWorkspaceCache, warmCloudWorkspaceCache } from '../hooks/useRepository';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -246,6 +247,7 @@ export function VoltAppSidebar({
 
   useEffect(() => {
     if (authPending || !authData?.user) return;
+    void warmCloudWorkspaceCache(authData.user.id);
     const cacheKey = `egretbill_ws_meta_${authData.user.id}`;
     const raf = window.requestAnimationFrame(() => {
       try {
@@ -346,10 +348,17 @@ export function VoltAppSidebar({
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
+    clearCloudWorkspaceCache(user?.id);
     try {
       await signOut();
     } finally {
       setSigningOut(false);
+    }
+  };
+
+  const handleBuilderPrefetch = () => {
+    if (!authPending && user) {
+      void warmCloudWorkspaceCache(user.id);
     }
   };
 
@@ -398,6 +407,8 @@ export function VoltAppSidebar({
       );
     }
 
+    const isBuilderHref = item.href.startsWith('/builder');
+
     return (
       <Link
         key={item.key}
@@ -405,6 +416,10 @@ export function VoltAppSidebar({
         title={railCollapsed ? item.label : undefined}
         aria-label={railCollapsed ? item.label : undefined}
         aria-current={isActive ? 'page' : undefined}
+        onPointerDown={isBuilderHref ? handleBuilderPrefetch : undefined}
+        onTouchStart={isBuilderHref ? handleBuilderPrefetch : undefined}
+        onMouseEnter={isBuilderHref ? handleBuilderPrefetch : undefined}
+        onFocus={isBuilderHref ? handleBuilderPrefetch : undefined}
         onClick={onAfterSelect}
         className={cls}
       >
@@ -441,12 +456,18 @@ export function VoltAppSidebar({
       );
     }
 
+    const isBuilderNewHref = newInvoiceHref.startsWith('/builder');
+
     return (
       <Link
         href={newInvoiceHref}
         title={railCollapsed ? 'New Invoice' : undefined}
         aria-label={railCollapsed ? 'New Invoice' : undefined}
         aria-current={active === 'builder' ? 'page' : undefined}
+        onPointerDown={isBuilderNewHref ? handleBuilderPrefetch : undefined}
+        onTouchStart={isBuilderNewHref ? handleBuilderPrefetch : undefined}
+        onMouseEnter={isBuilderNewHref ? handleBuilderPrefetch : undefined}
+        onFocus={isBuilderNewHref ? handleBuilderPrefetch : undefined}
         onClick={onAfterSelect}
         className={cls}
       >
@@ -687,6 +708,10 @@ export function VoltAppSidebar({
             ) : (
               <Link
                 href={newInvoiceHref}
+                onPointerDown={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}
+                onTouchStart={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}
+                onMouseEnter={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}
+                onFocus={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[12.5px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-[#9FE870]"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />

@@ -78,8 +78,14 @@ describe('MiroFish UX Audit — All 14 Live QA Fixes Regression Suite', () => {
     expect(bizSrc).toContain('Business Settings');
     expect(bizSrc).toContain('sm:flex-nowrap');
 
+    const builderSrc = read('components/InvoiceBuilder.tsx');
+    expect(builderSrc).toContain('<h1 className="font-display text-sm sm:text-base font-bold text-white tracking-[-0.02em] shrink-0 whitespace-nowrap">');
+    expect(builderSrc).not.toContain('sr-only">New Invoice</h1>');
+
     const savedSrc = read('components/SavedInvoices.tsx');
-    expect(savedSrc).toContain('<h1 className="sr-only">Saved Invoices</h1>');
+    expect(savedSrc).not.toContain('<h1 className="sr-only">Saved Invoices</h1>');
+    expect(savedSrc).toContain('<h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">');
+    expect(savedSrc).toContain('Saved Invoices');
     expect(savedSrc).toContain("planInfo.dualApproval?.enabled === true || planInfo.role === 'approver'");
     expect(savedSrc).toContain('MoreHorizontal');
 

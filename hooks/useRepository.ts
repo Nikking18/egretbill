@@ -100,41 +100,311 @@ function uniqueCopyInvoiceNumber(baseNumber: string, existing: Invoice[]): strin
   return `${root}-COPY-${Date.now().toString().slice(-4)}`;
 }
 
+// ============================================================================
+// Module-level Warm Cloud Workspace Cache (keyed by userId + orgId)
+// ============================================================================
+
+interface WarmCloudWorkspaceEntry {
+  userId: string;
+  orgId: string;
+  planInfo: WorkspacePlanInfo;
+  quotaState: PdfQuotaState;
+  profile: BusinessProfile;
+  clients: Client[];
+  items: ReusableItem[];
+  invoices: Invoice[];
+  currentInvoice: Invoice | null;
+  handoffFromGuest: boolean;
+  updatedAt: number;
+}
+
+const WARM_PREFETCH_TTL_MS = 5_000;
+
+const cloudWorkspaceCache = new Map<string, WarmCloudWorkspaceEntry>();
+const lastActiveOrgIdByUser = new Map<string, string>();
+const inFlightWarmByUser = new Map<string, Promise<WarmCloudWorkspaceEntry | null>>();
+const cloudRepoByUser = new Map<string, CloudRepository>();
+const cacheGenerationByUser = new Map<string, number>();
+
+function makeCacheKey(userId: string, orgId: string): string {
+  return `${userId}:${orgId}`;
+}
+
+function getCacheGeneration(userId: string): number {
+  return cacheGenerationByUser.get(userId) ?? 0;
+}
+
+function bumpCacheGeneration(userId?: string): void {
+  if (userId) {
+    cacheGenerationByUser.set(userId, getCacheGeneration(userId) + 1);
+    return;
+  }
+  for (const key of new Set([
+    ...cacheGenerationByUser.keys(),
+    ...lastActiveOrgIdByUser.keys(),
+    ...inFlightWarmByUser.keys(),
+    ...cloudRepoByUser.keys(),
+  ])) {
+    cacheGenerationByUser.set(key, getCacheGeneration(key) + 1);
+  }
+}
+
+function getOrCreateCloudRepo(userId: string): CloudRepository {
+  let instance = cloudRepoByUser.get(userId);
+  if (!instance) {
+    instance = new CloudRepository();
+    cloudRepoByUser.set(userId, instance);
+  }
+  return instance;
+}
+
+function reconcileDraftWithCache(
+  orgId: string,
+  cachedInvoice: Invoice | null
+): Invoice | null {
+  const storedDraft = loadDraftInvoice({ mode: 'cloud', orgId });
+  if (!storedDraft) return cachedInvoice;
+  if (!cachedInvoice) return storedDraft;
+  if (storedDraft.id === cachedInvoice.id) {
+    const storedTs = Date.parse(storedDraft.updatedAt || '');
+    const cachedTs = Date.parse(cachedInvoice.updatedAt || '');
+    if (Number.isFinite(storedTs) && (!Number.isFinite(cachedTs) || storedTs >= cachedTs)) {
+      return storedDraft;
+    }
+    return cachedInvoice;
+  }
+  return storedDraft;
+}
+
+function getWarmCloudWorkspaceEntry(userId: string | null): WarmCloudWorkspaceEntry | null {
+  if (!userId) return null;
+  const orgId = lastActiveOrgIdByUser.get(userId);
+  if (!orgId) return null;
+  const entry = cloudWorkspaceCache.get(makeCacheKey(userId, orgId));
+  if (!entry || entry.userId !== userId || entry.orgId !== orgId) return null;
+  const reconciledInvoice = reconcileDraftWithCache(orgId, entry.currentInvoice);
+  if (reconciledInvoice !== entry.currentInvoice) {
+    const updated: WarmCloudWorkspaceEntry = {
+      ...entry,
+      currentInvoice: reconciledInvoice,
+    };
+    cloudWorkspaceCache.set(makeCacheKey(userId, orgId), updated);
+    return updated;
+  }
+  return entry;
+}
+
+async function resolveInitialCloudInvoice(
+  cloudRepo: CloudRepository,
+  orgId: string,
+  profile: BusinessProfile,
+  invoices: Invoice[],
+  existingInvoice: Invoice | null
+): Promise<{ invoice: Invoice; handoffFromGuest: boolean }> {
+  const cloudDraft = loadDraftInvoice({ mode: 'cloud', orgId });
+  if (cloudDraft) {
+    const chosen = reconcileDraftWithCache(orgId, existingInvoice) ?? cloudDraft;
+    return { invoice: chosen, handoffFromGuest: false };
+  }
+
+  if (existingInvoice) {
+    return { invoice: existingInvoice, handoffFromGuest: false };
+  }
+
+  const guestDraft = loadDraftInvoice({ mode: 'guest' });
+  if (isMeaningfulDraft(guestDraft, DEFAULT_BUSINESS_PROFILE)) {
+    const colliding = invoices.some(
+      (i) => i.invoiceNumber.toLowerCase() === guestDraft!.invoiceNumber.toLowerCase()
+    );
+    const resolvedNumber = colliding
+      ? await cloudRepo.getNextInvoiceNumber(invoices)
+      : guestDraft!.invoiceNumber;
+    const handoffDraft: Invoice = {
+      ...guestDraft!,
+      id: `inv-handoff-${Date.now()}`,
+      clientId: undefined,
+      invoiceNumber: resolvedNumber,
+      updatedAt: new Date().toISOString(),
+    };
+    saveDraftInvoice(handoffDraft, { mode: 'cloud', orgId });
+    return { invoice: handoffDraft, handoffFromGuest: true };
+  }
+
+  const nextNum = await cloudRepo.getNextInvoiceNumber(invoices);
+  return {
+    invoice: createBlankInvoice(profile, nextNum, {
+      withSampleItem: invoices.length === 0,
+    }),
+    handoffFromGuest: false,
+  };
+}
+
+function writeWarmCloudWorkspaceEntry(entry: WarmCloudWorkspaceEntry): void {
+  cloudWorkspaceCache.set(makeCacheKey(entry.userId, entry.orgId), entry);
+  lastActiveOrgIdByUser.set(entry.userId, entry.orgId);
+}
+
+function patchWarmCloudWorkspaceEntry(
+  userId: string | null,
+  orgId: string | null,
+  updater: (entry: WarmCloudWorkspaceEntry) => WarmCloudWorkspaceEntry
+): void {
+  if (!userId || !orgId) return;
+  const key = makeCacheKey(userId, orgId);
+  const existing = cloudWorkspaceCache.get(key);
+  if (!existing || existing.userId !== userId || existing.orgId !== orgId) return;
+  const next = updater(existing);
+  cloudWorkspaceCache.set(key, {
+    ...next,
+    updatedAt: Date.now(),
+  });
+}
+
+export function clearCloudWorkspaceCache(userId?: string): void {
+  bumpCacheGeneration(userId);
+  if (userId) {
+    const prefix = `${userId}:`;
+    for (const key of Array.from(cloudWorkspaceCache.keys())) {
+      if (key.startsWith(prefix)) {
+        cloudWorkspaceCache.delete(key);
+      }
+    }
+    lastActiveOrgIdByUser.delete(userId);
+    inFlightWarmByUser.delete(userId);
+    cloudRepoByUser.delete(userId);
+    return;
+  }
+  cloudWorkspaceCache.clear();
+  lastActiveOrgIdByUser.clear();
+  inFlightWarmByUser.clear();
+  cloudRepoByUser.clear();
+}
+
+export async function warmCloudWorkspaceCache(userId: string): Promise<void> {
+  if (typeof window === 'undefined' || !userId) return;
+
+  const existingPromise = inFlightWarmByUser.get(userId);
+  if (existingPromise) {
+    await existingPromise;
+    return;
+  }
+
+  const existingEntry = getWarmCloudWorkspaceEntry(userId);
+  if (existingEntry && Date.now() - existingEntry.updatedAt < WARM_PREFETCH_TTL_MS) {
+    return;
+  }
+
+  const startGen = getCacheGeneration(userId);
+  let promise: Promise<WarmCloudWorkspaceEntry | null> | null = null;
+  promise = (async (): Promise<WarmCloudWorkspaceEntry | null> => {
+    try {
+      const cloudRepo = getOrCreateCloudRepo(userId);
+      const [ws, prof, cls, itms, invs] = await Promise.all([
+        cloudRepo.getWorkspace(),
+        cloudRepo.getProfile(),
+        cloudRepo.listClients(),
+        cloudRepo.listItems(),
+        cloudRepo.listInvoices(),
+      ]);
+
+      if (getCacheGeneration(userId) !== startGen) {
+        return null;
+      }
+
+      const orgId = ws.organization.id;
+      const priorOrgEntry = cloudWorkspaceCache.get(makeCacheKey(userId, orgId));
+      const { invoice, handoffFromGuest } = await resolveInitialCloudInvoice(
+        cloudRepo,
+        orgId,
+        prof,
+        invs,
+        priorOrgEntry?.currentInvoice ?? null
+      );
+
+      if (getCacheGeneration(userId) !== startGen) {
+        return null;
+      }
+
+      const entry: WarmCloudWorkspaceEntry = {
+        userId,
+        orgId,
+        planInfo: workspaceToPlanInfo(ws),
+        quotaState: workspaceToQuotaState(ws),
+        profile: prof,
+        clients: cls,
+        items: itms,
+        invoices: invs,
+        currentInvoice: invoice,
+        handoffFromGuest: priorOrgEntry?.handoffFromGuest || handoffFromGuest,
+        updatedAt: Date.now(),
+      };
+      writeWarmCloudWorkspaceEntry(entry);
+      return entry;
+    } catch {
+      return null;
+    } finally {
+      if (inFlightWarmByUser.get(userId) === promise) {
+        inFlightWarmByUser.delete(userId);
+      }
+    }
+  })();
+
+  inFlightWarmByUser.set(userId, promise);
+  await promise;
+}
+
 export function useRepository() {
   const { data: session, isPending: isSessionPending } = useSession();
   const authSignOut = useSignOut();
   const sessionUserId = session?.user?.id ?? null;
   const mode: WorkspaceMode = sessionUserId ? 'cloud' : 'guest';
 
+  const initialWarm = getWarmCloudWorkspaceEntry(sessionUserId);
+
   const localRepo = useMemo(() => new LocalRepository(), []);
   const repo: InvoiceRepository = useMemo(() => {
     if (!sessionUserId) {
       return localRepo;
     }
-    return new CloudRepository();
+    return getOrCreateCloudRepo(sessionUserId);
   }, [localRepo, sessionUserId]);
 
-  const [isWorkspaceLoading, setIsWorkspaceLoading] = useState<boolean>(true);
+  const [isWorkspaceLoading, setIsWorkspaceLoading] = useState<boolean>(
+    () => (sessionUserId && initialWarm ? false : true)
+  );
   const [workspaceError, setWorkspaceError] = useState<RepoError | null>(null);
-  const [planInfo, setPlanInfo] = useState<WorkspacePlanInfo>(GUEST_PLAN_INFO);
-  const [quotaState, setQuotaState] = useState<PdfQuotaState | undefined>(undefined);
+  const [planInfo, setPlanInfo] = useState<WorkspacePlanInfo>(
+    () => initialWarm?.planInfo ?? GUEST_PLAN_INFO
+  );
+  const [quotaState, setQuotaState] = useState<PdfQuotaState | undefined>(
+    () => initialWarm?.quotaState
+  );
 
-  const [profile, setProfile] = useState<BusinessProfile>(DEFAULT_BUSINESS_PROFILE);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [items, setItems] = useState<ReusableItem[]>([]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [currentInvoice, setCurrentInvoice] = useState<Invoice | null>(null);
+  const [profile, setProfile] = useState<BusinessProfile>(
+    () => initialWarm?.profile ?? DEFAULT_BUSINESS_PROFILE
+  );
+  const [clients, setClients] = useState<Client[]>(() => initialWarm?.clients ?? []);
+  const [items, setItems] = useState<ReusableItem[]>(() => initialWarm?.items ?? []);
+  const [invoices, setInvoices] = useState<Invoice[]>(() => initialWarm?.invoices ?? []);
+  const [currentInvoice, setCurrentInvoice] = useState<Invoice | null>(
+    () => initialWarm?.currentInvoice ?? null
+  );
   const [builderSessionKey, setBuilderSessionKey] = useState<number>(0);
 
-  const [handoffMessage, setHandoffMessage] = useState<string | null>(null);
+  const [handoffMessage, setHandoffMessage] = useState<string | null>(() =>
+    initialWarm?.handoffFromGuest
+      ? 'We kept your unsaved invoice draft ready — click Save Invoice to save it to your cloud workspace.'
+      : null
+  );
   const [localDataStatus, setLocalDataStatus] = useState<LocalDataDetectionResult | null>(null);
   const [showMigrationWizard, setShowMigrationWizard] = useState<boolean>(false);
   const [migrationVersion, setMigrationVersion] = useState<number>(0);
 
-  const draftRef = useRef<Invoice | null>(null);
-  const handoffFromGuestRef = useRef<boolean>(false);
+  const draftRef = useRef<Invoice | null>(initialWarm?.currentInvoice ?? null);
+  const handoffFromGuestRef = useRef<boolean>(Boolean(initialWarm?.handoffFromGuest));
   const loadIdRef = useRef<number>(0);
-  const orgIdRef = useRef<string | null>(null);
+  const orgIdRef = useRef<string | null>(initialWarm?.orgId ?? null);
+  const prevSessionUserIdRef = useRef<string | null>(sessionUserId);
 
   const draftScope: DraftScope = useMemo(
     () => (mode === 'cloud' && planInfo.orgId ? { mode: 'cloud', orgId: planInfo.orgId } : { mode: 'guest' }),
@@ -146,13 +416,174 @@ export function useRepository() {
     orgIdRef.current = planInfo.orgId;
   }, [draftScope, planInfo.orgId]);
 
+  const applyWarmEntryToState = useCallback(
+    (
+      entry: WarmCloudWorkspaceEntry,
+      opts?: { preserveCurrentBuilder?: boolean }
+    ) => {
+      const cloudScope: DraftScope = { mode: 'cloud', orgId: entry.orgId };
+      draftScopeRef.current = cloudScope;
+      orgIdRef.current = entry.orgId;
+
+      setPlanInfo(entry.planInfo);
+      setQuotaState(entry.quotaState);
+      setProfile(entry.profile);
+      setClients(entry.clients);
+      setItems(entry.items);
+      setInvoices(entry.invoices);
+
+      if (!opts?.preserveCurrentBuilder || !draftRef.current) {
+        const reconciled = reconcileDraftWithCache(entry.orgId, entry.currentInvoice);
+        draftRef.current = reconciled;
+        handoffFromGuestRef.current = entry.handoffFromGuest;
+        setCurrentInvoice(reconciled);
+        setBuilderSessionKey((k) => k + 1);
+        setHandoffMessage(
+          entry.handoffFromGuest
+            ? 'We kept your unsaved invoice draft ready — click Save Invoice to save it to your cloud workspace.'
+            : null
+        );
+      } else {
+        const reconciled = reconcileDraftWithCache(orgIdRef.current, draftRef.current);
+        if (reconciled && reconciled !== draftRef.current) {
+          draftRef.current = reconciled;
+          setCurrentInvoice(reconciled);
+          setBuilderSessionKey((k) => k + 1);
+        }
+      }
+      setIsWorkspaceLoading(false);
+    },
+    []
+  );
+
+  const runCloudMigrationDetection = useCallback(
+    async (
+      loadId: number,
+      ws: { organizationId: string; role: string },
+      skipAutoMigrationOpen?: boolean
+    ) => {
+      const detected = await detectLocalBrowserData();
+      if (loadIdRef.current !== loadId) return;
+      setLocalDataStatus(detected);
+
+      const canImportLocalData = ws.role === 'owner' || ws.role === 'admin';
+      if (
+        canImportLocalData &&
+        !skipAutoMigrationOpen &&
+        detected.hasRealData &&
+        !isOrgMigrated(ws.organizationId) &&
+        !isOrgDismissed(ws.organizationId)
+      ) {
+        setShowMigrationWizard(true);
+      }
+    },
+    []
+  );
+
+  const fetchAndSyncCloudWorkspace = useCallback(
+    async (
+      loadId: number,
+      userId: string,
+      opts?: { preserveCurrentBuilder?: boolean; skipAutoMigrationOpen?: boolean; silent?: boolean }
+    ) => {
+      const cloudRepo = repo as CloudRepository;
+      const startGen = getCacheGeneration(userId);
+      const [ws, prof, cls, itms, invs] = await Promise.all([
+        cloudRepo.getWorkspace(),
+        cloudRepo.getProfile(),
+        cloudRepo.listClients(),
+        cloudRepo.listItems(),
+        cloudRepo.listInvoices(),
+      ]);
+
+      if (loadIdRef.current !== loadId || getCacheGeneration(userId) !== startGen) return;
+
+      const nextPlanInfo = workspaceToPlanInfo(ws);
+      const nextQuotaState = workspaceToQuotaState(ws);
+      const cloudScope: DraftScope = { mode: 'cloud', orgId: ws.organization.id };
+      draftScopeRef.current = cloudScope;
+      orgIdRef.current = ws.organization.id;
+
+      setPlanInfo(nextPlanInfo);
+      setQuotaState(nextQuotaState);
+      setProfile(prof);
+      setClients(cls);
+      setItems(itms);
+      setInvoices(invs);
+
+      let nextBuilderInvoice = draftRef.current;
+      let nextHandoffFlag = handoffFromGuestRef.current;
+
+      if (!opts?.preserveCurrentBuilder || !draftRef.current) {
+        const priorEntry = cloudWorkspaceCache.get(makeCacheKey(userId, ws.organization.id));
+        const resolved = await resolveInitialCloudInvoice(
+          cloudRepo,
+          ws.organization.id,
+          prof,
+          invs,
+          priorEntry?.currentInvoice ?? null
+        );
+        if (loadIdRef.current !== loadId || getCacheGeneration(userId) !== startGen) return;
+
+        nextBuilderInvoice = resolved.invoice;
+        nextHandoffFlag = resolved.handoffFromGuest;
+        draftRef.current = resolved.invoice;
+        handoffFromGuestRef.current = resolved.handoffFromGuest;
+        setCurrentInvoice(resolved.invoice);
+        setBuilderSessionKey((k) => k + 1);
+        if (resolved.handoffFromGuest) {
+          setHandoffMessage(
+            'We kept your unsaved invoice draft ready — click Save Invoice to save it to your cloud workspace.'
+          );
+        }
+      } else {
+        const reconciled = reconcileDraftWithCache(ws.organization.id, draftRef.current);
+        if (reconciled && reconciled !== draftRef.current) {
+          nextBuilderInvoice = reconciled;
+          draftRef.current = reconciled;
+          setCurrentInvoice(reconciled);
+          setBuilderSessionKey((k) => k + 1);
+        }
+      }
+
+      writeWarmCloudWorkspaceEntry({
+        userId,
+        orgId: ws.organization.id,
+        planInfo: nextPlanInfo,
+        quotaState: nextQuotaState,
+        profile: prof,
+        clients: cls,
+        items: itms,
+        invoices: invs,
+        currentInvoice: nextBuilderInvoice,
+        handoffFromGuest: nextHandoffFlag,
+        updatedAt: Date.now(),
+      });
+
+      if (!opts?.silent) {
+        setIsWorkspaceLoading(false);
+      }
+
+      await runCloudMigrationDetection(
+        loadId,
+        { organizationId: ws.organization.id, role: ws.role },
+        opts?.skipAutoMigrationOpen
+      );
+    },
+    [repo, runCloudMigrationDetection]
+  );
+
   const loadWorkspace = useCallback(
-    async (opts?: { preserveCurrentBuilder?: boolean; skipAutoMigrationOpen?: boolean }) => {
+    async (opts?: {
+      preserveCurrentBuilder?: boolean;
+      skipAutoMigrationOpen?: boolean;
+      forceRefresh?: boolean;
+    }) => {
       const loadId = ++loadIdRef.current;
-      setIsWorkspaceLoading(true);
       setWorkspaceError(null);
 
       if (!sessionUserId) {
+        setIsWorkspaceLoading(true);
         // Guest Mode
         try {
           const [prof, cls, itms, invs, quota] = await Promise.all([
@@ -197,95 +628,55 @@ export function useRepository() {
       }
 
       // Cloud Mode — NEVER fall back to local IndexedDB on error
-      try {
-        const cloudRepo = repo as CloudRepository;
-        const [ws, prof, cls, itms, invs] = await Promise.all([
-          cloudRepo.getWorkspace(),
-          cloudRepo.getProfile(),
-          cloudRepo.listClients(),
-          cloudRepo.listItems(),
-          cloudRepo.listInvoices(),
-        ]);
+      if (!opts?.forceRefresh) {
+        const warmEntry = getWarmCloudWorkspaceEntry(sessionUserId);
+        if (warmEntry) {
+          applyWarmEntryToState(warmEntry, {
+            preserveCurrentBuilder: opts?.preserveCurrentBuilder,
+          });
+          // Silent background revalidation: keep current builder intact while refreshing lists/planInfo
+          void fetchAndSyncCloudWorkspace(loadId, sessionUserId, {
+            preserveCurrentBuilder: true,
+            skipAutoMigrationOpen: opts?.skipAutoMigrationOpen,
+            silent: true,
+          }).catch(() => {});
+          return;
+        }
 
-        if (loadIdRef.current !== loadId) return;
-
-        const nextPlanInfo = workspaceToPlanInfo(ws);
-        const nextQuotaState = workspaceToQuotaState(ws);
-        const cloudScope: DraftScope = { mode: 'cloud', orgId: ws.organization.id };
-        draftScopeRef.current = cloudScope;
-        orgIdRef.current = ws.organization.id;
-
-        setPlanInfo(nextPlanInfo);
-        setQuotaState(nextQuotaState);
-        setProfile(prof);
-        setClients(cls);
-        setItems(itms);
-        setInvoices(invs);
-
-        if (!opts?.preserveCurrentBuilder || !draftRef.current) {
-          const cloudDraft = loadDraftInvoice(cloudScope);
-          if (cloudDraft) {
-            draftRef.current = cloudDraft;
-            handoffFromGuestRef.current = false;
-            setCurrentInvoice(cloudDraft);
-            setBuilderSessionKey((k) => k + 1);
-          } else {
-            const guestDraft = loadDraftInvoice({ mode: 'guest' });
-            if (isMeaningfulDraft(guestDraft, DEFAULT_BUSINESS_PROFILE)) {
-              const colliding = invs.some(
-                (i) => i.invoiceNumber.toLowerCase() === guestDraft!.invoiceNumber.toLowerCase()
-              );
-              const resolvedNumber = colliding
-                ? await cloudRepo.getNextInvoiceNumber(invs)
-                : guestDraft!.invoiceNumber;
-              if (loadIdRef.current !== loadId) return;
-
-              const handoffDraft: Invoice = {
-                ...guestDraft!,
-                id: `inv-handoff-${Date.now()}`,
-                clientId: undefined,
-                invoiceNumber: resolvedNumber,
-                updatedAt: new Date().toISOString(),
-              };
-              draftRef.current = handoffDraft;
-              handoffFromGuestRef.current = true;
-              saveDraftInvoice(handoffDraft, cloudScope);
-              setCurrentInvoice(handoffDraft);
-              setBuilderSessionKey((k) => k + 1);
-              setHandoffMessage(
-                'We kept your unsaved invoice draft ready — click Save Invoice to save it to your cloud workspace.'
-              );
-            } else {
-              const nextNum = await cloudRepo.getNextInvoiceNumber(invs);
-              if (loadIdRef.current !== loadId) return;
-              const fresh = createBlankInvoice(prof, nextNum, {
-                withSampleItem: invs.length === 0,
-              });
-              draftRef.current = fresh;
-              handoffFromGuestRef.current = false;
-              setCurrentInvoice(fresh);
-              setBuilderSessionKey((k) => k + 1);
-            }
+        const pendingWarm = inFlightWarmByUser.get(sessionUserId);
+        if (pendingWarm) {
+          if (!draftRef.current) {
+            setIsWorkspaceLoading(true);
+          }
+          const resolvedWarm = await pendingWarm;
+          if (loadIdRef.current !== loadId) return;
+          if (resolvedWarm) {
+            applyWarmEntryToState(resolvedWarm, {
+              preserveCurrentBuilder: opts?.preserveCurrentBuilder,
+            });
+            await runCloudMigrationDetection(
+              loadId,
+              {
+                organizationId: resolvedWarm.orgId,
+                role: resolvedWarm.planInfo.role,
+              },
+              opts?.skipAutoMigrationOpen
+            );
+            return;
           }
         }
+      }
 
-        setIsWorkspaceLoading(false);
+      if (opts?.forceRefresh || !draftRef.current) {
+        setIsWorkspaceLoading(true);
+      }
 
-        // Read-only local browser data detection for returning users
-        const detected = await detectLocalBrowserData();
-        if (loadIdRef.current !== loadId) return;
-        setLocalDataStatus(detected);
-
-        const canImportLocalData = ws.role === 'owner' || ws.role === 'admin';
-        if (
-          canImportLocalData &&
-          !opts?.skipAutoMigrationOpen &&
-          detected.hasRealData &&
-          !isOrgMigrated(ws.organization.id) &&
-          !isOrgDismissed(ws.organization.id)
-        ) {
-          setShowMigrationWizard(true);
-        }
+      try {
+        await fetchAndSyncCloudWorkspace(loadId, sessionUserId, {
+          preserveCurrentBuilder: opts?.preserveCurrentBuilder,
+          skipAutoMigrationOpen: opts?.skipAutoMigrationOpen,
+          silent: false,
+        });
       } catch (err) {
         if (loadIdRef.current !== loadId) return;
         const repoErr =
@@ -299,10 +690,27 @@ export function useRepository() {
         setIsWorkspaceLoading(false);
       }
     },
-    [localRepo, repo, sessionUserId]
+    [
+      applyWarmEntryToState,
+      fetchAndSyncCloudWorkspace,
+      localRepo,
+      runCloudMigrationDetection,
+      sessionUserId,
+    ]
   );
 
   useEffect(() => {
+    const prevUserId = prevSessionUserIdRef.current;
+    if (prevUserId !== sessionUserId) {
+      if (prevUserId) {
+        clearCloudWorkspaceCache(prevUserId);
+      }
+      draftRef.current = null;
+      handoffFromGuestRef.current = false;
+      orgIdRef.current = null;
+      prevSessionUserIdRef.current = sessionUserId;
+    }
+
     if (isSessionPending) return;
     let cancelled = false;
     void Promise.resolve().then(() => {
@@ -313,7 +721,7 @@ export function useRepository() {
     return () => {
       cancelled = true;
     };
-  }, [isSessionPending, loadWorkspace]);
+  }, [isSessionPending, loadWorkspace, sessionUserId]);
 
   const refreshCloudMeta = useCallback(async () => {
     if (mode !== 'cloud') {
@@ -323,18 +731,25 @@ export function useRepository() {
     }
     try {
       const ws = await (repo as CloudRepository).getWorkspace();
-      setPlanInfo(workspaceToPlanInfo(ws));
-      setQuotaState(workspaceToQuotaState(ws));
+      const nextPlan = workspaceToPlanInfo(ws);
+      const nextQuota = workspaceToQuotaState(ws);
+      setPlanInfo(nextPlan);
+      setQuotaState(nextQuota);
+      patchWarmCloudWorkspaceEntry(sessionUserId, ws.organization.id, (entry) => ({
+        ...entry,
+        planInfo: nextPlan,
+        quotaState: nextQuota,
+      }));
     } catch {
       const q = await fetchPdfQuota();
       if (q) setQuotaState(q);
     }
-  }, [mode, repo]);
+  }, [mode, repo, sessionUserId]);
 
   const updateQuotaFromHeaders = useCallback((q?: QuotaInfo) => {
     if (!q) return;
-    setQuotaState((prev) =>
-      prev
+    setQuotaState((prev) => {
+      const next = prev
         ? { ...prev, quota: q }
         : {
             authenticated: mode === 'cloud',
@@ -348,26 +763,55 @@ export function useRepository() {
                 }
               : null,
             quota: q,
-          }
-    );
-  }, [mode, planInfo.effectivePlan, planInfo.isTrial, planInfo.trialDaysLeft, planInfo.trialEndsAt]);
+          };
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          quotaState: next,
+        }));
+      }
+      return next;
+    });
+  }, [
+    mode,
+    planInfo.effectivePlan,
+    planInfo.isTrial,
+    planInfo.trialDaysLeft,
+    planInfo.trialEndsAt,
+    sessionUserId,
+  ]);
 
   const showInBuilder = useCallback(
     (inv: Invoice, opts?: { resetEditor?: boolean }) => {
       draftRef.current = inv;
       saveDraftInvoice(inv, draftScopeRef.current);
       setCurrentInvoice(inv);
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          currentInvoice: inv,
+        }));
+      }
       if (opts?.resetEditor !== false) {
         setBuilderSessionKey((k) => k + 1);
       }
     },
-    []
+    [mode, sessionUserId]
   );
 
-  const handleBuilderChange = useCallback((inv: Invoice) => {
-    draftRef.current = inv;
-    saveDraftInvoice(inv, draftScopeRef.current);
-  }, []);
+  const handleBuilderChange = useCallback(
+    (inv: Invoice) => {
+      draftRef.current = inv;
+      saveDraftInvoice(inv, draftScopeRef.current);
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          currentInvoice: inv,
+        }));
+      }
+    },
+    [mode, sessionUserId]
+  );
 
   const syncDraftToCurrentInvoice = useCallback(() => {
     if (draftRef.current) {
@@ -378,17 +822,35 @@ export function useRepository() {
   const refreshClients = useCallback(async () => {
     const cls = await repo.listClients();
     setClients(cls);
-  }, [repo]);
+    if (mode === 'cloud') {
+      patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+        ...entry,
+        clients: cls,
+      }));
+    }
+  }, [mode, repo, sessionUserId]);
 
   const refreshItems = useCallback(async () => {
     const itms = await repo.listItems();
     setItems(itms);
-  }, [repo]);
+    if (mode === 'cloud') {
+      patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+        ...entry,
+        items: itms,
+      }));
+    }
+  }, [mode, repo, sessionUserId]);
 
   const refreshInvoices = useCallback(async () => {
     const invs = await repo.listInvoices();
     setInvoices(invs);
-  }, [repo]);
+    if (mode === 'cloud') {
+      patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+        ...entry,
+        invoices: invs,
+      }));
+    }
+  }, [mode, repo, sessionUserId]);
 
   const saveInvoice = useCallback(
     async (invoiceToSave: Invoice): Promise<Invoice> => {
@@ -403,10 +865,18 @@ export function useRepository() {
         clearDraftInvoice({ mode: 'guest' });
       }
 
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          currentInvoice: saved,
+          handoffFromGuest: false,
+        }));
+      }
+
       // Intentionally do NOT increment builderSessionKey so InvoiceBuilder preserves its toast & scroll
       return saved;
     },
-    [refreshInvoices, repo]
+    [mode, refreshInvoices, repo, sessionUserId]
   );
 
   const createNewInvoice = useCallback(async (): Promise<Invoice> => {
@@ -471,12 +941,18 @@ export function useRepository() {
       await repo.deleteInvoice(id);
       const updatedList = await repo.listInvoices();
       setInvoices(updatedList);
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          invoices: updatedList,
+        }));
+      }
       if (currentInvoice?.id === id || draftRef.current?.id === id) {
         const nextNum = await repo.getNextInvoiceNumber(updatedList);
         showInBuilder(createBlankInvoice(profile, nextNum), { resetEditor: true });
       }
     },
-    [currentInvoice?.id, profile, repo, showInBuilder]
+    [currentInvoice?.id, mode, profile, repo, sessionUserId, showInBuilder]
   );
 
   const saveClient = useCallback(
@@ -537,8 +1013,14 @@ export function useRepository() {
   const restorePresets = useCallback(async (): Promise<ReusableItem[]> => {
     const itms = await repo.restoreStarterPresets();
     setItems(itms);
+    if (mode === 'cloud') {
+      patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+        ...entry,
+        items: itms,
+      }));
+    }
     return itms;
-  }, [repo]);
+  }, [mode, repo, sessionUserId]);
 
   const addItemToInvoice = useCallback(
     (item: ReusableItem) => {
@@ -565,34 +1047,64 @@ export function useRepository() {
     async (newProf: BusinessProfile): Promise<BusinessProfile> => {
       const saved = await repo.saveProfile(newProf);
       setProfile(saved);
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          profile: saved,
+        }));
+      }
       return saved;
     },
-    [repo]
+    [mode, repo, sessionUserId]
   );
 
   const resetProfile = useCallback(async (): Promise<BusinessProfile> => {
     const reset = await repo.resetProfile();
     setProfile(reset);
+    if (mode === 'cloud') {
+      patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+        ...entry,
+        profile: reset,
+      }));
+    }
     return reset;
-  }, [repo]);
+  }, [mode, repo, sessionUserId]);
 
   const uploadLogo = useCallback(
     async (file: File): Promise<{ logoBase64?: string; logoUrl?: string }> => {
       const res = await repo.uploadLogo(file);
-      setProfile((prev) => ({
-        ...prev,
-        logoBase64: res.logoBase64 !== undefined ? res.logoBase64 : '',
-        logoUrl: res.logoUrl !== undefined ? res.logoUrl : prev.logoUrl,
-      }));
+      setProfile((prev) => {
+        const next: BusinessProfile = {
+          ...prev,
+          logoBase64: res.logoBase64 !== undefined ? res.logoBase64 : '',
+          logoUrl: res.logoUrl !== undefined ? res.logoUrl : prev.logoUrl,
+        };
+        if (mode === 'cloud') {
+          patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+            ...entry,
+            profile: next,
+          }));
+        }
+        return next;
+      });
       return res;
     },
-    [repo]
+    [mode, repo, sessionUserId]
   );
 
   const removeLogo = useCallback(async (): Promise<void> => {
     await repo.removeLogo();
-    setProfile((prev) => ({ ...prev, logoBase64: '', logoUrl: null }));
-  }, [repo]);
+    setProfile((prev) => {
+      const next: BusinessProfile = { ...prev, logoBase64: '', logoUrl: null };
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          profile: next,
+        }));
+      }
+      return next;
+    });
+  }, [mode, repo, sessionUserId]);
 
   const importBackup = useCallback(
     async (
@@ -611,10 +1123,19 @@ export function useRepository() {
       setClients(cls);
       setItems(itms);
       setInvoices(invs);
+      if (mode === 'cloud') {
+        patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+          ...entry,
+          profile: prof,
+          clients: cls,
+          items: itms,
+          invoices: invs,
+        }));
+      }
       await refreshCloudMeta();
       return summary;
     },
-    [refreshCloudMeta, repo]
+    [mode, refreshCloudMeta, repo, sessionUserId]
   );
 
   const clearLocalData = useCallback(async (): Promise<void> => {
@@ -640,11 +1161,12 @@ export function useRepository() {
     if (orgIdRef.current) {
       clearDraftInvoice({ mode: 'cloud', orgId: orgIdRef.current });
     }
+    clearCloudWorkspaceCache(sessionUserId ?? undefined);
     setShowMigrationWizard(false);
     setHandoffMessage(null);
     handoffFromGuestRef.current = false;
     await authSignOut();
-  }, [authSignOut]);
+  }, [authSignOut, sessionUserId]);
 
   const openMigrationWizard = useCallback(async () => {
     const detected = await detectLocalBrowserData();
@@ -669,7 +1191,11 @@ export function useRepository() {
       }
       setMigrationVersion((v) => v + 1);
       setShowMigrationWizard(false);
-      await loadWorkspace({ preserveCurrentBuilder: false, skipAutoMigrationOpen: true });
+      await loadWorkspace({
+        preserveCurrentBuilder: false,
+        skipAutoMigrationOpen: true,
+        forceRefresh: true,
+      });
     },
     [loadWorkspace, planInfo.orgId]
   );
@@ -683,6 +1209,7 @@ export function useRepository() {
   const switchWorkspace = useCallback(
     async (organizationId: string) => {
       flushDraftInvoice();
+      clearCloudWorkspaceCache(sessionUserId ?? undefined);
       const res = await fetch('/api/v1/workspace/switch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -693,9 +1220,14 @@ export function useRepository() {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || 'Could not switch workspace.');
       }
-      await loadWorkspace({ preserveCurrentBuilder: false, skipAutoMigrationOpen: true });
+      draftRef.current = null;
+      await loadWorkspace({
+        preserveCurrentBuilder: false,
+        skipAutoMigrationOpen: true,
+        forceRefresh: true,
+      });
     },
-    [loadWorkspace]
+    [loadWorkspace, sessionUserId]
   );
 
   return {
@@ -703,7 +1235,7 @@ export function useRepository() {
     isSessionPending,
     isWorkspaceLoading,
     workspaceError,
-    retryLoadWorkspace: () => loadWorkspace(),
+    retryLoadWorkspace: () => loadWorkspace({ forceRefresh: true }),
     switchWorkspace,
     repo,
     planInfo,
