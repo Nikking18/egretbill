@@ -123,8 +123,9 @@
       "category": "Invoicing 101",
       "customerPainSource": "Reddit r/smallbusiness #1 contractor dispute: homeowners treating ballpark estimates as fixed quotes when hidden job conditions appear.",
       "internalLinks": ["/builder", "/tools/invoice-generator-construction", "/tools/invoice-generator-auto-repair"],
-      "status": "queued",
-      "publishedDate": null
+      "status": "published",
+      "publishedDate": "2026-12-31",
+      "publishedUrl": "https://www.egretbill.com/blog/estimate-vs-quote-vs-invoice-small-business-guide"
     },
     {
       "id": "cluster-06",
