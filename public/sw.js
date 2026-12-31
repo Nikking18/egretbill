@@ -41,6 +41,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_CACHES') {
+    const purge = caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.filter((k) => k.startsWith('egretbill-')).map((k) => caches.delete(k))
+        )
+      )
+      .catch(() => undefined);
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(purge);
+    }
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -62,7 +78,13 @@ self.addEventListener('fetch', (event) => {
       fetch(req)
         .then((res) => {
           const cacheControl = res.headers.get('cache-control') || '';
-          if (res.ok && !/(?:no-store|private)/i.test(cacheControl)) {
+          const vary = (res.headers.get('vary') || '').toLowerCase();
+          if (
+            res.ok &&
+            !/(?:no-store|private)/i.test(cacheControl) &&
+            !res.headers.has('set-cookie') &&
+            !vary.includes('cookie')
+          ) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }

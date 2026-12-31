@@ -29,7 +29,7 @@ const UpdateApprovalPolicySchema = z.object({
   thresholdDollars: z.number().finite().min(0).max(10_000_000).optional(),
   thresholdMu: z.number().int().min(0).max(1_000_000_000_000).optional(),
   requireDifferentApprover: z.boolean().optional(),
-  currencyCode: z.string().trim().length(3).optional(),
+  currencyCode: z.string().trim().regex(/^[A-Za-z]{3}$/).optional(),
 });
 
 async function getDefaultProfileCurrency(organizationId: string): Promise<string> {

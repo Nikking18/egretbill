@@ -8,6 +8,7 @@ import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
   checkDualApprovalForSend,
+  getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
 } from '../../../../../lib/server/dualApproval';
@@ -401,11 +402,10 @@ export async function PUT(req: Request, context: RouteContext) {
             defaultCurrencyCode
           )
         ) {
-          const latestApprovals = await getLatestInvoiceApprovals(
-            tx,
-            ctx.organization.id,
-            [validId]
-          );
+          const [latestApprovals, lastEditorUserId] = await Promise.all([
+            getLatestInvoiceApprovals(tx, ctx.organization.id, [validId]),
+            getLatestInvoiceEditorUserId(tx, ctx.organization.id, validId),
+          ]);
           const candidateLineItems = encoded.lineItemValues.map((li) => ({
             position: li.position,
             description: li.description ?? '',
@@ -428,6 +428,7 @@ export async function PUT(req: Request, context: RouteContext) {
             defaultCurrencyCode,
             lineItems: candidateLineItems,
             latestApproval: latestApprovals.get(validId),
+            lastEditorUserId,
           });
           if (!approvalCheck.ok) {
             throw new ApiError(
@@ -640,7 +641,7 @@ export async function PATCH(req: Request, context: RouteContext) {
         existing.status === 'Paid' ||
         input.status === 'Cancelled' ||
         existing.status === 'Cancelled' ||
-        (input.status === 'Draft' && existing.status !== 'Draft');
+        (existing.status !== 'Draft' && input.status !== undefined);
       if (touchesPrivilegedState) {
         assertPermission(ctx, 'invoice:privileged_state');
       }
@@ -725,17 +726,17 @@ export async function PATCH(req: Request, context: RouteContext) {
         ) {
           return;
         }
-        const latestApprovals = await getLatestInvoiceApprovals(
-          tx,
-          ctx.organization.id,
-          [validId]
-        );
+        const [latestApprovals, lastEditorUserId] = await Promise.all([
+          getLatestInvoiceApprovals(tx, ctx.organization.id, [validId]),
+          getLatestInvoiceEditorUserId(tx, ctx.organization.id, validId),
+        ]);
         const approvalCheck = checkDualApprovalForSend({
           policy: dualPolicy,
           invoice: existing,
           defaultCurrencyCode,
           lineItems: record.lineItems,
           latestApproval: latestApprovals.get(validId),
+          lastEditorUserId,
         });
         if (!approvalCheck.ok) {
           throw new ApiError(
@@ -898,7 +899,7 @@ export async function PATCH(req: Request, context: RouteContext) {
               ? 'invoice.marked_paid'
               : input.amountPaid !== undefined
                 ? 'invoice.payment_updated'
-                : 'invoice.status_updated',
+                : 'invoice.updated',
           entityType: 'invoice',
           entityId: validId,
           diff: {

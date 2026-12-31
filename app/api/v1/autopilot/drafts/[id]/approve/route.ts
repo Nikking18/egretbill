@@ -1,9 +1,9 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateInvoiceTotals } from '../../../../../../../lib/calculations';
-import { getEntitlements } from '../../../../../../../lib/entitlements';
+import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../../../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
-import { enqueueAutopilotJob } from '../../../../../../../lib/server/autopilotJobs';
+import { publishQueuedAutopilotJobToQStash } from '../../../../../../../lib/server/autopilotJobs';
 import { getDb } from '../../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../../lib/server/db/schema';
@@ -21,6 +21,7 @@ import {
 } from '../../../../../../../lib/server/http';
 import { quantityToMilli, toMinorUnits } from '../../../../../../../lib/server/money';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
+import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../../../lib/server/schemas';
 import { generatePublicToken, serializeInvoice } from '../../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
 import {
@@ -31,10 +32,33 @@ import { CURRENCIES, type LineItem } from '../../../../../../../lib/types';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidIsoCalendarDate(raw: string): boolean {
+  if (!ISO_DATE_RE.test(raw)) return false;
+  const [y, m, d] = raw.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function normalizeSingleRecipientEmail(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || CONTROL_CHARS_RE.test(trimmed) || !SINGLE_EMAIL_RE.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 const ApproveDraftSchema = z
   .object({
     queueSendWithCancelWindow: z.boolean().optional().default(false),
-    recipientEmail: z.string().trim().email().optional(),
+    recipientEmail: z
+      .string()
+      .trim()
+      .email()
+      .refine((v) => !CONTROL_CHARS_RE.test(v) && SINGLE_EMAIL_RE.test(v), 'Invalid recipient email')
+      .optional(),
   })
   .optional();
 
@@ -141,8 +165,24 @@ export async function POST(
       }
     }
 
+    const origin = resolveAppOrigin(req);
     const outcome = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
+      // Acquire org lock BEFORE entity lock to match org -> entity lock ordering and serialize invoice numbering + Free cap
+      const lockedOrg = await scoped.lockOrgForUpdate();
+      const effectivePlan = getEffectivePlan(lockedOrg ?? ctx.organization, now);
+      if (effectivePlan === 'free') {
+        const currentCount = await scoped.countInvoices();
+        if (currentCount >= FREE_CLOUD_LIMITS.maxInvoices) {
+          throw new ApiError(
+            403,
+            'plan_limit',
+            `Free accounts can store up to ${FREE_CLOUD_LIMITS.maxInvoices} cloud invoices. Upgrade to Pro for unlimited invoices.`,
+            { limit: FREE_CLOUD_LIMITS.maxInvoices, current: currentCount }
+          );
+        }
+      }
+
       const [draft] = await tx
         .select()
         .from(schema.inboundDrafts)
@@ -184,12 +224,13 @@ export async function POST(
       const isChangeOrder =
         draft.sourceChannel === 'change_order' || extracted?.isChangeOrder === true;
 
-      const recipient = (input.recipientEmail || extracted.clientEmail || '').trim();
-      if (input.queueSendWithCancelWindow && !recipient) {
+      const rawRecipient = input.recipientEmail || extracted.clientEmail || '';
+      const validRecipient = normalizeSingleRecipientEmail(rawRecipient);
+      if (input.queueSendWithCancelWindow && !validRecipient) {
         throw new ApiError(
           400,
           'validation_error',
-          'A client email address is required to queue a delayed send.'
+          'A valid single client email address is required to queue a delayed send.'
         );
       }
 
@@ -227,6 +268,11 @@ export async function POST(
           ? profile.defaultCurrencySymbol
           : CURRENCIES.find((c) => c.code === currencyCode)?.symbol || currencyCode;
 
+      const safeDueDate =
+        extracted.dueDate && isValidIsoCalendarDate(extracted.dueDate)
+          ? extracted.dueDate
+          : null;
+
       const [newInvoice] = await tx
         .insert(schema.invoices)
         .values({
@@ -237,14 +283,14 @@ export async function POST(
           publicToken: generatePublicToken(),
           status: 'Draft',
           issueDate: todayIso,
-          dueDate: extracted.dueDate || null,
+          dueDate: safeDueDate,
           paymentTerms: extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
           currencyCode,
           currencySymbol,
           clientSnapshot: {
             name: extracted.clientName || 'Client',
             company: extracted.clientCompany || undefined,
-            email: input?.recipientEmail || extracted.clientEmail || undefined,
+            email: validRecipient ?? undefined,
             address: '',
           },
           issuerSnapshot: {
@@ -294,15 +340,6 @@ export async function POST(
               .returning()
           : [];
 
-      await tx
-        .update(schema.inboundDrafts)
-        .set({
-          reviewStatus: input?.queueSendWithCancelWindow ? 'auto_queued' : 'approved',
-          createdInvoiceId: newInvoice.id,
-          updatedAt: now,
-        })
-        .where(eq(schema.inboundDrafts.id, draft.id));
-
       const auditRow = await writeAuditLog(
         {
           organizationId: ctx.organization.id,
@@ -318,47 +355,70 @@ export async function POST(
         tx
       );
 
-      return { draft, newInvoice, insertedLines, auditId: auditRow.id, recipient };
+      let scheduledJob: typeof schema.autopilotJobs.$inferSelect | null = null;
+      if (input.queueSendWithCancelWindow && validRecipient) {
+        const scheduledFor = new Date(
+          now.getTime() + CANCEL_BEFORE_SEND_DELAY_SECONDS * 1000
+        );
+        const [insertedJob] = await tx
+          .insert(schema.autopilotJobs)
+          .values({
+            organizationId: ctx.organization.id,
+            jobType: 'delayed_invoice_send',
+            status: 'queued',
+            idempotencyKey: `delayed_send:${newInvoice.id}`,
+            payloadJson: {
+              invoiceId: newInvoice.id,
+              draftId: draft.id,
+              to: validRecipient,
+              appOrigin: origin,
+            },
+            scheduledFor,
+            attempts: 0,
+            maxAttempts: 5,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
+        scheduledJob = insertedJob;
+
+        await tx.insert(schema.agentActions).values({
+          organizationId: ctx.organization.id,
+          actionType: 'invoice.delayed_send_queued',
+          entityType: 'autopilot_job',
+          entityId: insertedJob.id,
+          trustMode: 'copilot',
+          confidenceBps: draft.confidenceBps,
+          reasoning:
+            'Human-approved invoice send queued with 10-minute Cancel-Before-Send safety window.',
+          evidenceRefsJson: { draftId: draft.id, invoiceId: newInvoice.id },
+          undoPayloadJson: { jobId: insertedJob.id, cancelWindow: true },
+          auditLogId: auditRow.id,
+          status: 'queued',
+          createdAt: now,
+        });
+      }
+
+      await tx
+        .update(schema.inboundDrafts)
+        .set({
+          reviewStatus: input.queueSendWithCancelWindow ? 'auto_queued' : 'approved',
+          createdInvoiceId: newInvoice.id,
+          ...(scheduledJob ? { scheduledSendJobId: scheduledJob.id } : {}),
+          updatedAt: now,
+        })
+        .where(eq(schema.inboundDrafts.id, draft.id));
+
+      return { draft, newInvoice, insertedLines, scheduledJob };
     });
 
-    let scheduledJob: typeof schema.autopilotJobs.$inferSelect | null = null;
-    if (input.queueSendWithCancelWindow && outcome.recipient) {
-
-      const origin = resolveAppOrigin(req);
-      const enq = await enqueueAutopilotJob(db, {
-        organizationId: ctx.organization.id,
-        jobType: 'delayed_invoice_send',
-        idempotencyKey: `delayed_send:${outcome.newInvoice.id}`,
-        payloadJson: {
-          invoiceId: outcome.newInvoice.id,
-          draftId: outcome.draft.id,
-          to: outcome.recipient,
-          appOrigin: origin,
-        },
-        delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
+    let scheduledJob = outcome.scheduledJob;
+    if (scheduledJob) {
+      scheduledJob = await publishQueuedAutopilotJobToQStash(db, {
+        job: scheduledJob,
         workerUrl: `${origin}/api/webhooks/qstash/autopilot-worker`,
+        delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
         now,
-      });
-      scheduledJob = enq.job;
-
-      await db
-        .update(schema.inboundDrafts)
-        .set({ scheduledSendJobId: scheduledJob.id, updatedAt: now })
-        .where(eq(schema.inboundDrafts.id, outcome.draft.id));
-
-      await db.insert(schema.agentActions).values({
-        organizationId: ctx.organization.id,
-        actionType: 'invoice.delayed_send_queued',
-        entityType: 'autopilot_job',
-        entityId: scheduledJob.id,
-        trustMode: 'copilot',
-        confidenceBps: outcome.draft.confidenceBps,
-        reasoning: 'Human-approved invoice send queued with 10-minute Cancel-Before-Send safety window.',
-        evidenceRefsJson: { draftId: outcome.draft.id, invoiceId: outcome.newInvoice.id },
-        undoPayloadJson: { jobId: scheduledJob.id, cancelWindow: true },
-        auditLogId: outcome.auditId,
-        status: 'queued',
-        createdAt: now,
       });
     }
 

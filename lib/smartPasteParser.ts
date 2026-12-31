@@ -39,6 +39,10 @@ const VALID_UNIT_TYPES: ReadonlySet<UnitType> = new Set([
   'custom',
 ]);
 
+const STRICT_SINGLE_EMAIL_RE =
+  /^[^\s@,;<>"'\\()]+@(?:[^\s@,;<>"'\\().]+\.)+[^\s@,;<>"'\\().]+$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
+
 function stripControlChars(raw: string): string {
   return raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
 }
@@ -322,7 +326,8 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
     if (
       rawName &&
       rawEmail.length <= 254 &&
-      /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(rawEmail)
+      !CONTROL_CHARS_RE.test(rawEmail) &&
+      STRICT_SINGLE_EMAIL_RE.test(rawEmail)
     ) {
       clientName = clampText(rawName.replace(/^["']|["']$/g, ''), 120);
       clientEmail = clampText(rawEmail, 160);
@@ -330,23 +335,65 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
     }
   }
 
-  // Explicit Client / Bill To label
+  // Explicit Client / Bill To label (linear <...> extraction to prevent ReDoS)
   const clientMatch = /^(?:client|bill\s*to|customer|company|attn)\s*:\s*(.+)$/im.exec(cleaned);
   if (clientMatch) {
-    const val = clientMatch[1].trim();
-    const emailInside = /<\s*([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)\s*>/.exec(val);
-    if (emailInside) {
-      clientName = clampText(val.replace(emailInside[0], '').trim(), 120);
-      clientEmail = clientEmail ?? clampText(emailInside[1], 160);
+    const val = clientMatch[1].trim().slice(0, 1000);
+    const ltIdx = val.indexOf('<');
+    const gtIdx = ltIdx !== -1 ? val.indexOf('>', ltIdx + 1) : -1;
+    if (ltIdx !== -1 && gtIdx !== -1) {
+      const innerEmail = val.slice(ltIdx + 1, gtIdx).trim();
+      if (
+        innerEmail.length <= 254 &&
+        !CONTROL_CHARS_RE.test(innerEmail) &&
+        STRICT_SINGLE_EMAIL_RE.test(innerEmail)
+      ) {
+        const beforeAndAfter = `${val.slice(0, ltIdx)} ${val.slice(gtIdx + 1)}`.trim();
+        clientName = clampText(beforeAndAfter, 120);
+        clientEmail = clientEmail ?? clampText(innerEmail, 160);
+      } else {
+        clientName = clampText(val, 120);
+      }
     } else {
       clientName = clampText(val, 120);
     }
   }
 
-  // Fallback Email anywhere in text
+  // Fallback Email anywhere in text (linear `@` scan to avoid O(N^2) regex backtracking)
   if (!clientEmail) {
-    const emailMatch = /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/.exec(cleaned);
-    if (emailMatch) clientEmail = clampText(emailMatch[1], 160);
+    let searchIdx = 0;
+    while (searchIdx < cleaned.length) {
+      const atIdx = cleaned.indexOf('@', searchIdx);
+      if (atIdx === -1) break;
+      let start = atIdx;
+      while (
+        start > 0 &&
+        atIdx - start < 65 &&
+        /[A-Za-z0-9._%+-]/.test(cleaned[start - 1])
+      ) {
+        start -= 1;
+      }
+      let end = atIdx + 1;
+      while (
+        end < cleaned.length &&
+        end - atIdx < 256 &&
+        /[A-Za-z0-9.-]/.test(cleaned[end])
+      ) {
+        end += 1;
+      }
+      while (end > atIdx + 1 && cleaned[end - 1] === '.') {
+        end -= 1;
+      }
+      const candidate = cleaned.slice(start, end);
+      if (
+        candidate.length <= 254 &&
+        /^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}$/.test(candidate)
+      ) {
+        clientEmail = clampText(candidate, 160);
+        break;
+      }
+      searchIdx = atIdx + 1;
+    }
   }
 
   // Phone number
@@ -359,12 +406,14 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
   }
 
   // PO Number (preserves explicit "PO-" prefix like PO-4821 while keeping "PO #4821" as "4821")
-  const poMatch =
-    /\b(?:(PO-[A-Za-z0-9\-/]*\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*(?:[:\-]\s*)?|\s*:\s*|\s+-\s+|\s+)([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i.exec(
-      cleaned
-    );
-  if (poMatch) {
-    poNumber = clampText(poMatch[1] || poMatch[2], 40);
+  const poRe =
+    /\b(?:(PO-[A-Za-z0-9/]{0,12}\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*(?:[:\-]\s*)?|\s*:\s*|\s+-\s+|\s+)([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i;
+  for (const line of lines) {
+    const poMatch = poRe.exec(line.slice(0, 1000));
+    if (poMatch) {
+      poNumber = clampText(poMatch[1] || poMatch[2], 40);
+      break;
+    }
   }
 
   // Tax Rate (supports 3-decimal rates and EU commas like 8.875%, 9.975%, 19,5%)
@@ -457,7 +506,9 @@ export function parseBuilderPrefillParams(params: URLSearchParams): SmartPasteRe
   const clientName = clampText(params.get('sp_client'), 200);
   const clientEmailRaw = clampText(params.get('sp_email'), 200);
   const clientEmail =
-    clientEmailRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmailRaw)
+    clientEmailRaw &&
+    !CONTROL_CHARS_RE.test(clientEmailRaw) &&
+    STRICT_SINGLE_EMAIL_RE.test(clientEmailRaw)
       ? clientEmailRaw
       : undefined;
   const clientPhone = clampText(params.get('sp_phone'), 60);

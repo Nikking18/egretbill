@@ -17,10 +17,15 @@ export interface SniffedAttachment {
   ext: 'pdf' | 'png' | 'jpg' | 'webp';
   sha256: string;
   sizeBytes: number;
+  sanitizedBuffer: Buffer;
 }
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const PDF_ACTIVE_CONTENT_RE =
+  /\/(?:JavaScript|JS|OpenAction|AA|Launch|SubmitForm|ImportData|RichMedia|XFA|EmbeddedFile|GoToR|GoToE)(?=[^A-Za-z0-9]|$)/;
+const EMBEDDED_MARKUP_RE = /<(?:script|svg|!doctype\s+html)(?=[\s>/])/i;
 
 function startsWithUnsafeMarkupOrBinary(buf: Buffer): boolean {
   const headText = buf
@@ -112,6 +117,8 @@ export async function validateAttachmentBuffer(buf: Buffer): Promise<SniffedAtta
     );
   }
 
+  let sanitizedBuffer: Buffer = buf;
+
   if (sniffed.sharpFormat) {
     let metadata: Metadata;
     try {
@@ -134,19 +141,81 @@ export async function validateAttachmentBuffer(buf: Buffer): Promise<SniffedAtta
         'Image content does not match a valid PNG, JPEG, or WebP format.'
       );
     }
+
+    try {
+      const pipeline = sharp(buf, {
+        limitInputPixels: 25_000_000,
+        failOn: 'error',
+      }).rotate();
+      if (sniffed.sharpFormat === 'png') {
+        sanitizedBuffer = await pipeline.png({ compressionLevel: 9 }).toBuffer();
+      } else if (sniffed.sharpFormat === 'jpeg') {
+        sanitizedBuffer = await pipeline.jpeg({ quality: 90 }).toBuffer();
+      } else {
+        sanitizedBuffer = await pipeline.webp({ quality: 90 }).toBuffer();
+      }
+    } catch {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Corrupted or invalid image file. Only valid PNG, JPEG, and WebP images are allowed.'
+      );
+    }
+
+    if (
+      sanitizedBuffer.byteLength === 0 ||
+      sanitizedBuffer.byteLength > MAX_ATTACHMENT_BYTES
+    ) {
+      throw new ApiError(
+        413,
+        'payload_too_large',
+        'Attachment file must be 5 MB or smaller.'
+      );
+    }
+  } else if (sniffed.contentType === 'application/pdf') {
+    const tail = buf
+      .subarray(Math.max(0, buf.byteLength - 4096))
+      .toString('latin1');
+    if (!tail.includes('%%EOF')) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Invalid or incomplete PDF file (missing %%EOF marker).'
+      );
+    }
+    const fullLatin1 = buf.toString('latin1');
+    // Decode ISO 32000-1 §7.3.5 #XX hex-escaped PDF Name tokens (e.g. /Open#41ction, /Java#53cript, /#4aS)
+    const decodedPdfText = fullLatin1.replace(/#([0-9A-Fa-f]{2})/g, (_m, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    );
+    if (PDF_ACTIVE_CONTENT_RE.test(fullLatin1) || PDF_ACTIVE_CONTENT_RE.test(decodedPdfText)) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'PDF contains unsupported active content or embedded scripts.'
+      );
+    }
+    if (EMBEDDED_MARKUP_RE.test(fullLatin1) || buf.includes(ZIP_MAGIC)) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Unsupported or unsafe file content detected in PDF.'
+      );
+    }
   }
 
-  const sha256 = createHash('sha256').update(buf).digest('hex');
+  const sha256 = createHash('sha256').update(sanitizedBuffer).digest('hex');
   return {
     contentType: sniffed.contentType,
     ext: sniffed.ext,
     sha256,
-    sizeBytes: buf.byteLength,
+    sizeBytes: sanitizedBuffer.byteLength,
+    sanitizedBuffer,
   };
 }
 
 /**
- * Strips path separators, quotes, semicolons, newlines, and ASCII control characters
+ * Strips path separators, quotes, semicolons, newlines, bidi overrides, and ASCII control characters
  * so filenames are safe inside `Content-Disposition: attachment; filename="..."`.
  */
 export function sanitizeAttachmentFileName(
@@ -154,7 +223,7 @@ export function sanitizeAttachmentFileName(
   fallbackExt: 'pdf' | 'png' | 'jpg' | 'webp' = 'pdf'
 ): string {
   const base = (rawName || '')
-    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
     .replace(/[\r\n";/\\]/g, '_')
     .trim()
     .replace(/^\.+/, '');

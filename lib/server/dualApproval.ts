@@ -1,3 +1,6 @@
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import type { DbOrTx } from './db';
+import * as schema from './db/schema';
 import { fromMinorUnits, toMinorUnits } from './money';
 import {
   isInvoiceApprovalValid,
@@ -119,6 +122,32 @@ export function requiresDualApproval(
   return grandTotalMu >= normalizedThresholdMu;
 }
 
+export async function getLatestInvoiceEditorUserId(
+  executor: DbOrTx,
+  organizationId: string,
+  invoiceId: string
+): Promise<string | null> {
+  const [row] = await executor
+    .select({ actorUserId: schema.auditLogs.actorUserId })
+    .from(schema.auditLogs)
+    .where(
+      and(
+        eq(schema.auditLogs.organizationId, organizationId),
+        eq(schema.auditLogs.entityType, 'invoice'),
+        eq(schema.auditLogs.entityId, invoiceId),
+        inArray(schema.auditLogs.action, [
+          'invoice.created',
+          'invoice.updated',
+          'invoice.payment_updated',
+          'invoice.status_updated',
+        ])
+      )
+    )
+    .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id))
+    .limit(1);
+  return row?.actorUserId ?? null;
+}
+
 export function checkDualApprovalForSend(params: {
   policy: DualApprovalPolicy;
   invoice: ApprovalFingerprintInvoice & {
@@ -128,6 +157,7 @@ export function checkDualApprovalForSend(params: {
   defaultCurrencyCode?: string | null;
   lineItems: readonly ApprovalFingerprintLineItem[];
   latestApproval: InvoiceApprovalSummary | null | undefined;
+  lastEditorUserId?: string | null;
 }): { ok: true } | { ok: false; reason: string } {
   if (
     !requiresDualApproval(
@@ -149,16 +179,23 @@ export function checkDualApprovalForSend(params: {
     };
   }
 
-  if (
-    params.policy.requireDifferentApprover &&
-    params.invoice.createdByUserId &&
-    params.latestApproval?.approvedByUserId === params.invoice.createdByUserId
-  ) {
-    return {
-      ok: false,
-      reason:
-        'Dual approval requires a different team member than the person who created this invoice.',
-    };
+  if (params.policy.requireDifferentApprover) {
+    const approverId = params.latestApproval?.approvedByUserId;
+    const effectiveLastEditorUserId =
+      params.lastEditorUserId !== undefined
+        ? params.lastEditorUserId
+        : params.latestApproval?.lastEditorUserId;
+    if (
+      approverId &&
+      ((params.invoice.createdByUserId && approverId === params.invoice.createdByUserId) ||
+        (effectiveLastEditorUserId && approverId === effectiveLastEditorUserId))
+    ) {
+      return {
+        ok: false,
+        reason:
+          'Dual approval requires a different team member than the person who created or last edited this invoice.',
+      };
+    }
   }
 
   return { ok: true };

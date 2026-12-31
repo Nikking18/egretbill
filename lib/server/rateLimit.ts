@@ -42,17 +42,24 @@ class UpstashRateLimitStore implements RateLimitStore {
   }
 }
 
+const MAX_MEMORY_RATE_LIMIT_ENTRIES = 10_000;
+
 export class MemoryRateLimitStore implements RateLimitStore {
   private buckets = new Map<string, { count: number; expiresAt: number }>();
 
   constructor(private now: () => number = () => Date.now()) {}
 
   private pruneIfLarge(nowMs: number) {
-    if (this.buckets.size < 5_000) return;
+    if (this.buckets.size < MAX_MEMORY_RATE_LIMIT_ENTRIES) return;
     for (const [k, v] of this.buckets) {
       if (v.expiresAt <= nowMs) {
         this.buckets.delete(k);
       }
+    }
+    while (this.buckets.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
+      const oldestKey = this.buckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.buckets.delete(oldestKey);
     }
   }
 

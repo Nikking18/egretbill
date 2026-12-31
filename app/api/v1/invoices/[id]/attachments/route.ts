@@ -17,6 +17,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseUuidParam,
+  readFormDataWithLimit,
 } from '../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
@@ -100,7 +101,11 @@ export async function POST(req: Request, context: RouteContext) {
       );
     }
 
-    const formData = await req.formData();
+    const formData = await readFormDataWithLimit(
+      req,
+      MAX_ATTACHMENT_CONTENT_LENGTH,
+      'Attachment file must be 5 MB or smaller.'
+    );
     const file = formData.get('file');
     if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
       throw new ApiError(400, 'validation_error', 'Attachment file field is required.');
@@ -150,7 +155,7 @@ export async function POST(req: Request, context: RouteContext) {
     const storageKey = makeAttachmentStorageKey(ctx.organization.id, validId, sniffed.ext);
     const storage = getObjectStorage();
 
-    await storage.put(storageKey, buf, sniffed.contentType);
+    await storage.put(storageKey, sniffed.sanitizedBuffer, sniffed.contentType);
 
     let inserted: typeof schema.invoiceAttachments.$inferSelect;
     try {

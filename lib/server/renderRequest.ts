@@ -16,7 +16,9 @@ const safePaymentLinkOpt = z
     if (val === undefined) return undefined;
     const trimmed = val.trim();
     if (!trimmed) return '';
-    const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:', 'upi:']);
+    const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    });
     if (safe === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -34,7 +36,9 @@ const safeWebsite = z
   .transform((val, ctx) => {
     const trimmed = val.trim();
     if (!trimmed) return '';
-    const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:']);
+    const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:'], {
+      rejectPrivateHosts: true,
+    });
     if (safe === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

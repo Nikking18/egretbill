@@ -35,10 +35,42 @@ export async function POST(
     }
 
     const input = await parseJsonBody(req, EstimateApproveSchema, 260_000);
-    const sig = await validateAndSanitizeEstimateSignature(input);
-    const signedIpHash = dailyIpHash(clientIp(req.headers));
 
     const db = await ensureDbReady();
+    // Read-only token existence & status check before decoding signature PNGs with sharp (D12-09)
+    const [preCheck] = await db
+      .select({
+        id: schema.invoices.id,
+        status: schema.invoices.status,
+        sentAt: schema.invoices.sentAt,
+        orgPlan: schema.organization.plan,
+        orgStatus: schema.organization.subscriptionStatus,
+        orgTrialEndsAt: schema.organization.trialEndsAt,
+        orgGracePeriodEndsAt: schema.organization.gracePeriodEndsAt,
+      })
+      .from(schema.invoices)
+      .innerJoin(
+        schema.organization,
+        eq(schema.invoices.organizationId, schema.organization.id)
+      )
+      .where(eq(schema.invoices.publicToken, token))
+      .limit(1);
+
+    if (!preCheck) {
+      throw new ApiError(404, 'not_found', 'Quote or estimate link not found.');
+    }
+    const prePlan = getEffectivePlan({
+      plan: preCheck.orgPlan,
+      subscriptionStatus: preCheck.orgStatus,
+      trialEndsAt: preCheck.orgTrialEndsAt,
+      gracePeriodEndsAt: preCheck.orgGracePeriodEndsAt,
+    });
+    if (preCheck.status === 'Draft' || (!preCheck.sentAt && prePlan === 'free')) {
+      throw new ApiError(404, 'not_found', 'Quote or estimate link not found.');
+    }
+
+    const sig = await validateAndSanitizeEstimateSignature(input);
+    const signedIpHash = dailyIpHash(clientIp(req.headers));
     const now = new Date();
 
     const approved = await db.transaction(async (tx) => {

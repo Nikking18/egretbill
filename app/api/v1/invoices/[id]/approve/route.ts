@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getEffectivePlan } from '../../../../../../lib/entitlements';
 import {
   computeInvoiceApprovalFingerprint,
   getLatestInvoiceApprovals,
@@ -9,6 +10,7 @@ import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import {
+  getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
 } from '../../../../../../lib/server/dualApproval';
@@ -85,6 +87,7 @@ export async function POST(
 
     const result = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
       const record = await scoped.getInvoiceWithItems(validId, { forUpdate: true });
       if (!record) {
         throw new ApiError(404, 'not_found', 'Invoice not found.');
@@ -106,8 +109,10 @@ export async function POST(
 
       const defaultProfile = await scoped.getDefaultProfile();
       const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD').trim().toUpperCase();
-      const policy = parseDualApprovalPolicy(ctx.organization.metadata);
+      const activeOrg = lockedOrg ?? ctx.organization;
+      const policy = parseDualApprovalPolicy(activeOrg.metadata);
       if (
+        getEffectivePlan(activeOrg) === 'business' &&
         policy.enabled &&
         policy.requireDifferentApprover &&
         requiresDualApproval(
@@ -116,15 +121,24 @@ export async function POST(
           record.invoice.issuerSnapshot?.documentType,
           record.invoice.currencyCode,
           defaultCurrencyCode
-        ) &&
-        record.invoice.createdByUserId &&
-        record.invoice.createdByUserId === ctx.user.id
+        )
       ) {
-        throw new ApiError(
-          403,
-          'forbidden',
-          'Dual approval requires a different team member than the person who created this invoice.'
+        const lastEditorUserId = await getLatestInvoiceEditorUserId(
+          tx,
+          ctx.organization.id,
+          validId
         );
+        const isCreator =
+          Boolean(record.invoice.createdByUserId) &&
+          record.invoice.createdByUserId === ctx.user.id;
+        const isLastEditor = Boolean(lastEditorUserId) && lastEditorUserId === ctx.user.id;
+        if (isCreator || isLastEditor) {
+          throw new ApiError(
+            403,
+            'forbidden',
+            'Dual approval requires a different team member than the person who created or last edited this invoice.'
+          );
+        }
       }
 
       const existingMap = await getLatestInvoiceApprovals(tx, ctx.organization.id, [

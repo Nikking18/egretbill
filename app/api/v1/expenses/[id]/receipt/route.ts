@@ -20,6 +20,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseUuidParam,
+  readFormDataWithLimit,
 } from '../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
@@ -62,9 +63,11 @@ export async function POST(req: Request, context: RouteContext) {
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
-    const formData = await req.formData().catch(() => {
-      throw new ApiError(400, 'validation_error', 'Expected multipart/form-data upload.');
-    });
+    const formData = await readFormDataWithLimit(
+      req,
+      MAX_ATTACHMENT_CONTENT_LENGTH,
+      'Receipt file must be 5 MB or smaller.'
+    );
     const fileEntry = formData.get('file');
     if (!(fileEntry instanceof File)) {
       throw new ApiError(400, 'validation_error', 'Attach a receipt file under the "file" field.');
@@ -95,7 +98,7 @@ export async function POST(req: Request, context: RouteContext) {
 
     const storage = getObjectStorage();
     const newKey = makeExpenseReceiptStorageKey(ctx.organization.id, validId, validated.ext);
-    await storage.put(newKey, rawBuf, validated.contentType);
+    await storage.put(newKey, validated.sanitizedBuffer, validated.contentType);
 
     const [updated] = await db.transaction(async (tx) => {
       const [row] = await tx
@@ -173,10 +176,11 @@ export async function GET(req: Request, context: RouteContext) {
 
     const { searchParams } = new URL(req.url);
     const isDownload = searchParams.get('download') === '1';
+    const isPdf = expense.receiptContentType === 'application/pdf';
     const headers = buildAttachmentDownloadHeaders(
       expense.receiptFileName || 'receipt.pdf',
       expense.receiptContentType || 'application/octet-stream',
-      { disposition: isDownload ? 'attachment' : 'inline' }
+      { disposition: isDownload || isPdf ? 'attachment' : 'inline' }
     );
     headers['Cache-Control'] = 'private, no-store';
     headers['Content-Length'] = String(stored.body.byteLength);

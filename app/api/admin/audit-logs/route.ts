@@ -9,7 +9,7 @@ import {
   jsonNoStore,
   parsePositiveInt,
 } from '../../../../lib/server/http';
-import { enforceRateLimit } from '../../../../lib/server/rateLimit';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +18,12 @@ const VALID_ACTOR_TYPES = new Set<AuditActorType>(['admin', 'user', 'system', 'w
 
 export async function GET(req: Request) {
   try {
+    await enforceRateLimit({
+      key: `admin-probe:${ipRateLimitIdentifier(req)}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
     const admin = await requireSuperAdmin(req);
     await enforceRateLimit({
       key: `admin:${admin.user.id}`,

@@ -69,6 +69,7 @@ export async function GET(req: Request) {
         'Content-Disposition': `attachment; filename="egretbill-tax-summary-${filingProfile}-${safeSlug || 'period'}.pdf"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
         'X-Robots-Tag': 'noindex, nofollow',
       },
     });

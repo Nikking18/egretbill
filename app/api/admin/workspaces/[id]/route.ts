@@ -14,10 +14,32 @@ import {
 } from '../../../../../lib/server/http';
 import { utcMonth } from '../../../../../lib/server/monthlyQuota';
 import { PAID_SEAT_ROLES } from '../../../../../lib/server/permissions';
-import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function mergeDetachedSubscriptionMetadata(
+  existingMetadataText: string | null | undefined,
+  detachedSubId: string | null | undefined,
+  detachedAt: Date
+): string | null {
+  if (!detachedSubId) return existingMetadataText ?? null;
+  let base: Record<string, unknown> = {};
+  if (existingMetadataText && existingMetadataText.trim()) {
+    try {
+      const parsed = JSON.parse(existingMetadataText);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        base = { ...(parsed as Record<string, unknown>) };
+      }
+    } catch {
+      base = {};
+    }
+  }
+  base.detachedSubId = detachedSubId;
+  base.detachedAt = detachedAt.toISOString();
+  return JSON.stringify(base);
+}
 
 const AdminWorkspaceActionSchema = z.discriminatedUnion('action', [
   z.object({
@@ -26,6 +48,7 @@ const AdminWorkspaceActionSchema = z.discriminatedUnion('action', [
     seatsPurchased: z.number().int().min(1).max(MAX_BUSINESS_SEATS).optional(),
     trialDays: z.number().int().min(0).max(365).optional(),
     clearBillingSubscription: z.boolean().optional(),
+    confirmActiveSubscriptionOverride: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('set_email_pause'),
@@ -43,6 +66,12 @@ export async function PATCH(
 ) {
   try {
     assertSameOrigin(req);
+    await enforceRateLimit({
+      key: `admin-probe:${ipRateLimitIdentifier(req)}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
     const admin = await requireAdminContext(req);
     await enforceRateLimit({
       key: `admin:${admin.user.id}`,
@@ -92,8 +121,34 @@ export async function PATCH(
       }
 
       const detachBilling = Boolean(input.clearBillingSubscription);
+      const hasActiveBillingSub = Boolean(
+        existing.billingSubscriptionId && existing.subscriptionStatus !== 'canceled'
+      );
+      if (hasActiveBillingSub) {
+        if (isTrialGrant) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'Cannot grant a trial while an active paid billing subscription is attached. Detach or cancel the subscription first.'
+          );
+        }
+        const allowedOverride =
+          Boolean(input.confirmActiveSubscriptionOverride) ||
+          (input.plan === 'free' && detachBilling);
+        if (!allowedOverride) {
+          throw new ApiError(
+            409,
+            'conflict',
+            'This workspace has an active billing subscription. Pass confirmActiveSubscriptionOverride (or clearBillingSubscription when setting Free) to proceed.'
+          );
+        }
+      }
+
       const nextStatus =
         input.plan === 'free' ? 'canceled' : isTrialGrant ? 'trialing' : 'active';
+      const nextMetadata = detachBilling
+        ? mergeDetachedSubscriptionMetadata(existing.metadata, existing.billingSubscriptionId, now)
+        : existing.metadata;
 
       const { updated, dbAudit } = await db.transaction(async (tx) => {
         const [orgRow] = await tx
@@ -114,6 +169,7 @@ export async function PATCH(
                   billingInterval: null,
                   cancelAtPeriodEnd: false,
                   currentPeriodEnd: null,
+                  metadata: nextMetadata,
                 }
               : {}),
             updatedAt: now,

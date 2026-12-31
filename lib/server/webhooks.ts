@@ -11,8 +11,20 @@ export type WebhookEventStatus =
   | 'ignored_stale'
   | 'failed';
 
-const DROPPED_SUMMARY_KEY_RE = /^(rawbody|raw|body|html|text|payload|attachments?|from|to|subject|email|replyto)$/i;
+const DROPPED_SUMMARY_KEY_RE =
+  /(?:^(?:raw|body|html|text|payload|attachments?|from|to|subject|email|reply[-_]?to)$|(?:raw|email|html|text)[-_]?body|raw[-_]?email|(?:from|to|sender|recipient|reply[-_]?to)[-_]?(?:email|address)|(?:pre)?signed[-_]?url|download[-_]?url|confirmation[-_]?url|verify[-_]?url|statement[-_]?url)/i;
 const STALE_RECEIVED_LEASE_MS = 5 * 60_000;
+
+function sanitizeWebhookError(raw: string): string {
+  return raw
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^/@\s:]+):([^/@\s]+)@/gi, '$1[REDACTED]:[REDACTED]@')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/\b(api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[email]')
+    .replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ')
+    .trim()
+    .slice(0, 400);
+}
 
 /**
  * Shallow sanitizer for webhook payload_summary JSONB.
@@ -235,7 +247,7 @@ export async function finalizeWebhookEvent(
       ? undefined
       : opts.lastError === null
         ? null
-        : opts.lastError.slice(0, 500);
+        : sanitizeWebhookError(opts.lastError);
 
   await executor
     .update(schema.webhookEvents)
@@ -275,8 +287,9 @@ export async function getLastProcessedEventTimestamp(
     );
   }
   if (params.eventTypePrefix) {
+    const escapedPrefix = params.eventTypePrefix.replace(/[%_\\]/g, (m) => `\\${m}`);
     conditions.push(
-      sql`${schema.webhookEvents.eventType} LIKE ${`${params.eventTypePrefix}%`}`
+      sql`${schema.webhookEvents.eventType} LIKE ${`${escapedPrefix}%`} ESCAPE '\\'`
     );
   }
 

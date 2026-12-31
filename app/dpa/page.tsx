@@ -178,7 +178,7 @@ export default function DpaSecurityPage() {
               Data Processing Addendum &amp; Security Overview
             </h1>
             <p className="text-xs font-mono text-slate-500">
-              Version: {VERSION_LABEL} · Applies to egretbill.com
+              Version / Last updated: {VERSION_LABEL} · Applies to egretbill.com
             </p>
             <p className="text-sm text-slate-700 leading-relaxed">
               This printable addendum summarizes how EgretBill (<strong>egretbill.com</strong>, operated by sole
@@ -291,8 +291,8 @@ export default function DpaSecurityPage() {
               </table>
             </div>
             <p className="text-xs text-slate-500">
-              We update this register and the &quot;Last updated&quot; date above before introducing a new material
-              sub-processor handling customer workspace records.
+              We update this register and the &quot;Last updated&quot; version date above ({VERSION_LABEL}) before
+              introducing a new material sub-processor handling customer workspace records.
             </p>
           </Section>
 

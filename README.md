@@ -59,7 +59,7 @@
 
 ### Prerequisites
 - **Node.js:** v18.0.0 or higher
-- **npm** or **bun**
+- **npm** (standard package manager; `package-lock.json` is the single canonical lockfile)
 
 ### Installation
 

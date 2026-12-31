@@ -1,11 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { getEffectivePlan } from '../../../../../../lib/entitlements';
+import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../lib/server/db/schema';
 import {
+  checkDualApprovalForSend,
+  getLatestInvoiceEditorUserId,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../../lib/server/dualApproval';
+import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   extractPgErrorCode,
   handleApiError,
@@ -79,6 +89,8 @@ export async function POST(req: Request) {
     ).sort();
 
     const txOutcome = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
       const lockedRows = await tx
         .select()
         .from(schema.invoices)
@@ -107,6 +119,75 @@ export async function POST(req: Request) {
             'already_voided',
             `Cannot apply a payment to voided invoice ${inv.invoiceNumber}.`
           );
+        }
+      }
+
+      const activeOrg = lockedOrg ?? ctx.organization;
+      if (getEffectivePlan(activeOrg) === 'business') {
+        const dualPolicy = parseDualApprovalPolicy(activeOrg.metadata);
+        if (dualPolicy.enabled) {
+          const defaultProfile = await scoped.getDefaultProfile();
+          const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+            .trim()
+            .toUpperCase();
+          const daInvoiceIds = uniqueInvoiceIds.filter((invId) => {
+            const inv = invoiceMap.get(invId)!;
+            return requiresDualApproval(
+              dualPolicy,
+              inv.grandTotalMu,
+              inv.issuerSnapshot?.documentType,
+              inv.currencyCode,
+              defaultCurrencyCode
+            );
+          });
+          if (daInvoiceIds.length > 0) {
+            const [latestApprovals, lineItemRows] = await Promise.all([
+              getLatestInvoiceApprovals(tx, ctx.organization.id, daInvoiceIds),
+              tx
+                .select()
+                .from(schema.invoiceLineItems)
+                .where(
+                  and(
+                    eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+                    inArray(schema.invoiceLineItems.invoiceId, daInvoiceIds)
+                  )
+                )
+                .orderBy(asc(schema.invoiceLineItems.position)),
+            ]);
+            const linesByInvoice = new Map<
+              string,
+              Array<typeof schema.invoiceLineItems.$inferSelect>
+            >();
+            for (const li of lineItemRows) {
+              const bucket = linesByInvoice.get(li.invoiceId);
+              if (bucket) bucket.push(li);
+              else linesByInvoice.set(li.invoiceId, [li]);
+            }
+
+            for (const invId of daInvoiceIds) {
+              const inv = invoiceMap.get(invId)!;
+              const lastEditorUserId = await getLatestInvoiceEditorUserId(
+                tx,
+                ctx.organization.id,
+                invId
+              );
+              const approvalCheck = checkDualApprovalForSend({
+                policy: dualPolicy,
+                invoice: inv,
+                defaultCurrencyCode,
+                lineItems: linesByInvoice.get(invId) ?? [],
+                latestApproval: latestApprovals.get(invId),
+                lastEditorUserId,
+              });
+              if (!approvalCheck.ok) {
+                throw new ApiError(
+                  403,
+                  'dual_approval_required' as ApiErrorCode,
+                  approvalCheck.reason
+                );
+              }
+            }
+          }
         }
       }
 

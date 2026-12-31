@@ -10,13 +10,29 @@ export interface ClientActionLinks {
   disputeUrl: string;
 }
 
+const DEFAULT_ACTION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+
 function getActionSigningSecret(): string {
-  return (
+  const secret =
+    process.env.CLIENT_ACTION_SIGNING_SECRET?.trim() ||
     process.env.RESEND_WEBHOOK_SECRET?.trim() ||
     process.env.BETTER_AUTH_SECRET?.trim() ||
-    process.env.IP_HASH_PEPPER?.trim() ||
-    'egretbill-dev-client-action'
-  );
+    process.env.IP_HASH_PEPPER?.trim();
+
+  const isStrict =
+    (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true') ||
+    process.env.VERCEL_ENV === 'production';
+
+  if (isStrict) {
+    if (!secret || secret.length < 16) {
+      throw new Error(
+        'Client action signing secret (CLIENT_ACTION_SIGNING_SECRET, RESEND_WEBHOOK_SECRET, BETTER_AUTH_SECRET, or IP_HASH_PEPPER) must be configured with at least 16 characters in production.'
+      );
+    }
+    return secret;
+  }
+
+  return secret || 'egretbill-dev-client-action';
 }
 
 export function extractPublicTokenFromHostedUrl(hostedUrl: string): string | null {
@@ -29,25 +45,59 @@ export function extractPublicTokenFromHostedUrl(hostedUrl: string): string | nul
   }
 }
 
-export function signClientAction(
+function computeActionMacHex(
   publicToken: string,
-  action: ClientEmailActionKind
+  action: ClientEmailActionKind,
+  expSec: number
 ): string {
   return createHmac('sha256', getActionSigningSecret())
-    .update(`client_action:${publicToken}:${action}`, 'utf8')
+    .update(`client_action:${publicToken}:${action}:${expSec}`, 'utf8')
     .digest('hex')
-    .slice(0, 16);
+    .slice(0, 32); // 128-bit HMAC
+}
+
+export function signClientAction(
+  publicToken: string,
+  action: ClientEmailActionKind,
+  nowMs: number = Date.now(),
+  ttlSeconds: number = DEFAULT_ACTION_TTL_SECONDS
+): string {
+  const expSec = Math.floor(nowMs / 1000) + Math.max(60, Math.trunc(ttlSeconds));
+  const mac = computeActionMacHex(publicToken, action, expSec);
+  return `${expSec}.${mac}`;
 }
 
 export function verifyClientActionSig(
   publicToken: string,
   action: ClientEmailActionKind,
-  sig: string | null | undefined
+  sig: string | null | undefined,
+  explicitExp?: string | number | null,
+  nowMs: number = Date.now()
 ): boolean {
-  if (!sig || !/^[0-9a-f]{16}$/i.test(sig.trim())) return false;
-  const expected = signClientAction(publicToken, action);
+  if (!sig) return false;
+  const trimmed = sig.trim();
+
+  let expSec: number;
+  let macHex: string;
+
+  const combined = /^(\d{10,13})\.([0-9a-f]{32})$/i.exec(trimmed);
+  if (combined) {
+    expSec = Number(combined[1]);
+    macHex = combined[2].toLowerCase();
+  } else if (explicitExp !== undefined && explicitExp !== null && /^[0-9a-f]{32}$/i.test(trimmed)) {
+    expSec = Number(explicitExp);
+    macHex = trimmed.toLowerCase();
+  } else {
+    return false;
+  }
+
+  if (!Number.isSafeInteger(expSec) || expSec <= Math.floor(nowMs / 1000)) {
+    return false;
+  }
+
+  const expected = computeActionMacHex(publicToken, action, expSec);
   const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(sig.trim().toLowerCase(), 'utf8');
+  const b = Buffer.from(macHex, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -61,8 +111,13 @@ export function buildClientActionLinks(
   }
   const makeUrl = (action: ClientEmailActionKind): string => {
     const u = new URL(safeBase);
+    const sig = signClientAction(publicToken, action);
+    const dotIdx = sig.indexOf('.');
     u.searchParams.set('action', action);
-    u.searchParams.set('sig', signClientAction(publicToken, action));
+    if (dotIdx > 0) {
+      u.searchParams.set('exp', sig.slice(0, dotIdx));
+    }
+    u.searchParams.set('sig', sig);
     return u.toString();
   };
   return {
@@ -77,6 +132,7 @@ function escapeAttr(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 }

@@ -39,6 +39,8 @@ end
 local nextCount = redis.call('INCR', KEYS[1])
 if nextCount == 1 then
   redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
+elseif redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
 end
 redis.call('SET', KEYS[2], '1', 'EX', tonumber(ARGV[3]))
 return {1, nextCount, 0}
@@ -71,12 +73,37 @@ class UpstashQuotaStore implements QuotaStore {
   }
 }
 
+const MAX_MEMORY_QUOTA_ENTRIES = 10_000;
+
 /** In-memory fallback for local development (and best-effort if Upstash isn't configured yet). */
 export class MemoryQuotaStore implements QuotaStore {
   private counts = new Map<string, { value: number; expiresAt: number }>();
   private idem = new Map<string, number>();
 
   constructor(private now: () => number = () => Date.now()) {}
+
+  private pruneIfLarge(nowMs: number): void {
+    if (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      for (const [k, v] of this.counts) {
+        if (v.expiresAt <= nowMs) this.counts.delete(k);
+      }
+      while (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        const oldestKey = this.counts.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.counts.delete(oldestKey);
+      }
+    }
+    if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      for (const [k, exp] of this.idem) {
+        if (exp <= nowMs) this.idem.delete(k);
+      }
+      while (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        const oldestKey = this.idem.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.idem.delete(oldestKey);
+      }
+    }
+  }
 
   private alive(map: Map<string, number>, key: string): boolean {
     const exp = map.get(key);
@@ -99,13 +126,15 @@ export class MemoryQuotaStore implements QuotaStore {
   }
 
   async consume(countKey: string, idemKey: string, limit: number, ttl: number, idemTtl: number): Promise<[number, number, number]> {
+    const nowMs = this.now();
+    this.pruneIfLarge(nowMs);
     const current = this.count(countKey);
     if (this.alive(this.idem, idemKey)) return [1, current, 1];
     if (current >= limit) return [0, current, 0];
     const existing = this.counts.get(countKey);
-    const expiresAt = existing && existing.expiresAt > this.now() ? existing.expiresAt : this.now() + ttl * 1000;
+    const expiresAt = existing && existing.expiresAt > nowMs ? existing.expiresAt : nowMs + ttl * 1000;
     this.counts.set(countKey, { value: current + 1, expiresAt });
-    this.idem.set(idemKey, this.now() + idemTtl * 1000);
+    this.idem.set(idemKey, nowMs + idemTtl * 1000);
     return [1, current + 1, 0];
   }
 
@@ -118,9 +147,15 @@ export class MemoryQuotaStore implements QuotaStore {
   async peek(countKey: string): Promise<number> {
     return this.count(countKey);
   }
+
+  clear(): void {
+    this.counts.clear();
+    this.idem.clear();
+  }
 }
 
 let store: QuotaStore | null = null;
+const fallbackMemoryQuotaStore = new MemoryQuotaStore();
 let warnedNoRedis = false;
 let quotaFallbackCount = 0;
 let lastQuotaFallbackLogMs = 0;
@@ -163,6 +198,7 @@ export function getQuotaStore(): QuotaStore {
 /** For tests. */
 export function setQuotaStore(s: QuotaStore | null): void {
   store = s;
+  fallbackMemoryQuotaStore.clear();
   if (s === null) {
     quotaFallbackCount = 0;
     lastQuotaFallbackLogMs = 0;
@@ -179,20 +215,28 @@ export async function consumeGuestQuota(ipHash: string, contentHash: string, now
   const limit = getEntitlements('guest').pdfLimit!.count;
   const resetsAt = nextUtcMidnightIso(now);
   const { countKey, idemKey } = guestKeys(ipHash, contentHash, utcDay(now));
+  const ttl = secondsUntilUtcMidnight(now);
 
   try {
     const [allowed, used, retry] = await getQuotaStore().consume(
       countKey,
       idemKey,
       limit,
-      secondsUntilUtcMidnight(now),
+      ttl,
       RETRY_GRACE_SECONDS
     );
     return { allowed: allowed === 1, used, limit, remaining: Math.max(0, limit - used), resetsAt, retry: retry === 1 };
   } catch (err) {
-    // Fail open: a counter outage must not take the product down. Guest PDFs are always watermarked anyway.
+    // Bounded per-instance fallback: enforce guest limits in memory when Redis is unavailable.
     recordQuotaFallback('consume', err);
-    return { allowed: true, used: 0, limit, remaining: limit, resetsAt, retry: false };
+    const [allowed, used, retry] = await fallbackMemoryQuotaStore.consume(
+      countKey,
+      idemKey,
+      limit,
+      ttl,
+      RETRY_GRACE_SECONDS
+    );
+    return { allowed: allowed === 1, used, limit, remaining: Math.max(0, limit - used), resetsAt, retry: retry === 1 };
   }
 }
 
@@ -203,6 +247,7 @@ export async function refundGuestQuota(ipHash: string, contentHash: string, now:
     await getQuotaStore().refund(countKey, idemKey);
   } catch (err) {
     recordQuotaFallback('refund', err);
+    await fallbackMemoryQuotaStore.refund(countKey, idemKey);
   }
 }
 
@@ -215,6 +260,7 @@ export async function peekGuestQuota(ipHash: string, now: Date = new Date()): Pr
     used = await getQuotaStore().peek(countKey);
   } catch (err) {
     recordQuotaFallback('peek', err);
+    used = await fallbackMemoryQuotaStore.peek(countKey);
   }
   return { used, limit, remaining: Math.max(0, limit - used), resetsAt: nextUtcMidnightIso(now) };
 }

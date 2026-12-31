@@ -68,6 +68,7 @@ const PUBLIC_CACHED_ROUTES = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  productionBrowserSourceMaps: false,
   compiler: {
     // Keep error, warn, and info so structured server logs like [admin-audit] persist in Vercel logs
     removeConsole:
@@ -282,11 +283,35 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/api/:path*',
-        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
       },
       {
         // Preserve strict sandbox CSP on private user-uploaded logo endpoint (overrides global /:path* CSP)
         source: '/api/v1/logo',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        // Preserve strict sandbox CSP on private invoice attachment download endpoint (overrides global /:path* CSP)
+        source: '/api/v1/invoices/:id/attachments/:attachmentId',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        // Preserve strict sandbox CSP on public portal invoice attachment download endpoint (overrides global /:path* CSP)
+        source: '/api/i/:token/attachments/:attachmentId',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        // Preserve strict sandbox CSP on private expense receipt endpoint (overrides global /:path* CSP)
+        source: '/api/v1/expenses/:id/receipt',
         headers: [
           { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
         ],

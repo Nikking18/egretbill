@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AutopilotLearnedRule } from './db/schema';
+import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from './schemas';
 
 export type AutopilotActionCategory =
   | 'routine_reply_or_reminder'
@@ -75,6 +76,7 @@ export interface PolicyEvaluationInput {
   statedVsComputedMismatch: boolean;
   validEntityFk: boolean;
   draftText?: string;
+  recipientEmail?: string | null;
   triggeredByEmail?: boolean;
   senderAuthStatus?: 'pass' | 'fail' | 'unknown';
   amountMu: number;
@@ -121,15 +123,23 @@ export function evaluateAutopilotGates(
     failedGates.push('gate_2_confidence_below_threshold');
   }
 
-  // Gate 3: Deterministic safety checks (no math mismatch, valid FK, clean tone, email SPF/DKIM/DMARC pass)
+  // Gate 3: Deterministic safety checks (no math mismatch, valid FK, clean tone, email SPF/DKIM/DMARC pass, single-recipient email)
   const toneViolations = lintCollectionTone(input.draftText ?? '');
   const emailAuthFailed =
     Boolean(input.triggeredByEmail) && input.senderAuthStatus !== 'pass';
+  const trimmedRecipient =
+    typeof input.recipientEmail === 'string' ? input.recipientEmail.trim() : '';
+  const invalidRecipientEmail =
+    input.recipientEmail !== undefined &&
+    input.recipientEmail !== null &&
+    trimmedRecipient.length > 0 &&
+    (CONTROL_CHARS_RE.test(input.recipientEmail) || !SINGLE_EMAIL_RE.test(trimmedRecipient));
   if (
     input.statedVsComputedMismatch ||
     !input.validEntityFk ||
     toneViolations.length > 0 ||
-    emailAuthFailed
+    emailAuthFailed ||
+    invalidRecipientEmail
   ) {
     failedGates.push('gate_3_deterministic_checks_failed');
   }

@@ -1,5 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { FREE_CLOUD_LIMITS, getEffectivePlan } from '../entitlements';
+import { CURRENCIES } from '../types';
 import { writeAuditLog } from './audit';
 import { extractAndComputeDraft } from './autopilotExtractor';
 import { enqueueAutopilotJob } from './autopilotJobs';
@@ -8,12 +10,25 @@ import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { sanitizeInboundEmailHtml } from './email';
 import { quantityToMilli, toMinorUnits } from './money';
+import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from './schemas';
 import { generatePublicToken } from './serializers';
 import {
   CANCEL_BEFORE_SEND_DELAY_SECONDS,
   evaluateAutopilotGates,
 } from './trustDial';
-import { CURRENCIES } from '../types';
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidIsoCalendarDate(raw: string): boolean {
+  if (!ISO_DATE_RE.test(raw)) return false;
+  const [y, m, d] = raw.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function stripNullBytes(raw: string): string {
+  return raw.replace(/\u0000/g, '');
+}
 
 export type InboundAliasKind = 'bill' | 'ar';
 export type SenderAuthStatus = 'pass' | 'fail' | 'unknown';
@@ -208,12 +223,27 @@ export interface ParsedInboundRoutingAddress {
 }
 
 function getInboundRoutingSecret(): string {
-  return (
+  const secret =
+    process.env.INBOUND_ROUTING_SECRET?.trim() ||
     process.env.RESEND_WEBHOOK_SECRET?.trim() ||
     process.env.BETTER_AUTH_SECRET?.trim() ||
-    process.env.IP_HASH_PEPPER?.trim() ||
-    'egretbill-dev-inbound'
-  );
+    process.env.IP_HASH_PEPPER?.trim();
+  if (secret) return secret;
+  if (
+    (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL_ENV)) &&
+    !process.env.VITEST
+  ) {
+    throw new Error(
+      'Inbound routing secret is not configured (set INBOUND_ROUTING_SECRET).'
+    );
+  }
+  return 'egretbill-dev-inbound';
+}
+
+function getInboundRoutingSecrets(): string[] {
+  const primary = getInboundRoutingSecret();
+  const prev = process.env.INBOUND_ROUTING_PREVIOUS_SECRET?.trim();
+  return prev && prev !== primary ? [primary, prev] : [primary];
 }
 
 function getAllowedInboundDomains(): string[] {
@@ -239,9 +269,10 @@ function extractBareEmail(address: string): string {
 
 export function computeInboundAliasHmac(
   kind: InboundAliasKind,
-  slug: string
+  slug: string,
+  secretOverride?: string
 ): string {
-  return createHmac('sha256', getInboundRoutingSecret())
+  return createHmac('sha256', secretOverride ?? getInboundRoutingSecret())
     .update(`inbound_alias:${kind}:${slug.toLowerCase()}`, 'utf8')
     .digest('hex')
     .slice(0, 12);
@@ -282,12 +313,13 @@ export function parseInboundRoutingAddress(
     const kind = match[1].toLowerCase() as InboundAliasKind;
     const slug = match[2].toLowerCase();
     const providedHmac = match[3].toLowerCase();
-    const expectedHmac = computeInboundAliasHmac(kind, slug);
-
-    const a = Buffer.from(expectedHmac, 'utf8');
     const b = Buffer.from(providedHmac, 'utf8');
-    if (a.length === b.length && timingSafeEqual(a, b)) {
-      return { kind, slug, hmac: providedHmac, address: bare };
+    for (const secret of getInboundRoutingSecrets()) {
+      const expectedHmac = computeInboundAliasHmac(kind, slug, secret);
+      const a = Buffer.from(expectedHmac, 'utf8');
+      if (a.length === b.length && timingSafeEqual(a, b)) {
+        return { kind, slug, hmac: providedHmac, address: bare };
+      }
     }
   }
   return null;
@@ -324,13 +356,19 @@ export function extractSenderAuthStatus(
     return 'unknown';
   }
 
-  const combined = authResultsValues.join('; ').toLowerCase();
-  const hasFail = /\b(?:spf|dkim|dmarc)=(?:fail|softfail|permerror|temperror)\b/.test(combined);
+  // Only inspect the final receiving MTA's topmost Authentication-Results entry (RFC 8601)
+  // while unfolding RFC 5322 continuation lines (`\r\n ` / `\r\n\t`) so folded headers work
+  // and sender-injected unindented headers cannot upgrade spf=none/neutral to 'pass'.
+  const finalEntry = authResultsValues[0]
+    .split(/\r?\n(?![ \t])/)[0]
+    .replace(/\r?\n[ \t]+/g, ' ')
+    .toLowerCase();
+  const hasFail = /\b(?:spf|dkim|dmarc)=(?:fail|softfail|permerror|temperror)\b/.test(finalEntry);
   if (hasFail) return 'fail';
 
-  const spfPass = /\bspf=pass\b/.test(combined);
-  const dkimPass = /\bdkim=pass\b/.test(combined);
-  const dmarcPass = /\bdmarc=pass\b/.test(combined);
+  const spfPass = /\bspf=pass\b/.test(finalEntry);
+  const dkimPass = /\bdkim=pass\b/.test(finalEntry);
+  const dmarcPass = /\bdmarc=pass\b/.test(finalEntry);
 
   // Fail closed to 'unknown' unless explicit authentication passes are present
   if ((spfPass || dkimPass) && dmarcPass) {
@@ -456,13 +494,34 @@ export async function handleArInboundEmailReply(
     return { handled: false, reason: 'org_not_found' };
   }
 
-  const senderEmail = extractBareEmail(params.from || '');
+  const senderEmail = stripNullBytes(extractBareEmail(params.from || ''));
   const senderAuthStatus = extractSenderAuthStatus(params.headers);
-  const subject = (params.subject || '(no subject)').slice(0, 200);
-  const sanitizedText = (
+  const subject = stripNullBytes(params.subject || '(no subject)')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 200) || '(no subject)';
+  const sanitizedText = stripNullBytes(
     params.text?.trim() ||
-    (params.html ? stripHtmlToPlainText(params.html) : '')
+      (params.html ? stripHtmlToPlainText(params.html) : '')
   ).slice(0, 12_000);
+
+  if (senderAuthStatus === 'fail') {
+    await writeAuditLog({
+      organizationId: org.id,
+      actorType: 'webhook',
+      actorRole: 'system',
+      action: 'autopilot.inbound_sender_auth_failed',
+      entityType: 'inbound_email',
+      entityId: params.emailId,
+      diff: { targetKind: 'ar', senderAuthStatus },
+    });
+    return {
+      handled: false,
+      reason: 'sender_auth_failed',
+      organizationId: org.id,
+      senderAuthStatus,
+    };
+  }
 
   const verification = detectForwardingVerificationEmail({
     from: params.from || '',
@@ -486,16 +545,24 @@ export async function handleArInboundEmailReply(
     };
   }
 
-  // Match open invoices in THIS org by invoice number mentioned in subject OR sender email
+  // Match open invoices in THIS org where senderEmail owns the invoice (snapshot or client record)
   const openInvoices = await db
     .select({
       id: schema.invoices.id,
       invoiceNumber: schema.invoices.invoiceNumber,
       clientId: schema.invoices.clientId,
       clientSnapshot: schema.invoices.clientSnapshot,
+      clientEmail: schema.clients.email,
       reminderEnabled: schema.invoices.reminderEnabled,
     })
     .from(schema.invoices)
+    .leftJoin(
+      schema.clients,
+      and(
+        eq(schema.invoices.clientId, schema.clients.id),
+        eq(schema.clients.organizationId, org.id)
+      )
+    )
     .where(
       and(
         eq(schema.invoices.organizationId, org.id),
@@ -507,17 +574,22 @@ export async function handleArInboundEmailReply(
 
   const subjectUpper = subject.toUpperCase();
   const matched = openInvoices.filter((inv) => {
+    if (!senderEmail) return false;
+    const snapshotEmail = (inv.clientSnapshot?.email || '').trim().toLowerCase();
+    const recordEmail = (inv.clientEmail || '').trim().toLowerCase();
+    const senderMatchesInvoiceClient =
+      snapshotEmail === senderEmail || recordEmail === senderEmail;
+    if (!senderMatchesInvoiceClient) return false;
+
     const numMatch =
       inv.invoiceNumber.trim().length >= 3 &&
       subjectUpper.includes(inv.invoiceNumber.trim().toUpperCase());
-    const emailMatch =
-      Boolean(senderEmail) &&
-      (inv.clientSnapshot?.email || '').trim().toLowerCase() === senderEmail;
-    return numMatch || emailMatch;
+    return numMatch || senderMatchesInvoiceClient;
   });
 
+  const canAutoPause = senderAuthStatus === 'pass';
   const primaryInv = matched[0] ?? null;
-  const pausedInvoiceIds = matched.map((inv) => inv.id);
+  const pausedInvoiceIds = canAutoPause ? matched.map((inv) => inv.id) : [];
 
   const outcome = await db.transaction(async (tx) => {
     if (pausedInvoiceIds.length > 0) {
@@ -551,14 +623,21 @@ export async function handleArInboundEmailReply(
     let thread = existingThreads[0] ?? null;
     if (thread) {
       const keepDisputed = thread.status === 'disputed';
+      const nextPaused = keepDisputed
+        ? true
+        : canAutoPause
+          ? true
+          : thread.autoRemindersPaused;
       [thread] = await tx
         .update(schema.arInboxThreads)
         .set({
           status: keepDisputed ? 'disputed' : 'open',
-          autoRemindersPaused: true,
+          autoRemindersPaused: nextPaused,
           pauseReason: keepDisputed
             ? thread.pauseReason || 'Auto-paused on client email reply'
-            : 'Auto-paused on client email reply',
+            : canAutoPause
+              ? 'Auto-paused on client email reply'
+              : thread.pauseReason,
           lastIntent: thread.lastIntent || 'client_reply',
           lastMessageAt: now,
           updatedAt: now,
@@ -576,8 +655,8 @@ export async function handleArInboundEmailReply(
           subject,
           status: 'open',
           lastIntent: 'client_reply',
-          autoRemindersPaused: true,
-          pauseReason: 'Auto-paused on client email reply',
+          autoRemindersPaused: canAutoPause,
+          pauseReason: canAutoPause ? 'Auto-paused on client email reply' : null,
           lastMessageAt: now,
           createdAt: now,
           updatedAt: now,
@@ -719,13 +798,34 @@ export async function handleBillInboundEmail(
     return { handled: false, reason: 'org_not_found' };
   }
 
-  const senderEmail = extractBareEmail(params.from || '');
+  const senderEmail = stripNullBytes(extractBareEmail(params.from || ''));
   const senderAuthStatus = extractSenderAuthStatus(params.headers);
-  const subject = (params.subject || 'Forwarded invoice draft').slice(0, 200);
-  const sanitizedText = (
+  const subject = stripNullBytes(params.subject || 'Forwarded invoice draft')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 200) || 'Forwarded invoice draft';
+  const sanitizedText = stripNullBytes(
     params.text?.trim() ||
-    (params.html ? stripHtmlToPlainText(params.html) : '')
+      (params.html ? stripHtmlToPlainText(params.html) : '')
   ).slice(0, 12_000);
+
+  if (senderAuthStatus === 'fail') {
+    await writeAuditLog({
+      organizationId: org.id,
+      actorType: 'webhook',
+      actorRole: 'system',
+      action: 'autopilot.inbound_sender_auth_failed',
+      entityType: 'inbound_email',
+      entityId: params.emailId,
+      diff: { targetKind: 'bill', senderAuthStatus },
+    });
+    return {
+      handled: false,
+      reason: 'sender_auth_failed',
+      organizationId: org.id,
+      senderAuthStatus,
+    };
+  }
 
   const verification = detectForwardingVerificationEmail({
     from: params.from || '',
@@ -888,11 +988,15 @@ export async function handleBillInboundEmail(
     .limit(1);
 
   const recipientEmail = (preview.extracted.clientEmail || '').trim().toLowerCase();
+  const hasValidRecipientEmail =
+    Boolean(recipientEmail) &&
+    !CONTROL_CHARS_RE.test(recipientEmail) &&
+    SINGLE_EMAIL_RE.test(recipientEmail);
   let reviewStatus: 'pending' | 'auto_queued' = 'pending';
   let scheduledSendJobId: string | null = null;
   let failedGates: string[] = [];
 
-  if (policy && recipientEmail && recipientEmail.includes('@')) {
+  if (policy && hasValidRecipientEmail) {
     const [savedClient] = await db
       .select({ id: schema.clients.id })
       .from(schema.clients)
@@ -915,6 +1019,15 @@ export async function handleBillInboundEmail(
         )
       );
 
+    const combinedDraftText = [
+      preview.extracted.clientName,
+      preview.extracted.paymentTerms,
+      preview.extracted.notes,
+      ...preview.lineItems.map((li) => li.description),
+    ]
+      .filter(Boolean)
+      .join('\n');
+
     const gate = evaluateAutopilotGates({
       policy,
       moduleName: 'invoice_send',
@@ -924,7 +1037,8 @@ export async function handleBillInboundEmail(
       confidenceBps: preview.confidenceBps,
       statedVsComputedMismatch: preview.statedVsComputedMismatch,
       validEntityFk: preview.lineItems.length > 0 && preview.grandTotalMu > 0,
-      draftText: preview.extracted.notes || '',
+      draftText: combinedDraftText,
+      recipientEmail,
       triggeredByEmail: true,
       senderAuthStatus,
       amountMu: preview.grandTotalMu,
@@ -944,6 +1058,14 @@ export async function handleBillInboundEmail(
 
       const newInvoice = await db.transaction(async (tx) => {
         const scoped = withOrgScope(org.id, tx);
+        const lockedOrg = await scoped.lockOrgForUpdate();
+        const effectivePlan = getEffectivePlan(lockedOrg ?? org, now);
+        if (effectivePlan === 'free') {
+          const invCount = await scoped.countInvoices();
+          if (invCount >= FREE_CLOUD_LIMITS.maxInvoices) {
+            return null;
+          }
+        }
         const nextNum = await scoped.computeNextInvoiceNumber();
         const taxRateBps = Math.round(preview.taxRatePercent * 100);
         const taxRatePpm = Math.round(preview.taxRatePercent * 10_000);
@@ -955,6 +1077,11 @@ export async function handleBillInboundEmail(
             ? profile.defaultCurrencySymbol
             : CURRENCIES.find((c) => c.code === previewCurrency)?.symbol || previewCurrency;
 
+        const safeDueDate =
+          preview.extracted.dueDate && isValidIsoCalendarDate(preview.extracted.dueDate)
+            ? preview.extracted.dueDate
+            : null;
+
         const [createdInv] = await tx
           .insert(schema.invoices)
           .values({
@@ -965,7 +1092,7 @@ export async function handleBillInboundEmail(
             publicToken: generatePublicToken(),
             status: 'Draft',
             issueDate: todayIso,
-            dueDate: preview.extracted.dueDate || null,
+            dueDate: safeDueDate,
             paymentTerms:
               preview.extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
             currencyCode: previewCurrency,
@@ -1020,63 +1147,67 @@ export async function handleBillInboundEmail(
         return createdInv;
       });
 
-      const enq = await enqueueAutopilotJob(db, {
-        organizationId: org.id,
-        jobType: 'delayed_invoice_send',
-        idempotencyKey: `delayed_send:${newInvoice.id}`,
-        payloadJson: {
-          invoiceId: newInvoice.id,
-          draftId: draft.id,
-          to: recipientEmail,
-          appOrigin: origin,
-        },
-        delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
-        workerUrl: `${origin}/api/webhooks/qstash/autopilot-worker`,
-        now,
-      });
+      if (!newInvoice) {
+        failedGates = [...failedGates, 'free_tier_invoice_cap_reached'];
+      } else {
+        const enq = await enqueueAutopilotJob(db, {
+          organizationId: org.id,
+          jobType: 'delayed_invoice_send',
+          idempotencyKey: `delayed_send:${newInvoice.id}`,
+          payloadJson: {
+            invoiceId: newInvoice.id,
+            draftId: draft.id,
+            to: recipientEmail,
+            appOrigin: origin,
+          },
+          delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
+          workerUrl: `${origin}/api/webhooks/qstash/autopilot-worker`,
+          now,
+        });
 
-      reviewStatus = 'auto_queued';
-      scheduledSendJobId = enq.job.id;
+        reviewStatus = 'auto_queued';
+        scheduledSendJobId = enq.job.id;
 
-      await db
-        .update(schema.inboundDrafts)
-        .set({
-          reviewStatus: 'auto_queued',
-          createdInvoiceId: newInvoice.id,
-          scheduledSendJobId: enq.job.id,
-          updatedAt: now,
-        })
-        .where(eq(schema.inboundDrafts.id, draft.id));
+        await db
+          .update(schema.inboundDrafts)
+          .set({
+            reviewStatus: 'auto_queued',
+            createdInvoiceId: newInvoice.id,
+            scheduledSendJobId: enq.job.id,
+            updatedAt: now,
+          })
+          .where(eq(schema.inboundDrafts.id, draft.id));
 
-      const auditRow = await writeAuditLog({
-        organizationId: org.id,
-        actorType: 'webhook',
-        actorRole: 'system',
-        action: 'autopilot.inbound_bill_auto_queued',
-        entityType: 'autopilot_job',
-        entityId: enq.job.id,
-        diff: {
-          draftId: draft.id,
-          invoiceId: newInvoice.id,
-          grandTotalMu: preview.grandTotalMu,
-          senderAuthStatus,
-        },
-      });
+        const auditRow = await writeAuditLog({
+          organizationId: org.id,
+          actorType: 'webhook',
+          actorRole: 'system',
+          action: 'autopilot.inbound_bill_auto_queued',
+          entityType: 'autopilot_job',
+          entityId: enq.job.id,
+          diff: {
+            draftId: draft.id,
+            invoiceId: newInvoice.id,
+            grandTotalMu: preview.grandTotalMu,
+            senderAuthStatus,
+          },
+        });
 
-      await db.insert(schema.agentActions).values({
-        organizationId: org.id,
-        actionType: 'invoice.delayed_send_queued',
-        entityType: 'autopilot_job',
-        entityId: enq.job.id,
-        trustMode: 'autopilot',
-        confidenceBps: preview.confidenceBps,
-        reasoning: 'All 6 Trust Dial gates passed; queued invoice with 10-minute Cancel-Before-Send safety window.',
-        evidenceRefsJson: { draftId: draft.id, invoiceId: newInvoice.id, senderAuthStatus },
-        undoPayloadJson: { jobId: enq.job.id, cancelWindow: true },
-        auditLogId: auditRow.id,
-        status: 'queued',
-        createdAt: now,
-      });
+        await db.insert(schema.agentActions).values({
+          organizationId: org.id,
+          actionType: 'invoice.delayed_send_queued',
+          entityType: 'autopilot_job',
+          entityId: enq.job.id,
+          trustMode: 'autopilot',
+          confidenceBps: preview.confidenceBps,
+          reasoning: 'All 6 Trust Dial gates passed; queued invoice with 10-minute Cancel-Before-Send safety window.',
+          evidenceRefsJson: { draftId: draft.id, invoiceId: newInvoice.id, senderAuthStatus },
+          undoPayloadJson: { jobId: enq.job.id, cancelWindow: true },
+          auditLogId: auditRow.id,
+          status: 'queued',
+          createdAt: now,
+        });
+      }
     }
   }
 

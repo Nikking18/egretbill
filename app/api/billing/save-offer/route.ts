@@ -9,6 +9,7 @@ import {
 } from '../../../../lib/billing/retention';
 import { writeAuditLog } from '../../../../lib/server/audit';
 import { getDb } from '../../../../lib/server/db';
+import { withOrgScope } from '../../../../lib/server/db/orgScope';
 import * as schema from '../../../../lib/server/db/schema';
 import {
   ApiError,
@@ -39,50 +40,63 @@ export async function POST(req: Request) {
       req,
     });
 
-    const subscriptionId = ctx.organization.billingSubscriptionId;
-    if (!subscriptionId || ctx.organization.subscriptionStatus === 'canceled') {
-      throw new ApiError(400, 'no_active_subscription', 'No active paid subscription found.');
-    }
-
-    if (ctx.organization.subscriptionStatus === 'past_due') {
-      throw new ApiError(
-        409,
-        'conflict',
-        'Please update your payment method before claiming a retention discount.',
-        { reason: 'subscription_past_due' }
-      );
-    }
-
-    const isInFreeTrial = ctx.organization.subscriptionStatus === 'trialing';
-    if (isInFreeTrial) {
-      throw new ApiError(
-        409,
-        'save_offer_trial_only',
-        'This retention offer is reserved for paid subscriptions after your free trial ends. Cancel anytime before Day 7 to pay $0.'
-      );
-    }
-
     const provider = getBillingProvider();
     if (!provider.isConfigured()) {
       throw new ApiError(503, 'billing_unavailable', 'Billing service is currently unavailable.');
     }
 
-    if (ctx.organization.billingProvider !== provider.providerName) {
-      throw new ApiError(
-        400,
-        'no_active_subscription',
-        'No active Dodo Payments subscription found.'
-      );
-    }
-
-    const spec = getSaveOfferSpec(ctx.organization.billingInterval);
     const db = getDb();
     const now = new Date();
 
-    // Phase 1: Acquire advisory lock, prune expired PENDING: spots, reserve spot, commit BEFORE Dodo HTTP.
+    // Phase 1: Acquire advisory lock + org row lock, verify live status & interval, reserve spot, commit BEFORE Dodo HTTP.
     const reservation = await db.transaction(async (tx) => {
       await lockSaveOfferAllocation(tx);
       await pruneStalePendingSaveOffers(tx, now);
+
+      const lockedOrg = await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
+      if (!lockedOrg) {
+        throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+
+      const subscriptionId = lockedOrg.billingSubscriptionId;
+      if (!subscriptionId || lockedOrg.subscriptionStatus === 'canceled') {
+        throw new ApiError(400, 'no_active_subscription', 'No active paid subscription found.');
+      }
+
+      if (lockedOrg.subscriptionStatus === 'past_due') {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Please update your payment method before claiming a retention discount.',
+          { reason: 'subscription_past_due' }
+        );
+      }
+
+      if (lockedOrg.subscriptionStatus === 'trialing') {
+        throw new ApiError(
+          409,
+          'save_offer_trial_only',
+          'This retention offer is reserved for paid subscriptions after your free trial ends. Cancel anytime before Day 7 to pay $0.'
+        );
+      }
+
+      if (lockedOrg.billingProvider !== provider.providerName) {
+        throw new ApiError(
+          400,
+          'no_active_subscription',
+          'No active Dodo Payments subscription found.'
+        );
+      }
+
+      if (lockedOrg.billingInterval !== 'month' && lockedOrg.billingInterval !== 'year') {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Active subscription billing interval is missing. Please contact support.'
+        );
+      }
+
+      const spec = getSaveOfferSpec(lockedOrg.billingInterval);
 
       const [existingClaim] = await tx
         .select({
@@ -136,9 +150,14 @@ export async function POST(req: Request) {
 
       return {
         id: inserted.id,
+        subscriptionId,
+        spec,
+        cancelAtPeriodEnd: lockedOrg.cancelAtPeriodEnd,
         spotsRemaining: Math.max(0, SAVE_OFFER_GLOBAL_CAP - (totalClaimed + 1)),
       };
     });
+
+    const { subscriptionId, spec } = reservation;
 
     // Phase 2: Call Dodo outside all Postgres locks/transactions.
     try {
@@ -162,7 +181,7 @@ export async function POST(req: Request) {
     }
 
     let cancelResumeFailed = false;
-    if (ctx.organization.cancelAtPeriodEnd) {
+    if (reservation.cancelAtPeriodEnd) {
       try {
         await provider.cancelSubscriptionAtPeriodEnd({
           subscriptionId,

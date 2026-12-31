@@ -17,13 +17,24 @@ export interface WriteAuditLogInput {
 }
 
 const SENSITIVE_KEY_RE =
-  /(secret|token|password|authorization|cookie|api[-_]?key|magic[-_]?link|webhook[-_]?key|signature|cvv|routing|account[-_]?number|plaid[-_]?access|ciphertext|blind[-_]?index|w9[-_]?|(?:^|[^a-zA-Z0-9])(?:pan|tin|ssn|ein|w9|dek)(?:$|[^a-zA-Z0-9]))/i;
+  /(secret|token|password|authorization|cookie|api[-_]?key|magic[-_]?link|webhook[-_]?key|signature|cvv|routing|account[-_]?number|plaid[-_]?access|ciphertext|blind[-_]?index|w9[-_]?|iban|bank[-_]?account|tax[-_]?id|stripe|(?:raw|email|html|text)[-_]?body|raw[-_]?email|(?:pre)?signed[-_]?url|download[-_]?url|confirmation[-_]?url|verify[-_]?url|statement[-_]?url|(?:^|[^a-zA-Z0-9])(?:pan|tin|ssn|ein|w9|dek|body)(?:$|[^a-zA-Z0-9]))/i;
 // Case-sensitive camelCase detection: catches panNumber/cardPan/w9Form/vendorTin/encryptedDek without matching company/continue/panel/japan/expanded.
 const CAMEL_PAN_KEY_RE =
   /(?:^|[^a-zA-Z0-9])(?:pan|tin|ssn|ein|w9|dek)[A-Z0-9]|[a-z0-9](?:Pan|PAN|Tin|TIN|Ssn|SSN|Ein|EIN|W9|Dek|DEK)(?:$|[^a-zA-Z0-9]|[A-Z])/;
 
 export function isSensitiveAuditKey(key: string): boolean {
   return SENSITIVE_KEY_RE.test(key) || CAMEL_PAN_KEY_RE.test(key);
+}
+
+function scrubSensitiveString(raw: string): string {
+  const scrubbed = raw
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^/@\s:]+):([^/@\s]+)@/gi, '$1[REDACTED]:[REDACTED]@')
+    .replace(
+      /([?&](?:token|sig|signature|code|api_key|apikey|access_token|secret|password|X-Amz-Signature)=)[^&\s#]+/gi,
+      '$1[REDACTED]'
+    );
+  return scrubbed.length > 500 ? `${scrubbed.slice(0, 500)}…` : scrubbed;
 }
 
 /**
@@ -33,7 +44,7 @@ export function redactAuditDiff(value: unknown, depth = 0): unknown {
   if (depth > 4) return '[Truncated]';
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') {
-    return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+    return scrubSensitiveString(value);
   }
   if (typeof value === 'number' || typeof value === 'boolean') {
     return value;

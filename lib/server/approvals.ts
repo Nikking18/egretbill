@@ -14,6 +14,7 @@ export interface InvoiceApprovalSummary {
   grandTotalMu?: number;
   approvalFingerprint?: string;
   auditLogId: string;
+  lastEditorUserId?: string | null;
 }
 
 export type ApprovalFingerprintInvoice = {
@@ -141,9 +142,17 @@ export function isInvoiceApprovalValid(
   );
 }
 
+const INVOICE_EDIT_AUDIT_ACTIONS = new Set([
+  'invoice.created',
+  'invoice.updated',
+  'invoice.payment_updated',
+  'invoice.status_updated',
+]);
+
 /**
  * Resolves the most recent `invoice.approved` audit log entry for each requested
- * invoice ID within a single organization. Zero extra schema migrations needed.
+ * invoice ID within a single organization, along with the latest substantive editor
+ * user ID (`lastEditorUserId`) for self-approval enforcement. Zero extra schema migrations needed.
  */
 export async function getLatestInvoiceApprovals(
   executor: DbOrTx,
@@ -157,6 +166,7 @@ export async function getLatestInvoiceApprovals(
     .select({
       id: schema.auditLogs.id,
       entityId: schema.auditLogs.entityId,
+      action: schema.auditLogs.action,
       actorUserId: schema.auditLogs.actorUserId,
       actorRole: schema.auditLogs.actorRole,
       diffJson: schema.auditLogs.diffJson,
@@ -170,14 +180,34 @@ export async function getLatestInvoiceApprovals(
       and(
         eq(schema.auditLogs.organizationId, organizationId),
         eq(schema.auditLogs.entityType, 'invoice'),
-        eq(schema.auditLogs.action, 'invoice.approved'),
+        inArray(schema.auditLogs.action, [
+          'invoice.approved',
+          'invoice.created',
+          'invoice.updated',
+          'invoice.payment_updated',
+          'invoice.status_updated',
+        ]),
         inArray(schema.auditLogs.entityId, [...invoiceIds])
       )
     )
     .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id));
 
+  const latestApprovalRows = new Map<string, (typeof rows)[number]>();
+  const latestEditorIds = new Map<string, string | null>();
+
   for (const row of rows) {
-    if (result.has(row.entityId)) continue;
+    if (row.action === 'invoice.approved') {
+      if (!latestApprovalRows.has(row.entityId)) {
+        latestApprovalRows.set(row.entityId, row);
+      }
+    } else if (INVOICE_EDIT_AUDIT_ACTIONS.has(row.action)) {
+      if (!latestEditorIds.has(row.entityId)) {
+        latestEditorIds.set(row.entityId, row.actorUserId ?? null);
+      }
+    }
+  }
+
+  for (const [entityId, row] of latestApprovalRows) {
     const diff =
       row.diffJson && typeof row.diffJson === 'object'
         ? (row.diffJson as Record<string, unknown>)
@@ -203,8 +233,8 @@ export async function getLatestInvoiceApprovals(
         ? diff.approvalFingerprint.trim()
         : undefined;
 
-    result.set(row.entityId, {
-      invoiceId: row.entityId,
+    result.set(entityId, {
+      invoiceId: entityId,
       approvedAt: row.createdAt.toISOString(),
       approvedByUserId: row.actorUserId ?? null,
       approvedByName,
@@ -213,6 +243,7 @@ export async function getLatestInvoiceApprovals(
       ...(grandTotalMu !== undefined ? { grandTotalMu } : {}),
       ...(approvalFingerprint !== undefined ? { approvalFingerprint } : {}),
       auditLogId: row.id,
+      lastEditorUserId: latestEditorIds.get(entityId) ?? null,
     });
   }
 

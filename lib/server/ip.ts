@@ -1,18 +1,47 @@
 import { createHmac } from 'node:crypto';
+import { isIP } from 'node:net';
+
+function nonEmptyHeader(headers: Headers, name: string): string {
+  const raw = headers.get(name);
+  return raw ? raw.trim() : '';
+}
 
 /**
  * Read the visitor's IP from headers set by the hosting edge.
- * On Vercel, `x-vercel-forwarded-for` is overwritten by Vercel's edge and cannot be spoofed by the client.
+ * On Vercel (`VERCEL === '1'`), `x-vercel-forwarded-for` and `x-real-ip` are set by Vercel's edge
+ * and cannot be spoofed by the client, while `x-forwarded-for` is ignored.
  */
 export function clientIp(headers: Headers): string {
-  const forwarded = process.env.VERCEL === '1' ? null : headers.get('x-forwarded-for');
-  const raw =
-    headers.get('x-vercel-forwarded-for') ??
-    headers.get('x-real-ip') ??
-    forwarded ??
-    '';
-  const first = raw.split(',')[0]?.trim() ?? '';
-  return normalizeIp(first || '0.0.0.0');
+  const isVercelEdge = process.env.VERCEL === '1';
+  const allowTestVercelHeader =
+    process.env.NODE_ENV !== 'production' && process.env.VERCEL !== '0';
+
+  const vercelHeader =
+    isVercelEdge || allowTestVercelHeader
+      ? nonEmptyHeader(headers, 'x-vercel-forwarded-for')
+      : '';
+  const realIpHeader = nonEmptyHeader(headers, 'x-real-ip');
+  const forwardedHeader = isVercelEdge ? '' : nonEmptyHeader(headers, 'x-forwarded-for');
+
+  let candidate = '';
+  if (vercelHeader) {
+    candidate = vercelHeader.split(',')[0]?.trim() ?? '';
+  } else if (realIpHeader && (isVercelEdge || process.env.NODE_ENV !== 'production' || Boolean(process.env.TRUSTED_PROXY_HOPS))) {
+    candidate = realIpHeader.split(',')[0]?.trim() ?? '';
+  } else if (forwardedHeader) {
+    const hops = forwardedHeader
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const trustedHops = Number(process.env.TRUSTED_PROXY_HOPS ?? 0);
+    if (Number.isInteger(trustedHops) && trustedHops > 0 && hops.length >= trustedHops) {
+      candidate = hops[hops.length - trustedHops] ?? '';
+    } else if (process.env.NODE_ENV !== 'production') {
+      candidate = hops[0] ?? '';
+    }
+  }
+
+  return normalizeIp(candidate || '0.0.0.0');
 }
 
 /** Expand a (possibly compressed) IPv6 address into 8 hextets. Returns null if invalid. */
@@ -52,16 +81,19 @@ function expandIPv6(ip: string): string[] | null {
  */
 export function normalizeIp(ip: string): string {
   const trimmed = ip.trim().replace(/^\[|\]$/g, '');
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed)) return trimmed;
+  if (!trimmed) return '0.0.0.0';
+
+  if (isIP(trimmed) === 4) return trimmed;
 
   const groups = expandIPv6(trimmed);
-  if (!groups) return trimmed.toLowerCase();
+  if (!groups) return '0.0.0.0';
 
   // IPv4-mapped
   if (groups.slice(0, 5).every((g) => g === '0000') && groups[5] === 'ffff') {
     const a = parseInt(groups[6], 16);
     const b = parseInt(groups[7], 16);
-    return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`;
+    const mapped = `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`;
+    return isIP(mapped) === 4 ? mapped : '0.0.0.0';
   }
 
   return `${groups.slice(0, 4).join(':')}::/64`;
@@ -90,7 +122,9 @@ function pepper(): string {
   if (p && p.length >= 16) return p;
 
   const isStrict =
-    process.env.VERCEL_ENV === 'production' || process.env.IP_HASH_STRICT === 'true';
+    process.env.VERCEL_ENV === 'production' ||
+    process.env.IP_HASH_STRICT === 'true' ||
+    (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true');
   if (isStrict) {
     throw new Error(
       'IP_HASH_PEPPER must be set to a random secret of at least 16 characters in production.'

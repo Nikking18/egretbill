@@ -144,7 +144,7 @@ describe('orgScope multi-tenant isolation & REST API routes', () => {
     const logoGetRes = await GET_LOGO(new Request('http://localhost/api/v1/logo'));
     expect(logoGetRes.status).toBe(200);
     expect(logoGetRes.headers.get('content-type')).toBe('image/png');
-    expect(logoGetRes.headers.get('cache-control')).toBe('private, max-age=3600');
+    expect(logoGetRes.headers.get('cache-control')).toBe('private, no-store');
 
     const createClientRes = await CREATE_CLIENT(
       jsonReq('http://localhost/api/v1/clients', 'POST', {

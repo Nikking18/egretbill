@@ -428,17 +428,7 @@ export async function convertTimeEntriesToInvoice(
 
     const defaultProfile = await scoped.getDefaultProfile();
     const prefix = (defaultProfile?.invoiceNumberPrefix || 'INV-').trim() || 'INV-';
-    const existingNums = await tx
-      .select({ invoiceNumber: schema.invoices.invoiceNumber })
-      .from(schema.invoices)
-      .where(eq(schema.invoices.organizationId, ctx.organization.id));
-    const taken = new Set(existingNums.map((r) => r.invoiceNumber));
-    let seq = existingNums.length + 1;
-    let invoiceNumber = `${prefix}${String(seq).padStart(3, '0')}`;
-    while (taken.has(invoiceNumber)) {
-      seq += 1;
-      invoiceNumber = `${prefix}${String(seq).padStart(3, '0')}`;
-    }
+    const invoiceNumber = await scoped.computeNextInvoiceNumber(prefix);
 
     const lineSpecs: Array<{
       description: string;

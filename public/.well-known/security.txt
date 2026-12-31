@@ -2,4 +2,4 @@ Contact: mailto:support@egretbill.com
 Expires: 2027-12-22T00:00:00.000Z
 Preferred-Languages: en, de
 Canonical: https://www.egretbill.com/.well-known/security.txt
-Policy: https://www.egretbill.com/dpa
+Policy: https://www.egretbill.com/security

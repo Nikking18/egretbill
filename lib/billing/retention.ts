@@ -129,7 +129,7 @@ export interface SaveOfferStatus {
   claimed: boolean;
   spotsRemaining: number;
   totalCap: number;
-  code: string;
+  code: string | null;
   discountPercent: number;
   cycles: number;
   label: string;
@@ -176,7 +176,7 @@ export async function getSaveOfferStatus(
     claimed,
     spotsRemaining,
     totalCap: SAVE_OFFER_GLOBAL_CAP,
-    code: spec.code,
+    code: eligible ? spec.code : null,
     discountPercent: spec.discountPercent,
     cycles: spec.cycles,
     label: spec.label,

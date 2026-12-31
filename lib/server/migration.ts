@@ -9,6 +9,7 @@ import type { InvoiceLanguage, LineItem, PdfTemplateStyle } from '../types';
 import { getDb } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
+import { ApiError } from './http';
 import {
   decodeLogoDataUrl,
   makeLogoStorageKey,
@@ -23,6 +24,7 @@ import {
 } from './money';
 import { computeNetPayableMu } from './payments';
 import {
+  isValidIsoCalendarDate,
   sanitizeSafeUrl,
   type MigrationClientInput,
   type MigrationImportInput,
@@ -37,10 +39,9 @@ import {
   resolveCurrencySymbol,
 } from './serializers';
 import type { OrgContext } from './session';
-import { validateAndSanitizeEstimateSignature } from './signatures';
+import { validateAndSanitizeEstimateSignature, type ValidatedEstimateSignature } from './signatures';
 import { getObjectStorage } from './storage';
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
 const ACCENT_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,14}-?$/;
@@ -252,19 +253,20 @@ function validCurrencyCode(raw: string | undefined): string | null {
 }
 
 function resolveIssueDate(inv: MigrationInvoiceInput, now: Date): string {
-  if (inv.date && ISO_DATE_RE.test(inv.date.trim())) {
-    return inv.date.trim();
+  const trimmedDate = (inv.date ?? '').trim();
+  if (trimmedDate && isValidIsoCalendarDate(trimmedDate)) {
+    return trimmedDate;
   }
   if (inv.createdAt) {
     const candidate = inv.createdAt.trim().slice(0, 10);
-    if (ISO_DATE_RE.test(candidate)) return candidate;
+    if (isValidIsoCalendarDate(candidate)) return candidate;
   }
   return now.toISOString().slice(0, 10);
 }
 
 function resolveDueDate(inv: MigrationInvoiceInput): string | null {
   const trimmed = (inv.dueDate ?? '').trim();
-  return ISO_DATE_RE.test(trimmed) ? trimmed : null;
+  return isValidIsoCalendarDate(trimmed) ? trimmed : null;
 }
 
 export async function runMigrationImport(
@@ -299,11 +301,51 @@ export async function runMigrationImport(
       await storage.put(key, sanitizedPng, 'image/png');
       uploadedLogoKey = key;
     } catch (err) {
-      warnings.push(
-        err instanceof Error
-          ? `Could not import business logo: ${err.message}`
-          : 'Could not import business logo; all other data was imported.'
-      );
+      if (err instanceof ApiError) {
+        warnings.push(`Could not import business logo: ${err.message}`);
+      } else {
+        console.error('[migration] logo import error:', err);
+        warnings.push('Could not import business logo; all other data was imported.');
+      }
+    }
+  }
+
+  // Pre-transaction signature sanitization (avoids holding lockOrgForUpdate during sharp decode)
+  const preValidatedSignatures = new Map<
+    number,
+    { approvedAt: Date; sig: ValidatedEstimateSignature }
+  >();
+  for (let idx = 0; idx < payload.invoices.length; idx += 1) {
+    const inv = payload.invoices[idx];
+    if (!inv.estimateApprovedAt) continue;
+    const parsedApproved = new Date(inv.estimateApprovedAt);
+    if (Number.isNaN(parsedApproved.getTime())) continue;
+    const approverCandidate =
+      inv.estimateApprovedBy?.trim() ||
+      (inv.estimateSignatureType !== 'drawn'
+        ? inv.estimateSignatureData?.trim()
+        : '') ||
+      '';
+    if (!approverCandidate) continue;
+    try {
+      const validatedSig = await validateAndSanitizeEstimateSignature({
+        approverName: approverCandidate,
+        signatureType: inv.estimateSignatureType ?? undefined,
+        signatureData: inv.estimateSignatureData ?? undefined,
+        signerTitle: inv.estimateSignerTitle ?? undefined,
+      });
+      preValidatedSignatures.set(idx, { approvedAt: parsedApproved, sig: validatedSig });
+    } catch (sigErr) {
+      if (sigErr instanceof ApiError) {
+        warnings.push(
+          `Skipped invalid signature data on imported ${inv.invoiceNumber ?? 'document'}: ${sigErr.message}`
+        );
+      } else {
+        console.error('[migration] signature validation error:', sigErr);
+        warnings.push(
+          `Skipped invalid signature data on imported ${inv.invoiceNumber ?? 'document'}: invalid signature`
+        );
+      }
     }
   }
 
@@ -687,7 +729,8 @@ export async function runMigrationImport(
         defaultProfile?.defaultCurrencySymbol || '$'
       );
 
-      for (const inv of payload.invoices as MigrationInvoiceInput[]) {
+      for (let invIdx = 0; invIdx < payload.invoices.length; invIdx += 1) {
+        const inv = payload.invoices[invIdx] as MigrationInvoiceInput;
         const rawNumber = (inv.invoiceNumber ?? '').trim() || 'INV-0001';
         const extId =
           inv.id?.trim() ||
@@ -771,44 +814,16 @@ export async function runMigrationImport(
             ? { ...baseSnapshot, agreementAcceptedAt: validAgreementAcceptedAt }
             : baseSnapshot;
 
-        let estimateApprovedAt: Date | null = null;
-        let estimateApprovedBy: string | null = null;
-        let estimateSignatureType: 'typed' | 'drawn' | null = null;
-        let estimateSignatureData: string | null = null;
-        let estimateSignerTitle: string | null = null;
-
-        if (inv.estimateApprovedAt) {
-          const parsedApproved = new Date(inv.estimateApprovedAt);
-          if (!Number.isNaN(parsedApproved.getTime())) {
-            const approverCandidate =
-              inv.estimateApprovedBy?.trim() ||
-              (inv.estimateSignatureType !== 'drawn'
-                ? inv.estimateSignatureData?.trim()
-                : '') ||
-              '';
-            if (approverCandidate) {
-              try {
-                const validatedSig = await validateAndSanitizeEstimateSignature({
-                  approverName: approverCandidate,
-                  signatureType: inv.estimateSignatureType ?? undefined,
-                  signatureData: inv.estimateSignatureData ?? undefined,
-                  signerTitle: inv.estimateSignerTitle ?? undefined,
-                });
-                estimateApprovedAt = parsedApproved;
-                estimateApprovedBy = validatedSig.approverName;
-                estimateSignatureType = validatedSig.signatureType;
-                estimateSignatureData = validatedSig.signatureData;
-                estimateSignerTitle = validatedSig.signerTitle;
-              } catch (sigErr) {
-                warnings.push(
-                  `Skipped invalid signature data on imported ${inv.invoiceNumber ?? 'document'}: ${
-                    sigErr instanceof Error ? sigErr.message : 'invalid signature'
-                  }`
-                );
-              }
-            }
-          }
-        }
+        const preSig = preValidatedSignatures.get(invIdx);
+        const estimateApprovedAt: Date | null = preSig ? preSig.approvedAt : null;
+        const estimateApprovedBy: string | null = preSig ? preSig.sig.approverName : null;
+        const estimateSignatureType: 'typed' | 'drawn' | null = preSig
+          ? preSig.sig.signatureType
+          : null;
+        const estimateSignatureData: string | null = preSig
+          ? preSig.sig.signatureData
+          : null;
+        const estimateSignerTitle: string | null = preSig ? preSig.sig.signerTitle : null;
 
         const normalizedLines: LineItem[] = (inv.lineItems ?? []).map((li, idx) => ({
           id: li.id || `line-${idx}`,

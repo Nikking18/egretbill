@@ -1,5 +1,5 @@
 import { auth as clerkAuth, currentUser as clerkCurrentUser } from '@clerk/nextjs/server';
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { ensurePersonalWorkspace, getAuth, SESSION_COOKIE_PREFIX } from '../auth';
 import {
   getEffectivePlan,
@@ -115,7 +115,7 @@ async function resolveOrProvisionClerkUser(clerkUserId: string) {
         return null;
       }
       const verifiedEmail = extractVerifiedClerkEmail(cUser);
-      if (!verifiedEmail) {
+      if (!verifiedEmail || verifiedEmail !== existing.email.trim().toLowerCase()) {
         return null;
       }
       const [verifiedRow] = await db
@@ -125,7 +125,12 @@ async function resolveOrProvisionClerkUser(clerkUserId: string) {
           ...(existing.clerkUserId ? {} : { clerkUserId }),
           updatedAt: new Date(),
         })
-        .where(eq(schema.user.id, existing.id))
+        .where(
+          and(
+            eq(schema.user.id, existing.id),
+            or(isNull(schema.user.clerkUserId), eq(schema.user.clerkUserId, clerkUserId))
+          )
+        )
         .returning({
           id: schema.user.id,
           email: schema.user.email,
@@ -179,7 +184,7 @@ async function resolveOrProvisionClerkUser(clerkUserId: string) {
       clerkUserId: schema.user.clerkUserId,
     })
     .from(schema.user)
-    .where(eq(schema.user.email, primaryEmail))
+    .where(sql`lower(${schema.user.email}) = ${primaryEmail}`)
     .limit(1);
 
   if (byEmail) {
@@ -196,7 +201,14 @@ async function resolveOrProvisionClerkUser(clerkUserId: string) {
         image: byEmail.image || imageUrl,
         updatedAt: now,
       })
-      .where(eq(schema.user.id, byEmail.id))
+      .where(
+        and(
+          eq(schema.user.id, byEmail.id),
+          byEmail.clerkUserId
+            ? eq(schema.user.clerkUserId, clerkUserId)
+            : isNull(schema.user.clerkUserId)
+        )
+      )
       .returning({
         id: schema.user.id,
         email: schema.user.email,
@@ -206,6 +218,10 @@ async function resolveOrProvisionClerkUser(clerkUserId: string) {
         trialClaimedAt: schema.user.trialClaimedAt,
         activeOrganizationId: schema.user.activeOrganizationId,
       });
+
+    if (!linked) {
+      return null;
+    }
 
     await ensurePersonalWorkspace({
       id: linked.id,
@@ -242,7 +258,12 @@ async function resolveOrProvisionClerkUser(clerkUserId: string) {
       clerkUserId: schema.user.clerkUserId,
     })
     .from(schema.user)
-    .where(or(eq(schema.user.clerkUserId, clerkUserId), eq(schema.user.email, primaryEmail)))
+    .where(
+      or(
+        eq(schema.user.clerkUserId, clerkUserId),
+        sql`lower(${schema.user.email}) = ${primaryEmail}`
+      )
+    )
     .limit(1);
 
   if (!created) return null;

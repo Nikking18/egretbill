@@ -312,6 +312,55 @@ function sanitizeClientSafeUrl(
   }
 }
 
+const SAFE_RASTER_LOGO_DATA_URI_RE =
+  /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/i;
+const MAX_BACKUP_LOGO_DATA_URI_CHARS = 2_900_000;
+const SAFE_RELATIVE_LOGO_URL_RE = /^\/api\/v1\/logo(?:\?[A-Za-z0-9_=&.-]*)?$/;
+
+function sanitizeBackupLogoDataUri(raw: unknown): { value: string; stripped: boolean } {
+  if (typeof raw !== 'string') return { value: '', stripped: false };
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: '', stripped: false };
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return { value: '', stripped: true };
+  const compact = trimmed.replace(/\s+/g, '');
+  if (compact.length > MAX_BACKUP_LOGO_DATA_URI_CHARS) {
+    return { value: '', stripped: true };
+  }
+  if (!SAFE_RASTER_LOGO_DATA_URI_RE.test(compact)) {
+    return { value: '', stripped: true };
+  }
+  return { value: compact, stripped: false };
+}
+
+function sanitizeBackupLogoUrl(raw: unknown): { value: string | null; stripped: boolean } {
+  if (raw === null || raw === undefined) return { value: null, stripped: false };
+  if (typeof raw !== 'string') return { value: null, stripped: true };
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: null, stripped: false };
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return { value: null, stripped: true };
+  if (SAFE_RELATIVE_LOGO_URL_RE.test(trimmed) && trimmed.length <= 500) {
+    return { value: trimmed, stripped: false };
+  }
+  if (/^data:/i.test(trimmed)) {
+    const dataCheck = sanitizeBackupLogoDataUri(trimmed);
+    return { value: dataCheck.value || null, stripped: dataCheck.stripped };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      Boolean(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      return { value: parsed.toString().slice(0, 500), stripped: false };
+    }
+    return { value: null, stripped: true };
+  } catch {
+    return { value: null, stripped: true };
+  }
+}
+
 function isFiniteNonNeg(val: unknown): val is number {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0 && val <= 1e11;
 }
@@ -357,6 +406,14 @@ export function sanitizeBackupPayload(raw: unknown): BackupSanitizationResult {
       if (payLinkCheck.stripped) {
         warnings.push('Cleared an invalid default payment link from the imported business profile.');
       }
+      const logoDataCheck = sanitizeBackupLogoDataUri(bp.logoBase64);
+      if (logoDataCheck.stripped) {
+        warnings.push('Cleared an invalid or unsupported logo image from the imported business profile.');
+      }
+      const logoUrlCheck = sanitizeBackupLogoUrl(bp.logoUrl);
+      if (logoUrlCheck.stripped) {
+        warnings.push('Cleared an invalid logo URL from the imported business profile.');
+      }
 
       const rawCurrency = safeStr(bp.defaultCurrency, 10).trim().toUpperCase();
       const defaultCurrency = CURRENCY_RE.test(rawCurrency) ? rawCurrency : 'USD';
@@ -379,8 +436,8 @@ export function sanitizeBackupPayload(raw: unknown): BackupSanitizationResult {
         website: webCheck.value.slice(0, 300),
         address: safeStr(bp.address, 1000),
         taxId: safeStr(bp.taxId, 80),
-        logoBase64: typeof bp.logoBase64 === 'string' ? bp.logoBase64 : '',
-        logoUrl: typeof bp.logoUrl === 'string' ? bp.logoUrl.slice(0, 500) : null,
+        logoBase64: logoDataCheck.value,
+        logoUrl: logoUrlCheck.value,
         defaultCurrency,
         defaultCurrencySymbol:
           safeStr(bp.defaultCurrencySymbol, 8) ||

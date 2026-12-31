@@ -16,6 +16,34 @@ import type {
 } from './provider';
 import { getBillingProvider } from './dodo';
 
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
+
+function parseDetachedSubscriptionMetadata(metadataText: string | null | undefined): {
+  detachedSubId: string | null;
+  detachedAt: Date | null;
+} {
+  if (!metadataText || !metadataText.trim()) {
+    return { detachedSubId: null, detachedAt: null };
+  }
+  try {
+    const parsed = JSON.parse(metadataText) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { detachedSubId: null, detachedAt: null };
+    }
+    const detachedSubId =
+      typeof parsed.detachedSubId === 'string' && parsed.detachedSubId.trim()
+        ? parsed.detachedSubId.trim()
+        : null;
+    const rawDetachedAt =
+      typeof parsed.detachedAt === 'string' ? new Date(parsed.detachedAt) : null;
+    const detachedAt =
+      rawDetachedAt && !Number.isNaN(rawDetachedAt.getTime()) ? rawDetachedAt : null;
+    return { detachedSubId, detachedAt };
+  } catch {
+    return { detachedSubId: null, detachedAt: null };
+  }
+}
+
 async function resolveTargetOrg(
   executor: DbOrTx,
   hint: {
@@ -67,6 +95,20 @@ export async function applySubscriptionSnapshot(
 
   const isCanceled = snapshot.subscriptionStatus === 'canceled' || snapshot.plan === 'free';
   const incomingSubId = snapshot.sourceSubscriptionId ?? snapshot.subscriptionId;
+  const detached = parseDetachedSubscriptionMetadata(org.metadata);
+  if (
+    (isCanceled || snapshot.subscriptionStatus === 'past_due') &&
+    detached.detachedSubId &&
+    incomingSubId === detached.detachedSubId &&
+    !org.billingSubscriptionId
+  ) {
+    console.warn('[billing-sync] Ignoring webhook for admin-detached subscription', {
+      organizationId: org.id,
+      detachedSubscriptionId: detached.detachedSubId,
+      incomingStatus: snapshot.subscriptionStatus,
+    });
+    return org;
+  }
   // Guard against out-of-order or historical webhooks from a prior subscription wiping a newer active plan.
   if (
     (isCanceled || snapshot.subscriptionStatus === 'past_due') &&
@@ -262,6 +304,7 @@ export async function processBillingEvent(
     }
 
     let isStale = false;
+    const detached = parseDetachedSubscriptionMetadata(lockedOrg.metadata);
 
     if (event.kind === 'subscription_sync') {
       const subId = event.snapshot.sourceSubscriptionId ?? event.snapshot.subscriptionId;
@@ -288,13 +331,43 @@ export async function processBillingEvent(
           event.snapshot.subscriptionStatus === 'canceled' ||
           event.snapshot.plan === 'free' ||
           event.snapshot.subscriptionStatus === 'past_due';
+
         if (
+          !lockedOrg.billingSubscriptionId &&
+          detached.detachedSubId &&
+          incomingSubId === detached.detachedSubId &&
+          (isNonActive ||
+            !event.eventTimestamp ||
+            (detached.detachedAt &&
+              event.eventTimestamp.getTime() <= detached.detachedAt.getTime()))
+        ) {
+          isStale = true;
+        } else if (
           isNonActive &&
           lockedOrg.billingSubscriptionId &&
           incomingSubId &&
           incomingSubId !== lockedOrg.billingSubscriptionId
         ) {
           isStale = true;
+        } else if (
+          !isNonActive &&
+          lockedOrg.billingSubscriptionId &&
+          incomingSubId &&
+          incomingSubId !== lockedOrg.billingSubscriptionId &&
+          event.eventTimestamp
+        ) {
+          const orgLastSubTs = await getLastProcessedEventTimestamp(
+            {
+              provider: event.provider,
+              excludeEventId: claim.event.id,
+              organizationId: lockedOrg.id,
+              eventTypePrefix: 'subscription.',
+            },
+            tx
+          );
+          if (isStaleEventTimestamp(event.eventTimestamp, orgLastSubTs)) {
+            isStale = true;
+          }
         }
       }
 
@@ -303,6 +376,12 @@ export async function processBillingEvent(
       }
     } else if (event.kind === 'payment_failed') {
       if (
+        !lockedOrg.billingSubscriptionId &&
+        detached.detachedSubId &&
+        event.subscriptionId === detached.detachedSubId
+      ) {
+        isStale = true;
+      } else if (
         lockedOrg.billingSubscriptionId &&
         event.subscriptionId &&
         event.subscriptionId !== lockedOrg.billingSubscriptionId
@@ -346,6 +425,12 @@ export async function processBillingEvent(
       }
     } else if (event.kind === 'payment_succeeded') {
       if (
+        !lockedOrg.billingSubscriptionId &&
+        detached.detachedSubId &&
+        event.subscriptionId === detached.detachedSubId
+      ) {
+        isStale = true;
+      } else if (
         lockedOrg.billingSubscriptionId &&
         event.subscriptionId &&
         event.subscriptionId !== lockedOrg.billingSubscriptionId
@@ -424,6 +509,7 @@ export async function syncOrgFromCheckoutSession(
   sessionId: string,
   options?: SyncOrgCheckoutOptions
 ): Promise<SyncOrgCheckoutResult> {
+  const syncStartedAt = new Date();
   const provider = getBillingProvider();
   const snapshot = await provider.retrieveCheckoutSession(sessionId);
   if (!snapshot) return null;
@@ -444,6 +530,57 @@ export async function syncOrgFromCheckoutSession(
     if (snapshot.subscriptionStatus === 'pending') {
       return { ...lockedOrg, syncPending: true };
     }
+
+    const incomingSubId = snapshot.sourceSubscriptionId ?? snapshot.subscriptionId;
+    const detached = parseDetachedSubscriptionMetadata(lockedOrg.metadata);
+    if (
+      !lockedOrg.billingSubscriptionId &&
+      detached.detachedSubId &&
+      incomingSubId === detached.detachedSubId
+    ) {
+      return lockedOrg;
+    }
+
+    const lastOrgSubTs = await getLastProcessedEventTimestamp(
+      {
+        provider: snapshot.provider,
+        excludeEventId: NIL_UUID,
+        organizationId,
+        eventTypePrefix: 'subscription.',
+      },
+      tx
+    );
+    if (lastOrgSubTs && lastOrgSubTs.getTime() > syncStartedAt.getTime()) {
+      return lockedOrg;
+    }
+    if (
+      incomingSubId &&
+      lockedOrg.billingSubscriptionId &&
+      incomingSubId !== lockedOrg.billingSubscriptionId &&
+      lastOrgSubTs
+    ) {
+      const lastIncomingSubTs = await getLastProcessedEventTimestamp(
+        {
+          provider: snapshot.provider,
+          excludeEventId: NIL_UUID,
+          organizationId,
+          eventTypePrefix: 'subscription.',
+          summaryKey: 'subscriptionId',
+          summaryValue: incomingSubId,
+        },
+        tx
+      );
+      if (lastIncomingSubTs && isStaleEventTimestamp(lastIncomingSubTs, lastOrgSubTs)) {
+        return lockedOrg;
+      }
+    }
+    if (
+      lockedOrg.billingSubscriptionId === incomingSubId &&
+      lockedOrg.updatedAt.getTime() > syncStartedAt.getTime()
+    ) {
+      return lockedOrg;
+    }
+
     const updated = await applySubscriptionSnapshot(tx, lockedOrg, snapshot);
     if (options?.audit) {
       await writeAuditLog(

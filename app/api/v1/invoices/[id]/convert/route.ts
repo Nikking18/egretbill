@@ -5,7 +5,12 @@ import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../lib/server/db/schema';
 import {
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../../lib/server/dualApproval';
+import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   extractPgErrorCode,
   handleApiError,
@@ -127,6 +132,34 @@ export async function POST(req: Request, context: RouteContext) {
         Math.max(0, sourceSettled.creditAppliedMu)
       );
       const depositCarriedMu = depositCashMu + creditCarryMu;
+
+      if (sourceNetPayableMu > 0 && depositCarriedMu >= sourceNetPayableMu) {
+        assertPermission(ctx, 'invoice:privileged_state');
+        if (effectivePlan === 'business') {
+          const dualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
+          if (dualPolicy.enabled) {
+            const defaultProfile = await scoped.getDefaultProfile();
+            const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+              .trim()
+              .toUpperCase();
+            if (
+              requiresDualApproval(
+                dualPolicy,
+                source.grandTotalMu,
+                'invoice',
+                source.currencyCode,
+                defaultCurrencyCode
+              )
+            ) {
+              throw new ApiError(
+                403,
+                'dual_approval_required' as ApiErrorCode,
+                'Converting this fully settled quote would create a Paid invoice above your Dual Approval threshold without teammate approval.'
+              );
+            }
+          }
+        }
+      }
 
       let depositMethod: (typeof schema.payments.$inferSelect)['method'] = 'other';
       if (depositCashMu > 0) {

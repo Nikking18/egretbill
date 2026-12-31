@@ -86,6 +86,7 @@ function escapeHtmlAttr(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 }
@@ -101,7 +102,7 @@ export function sanitizeEmailHeaderValue(
     .slice(0, maxLen);
 }
 
-const STRICT_SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@[^\s@,;<>"'\\()]+\.[^\s@,;<>"'\\()]+$/;
+const STRICT_SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@(?:[^\s@,;<>"'\\().]+\.)+[^\s@,;<>"'\\().]+$/;
 const HEADER_CONTROL_CHARS_RE = /[\r\n\t\u0000-\u001F\u007F]/;
 
 /**
@@ -538,10 +539,9 @@ export async function forwardInboundSupportEmail(params: {
 
   const email = inbound.data;
   const originalFrom = email.from || params.from;
-  const replyToEmail = sanitizeEmailHeaderValue(
-    extractBareEmail(email.reply_to?.[0] || originalFrom),
-    200
-  );
+  const replyToEmail =
+    normalizeSingleRecipientEmail(extractBareEmail(email.reply_to?.[0] || originalFrom)) ??
+    undefined;
   const originalTo = (email.to?.length ? email.to : recipients).join(', ');
   const originalSubject =
     sanitizeEmailHeaderValue(email.subject || params.subject, 200) || '(no subject)';
@@ -584,7 +584,7 @@ export async function forwardInboundSupportEmail(params: {
       {
         from: forwardFrom,
         to: forwardTo,
-        replyTo: replyToEmail.includes('@') ? replyToEmail : undefined,
+        replyTo: replyToEmail,
         subject: sanitizeEmailHeaderValue(`[Support] ${originalSubject}`, 220),
         text: textBody,
         html: `${headerHtml}${bodyHtml}${attachmentNoteHtml}`,
@@ -862,7 +862,7 @@ export async function sendInvoiceEmail(params: {
   const safeBizDisplay = sanitizeDisplayName(params.businessName);
   const safeInvHeader = sanitizeEmailHeaderValue(params.invoiceNumber, 60) || 'Invoice';
   const safeAmtHeader = sanitizeEmailHeaderValue(params.amountFormatted, 60);
-  const safeReplyTo = sanitizeEmailHeaderValue(params.replyTo, 200);
+  const safeReplyTo = normalizeSingleRecipientEmail(params.replyTo?.trim()) ?? undefined;
   const subject = sanitizeEmailHeaderValue(
     `Invoice ${safeInvHeader} from ${safeBizDisplay} (${safeAmtHeader})`,
     220
@@ -1072,7 +1072,7 @@ export async function sendPaymentReceiptEmail(params: {
   const safeBizDisplay = sanitizeDisplayName(params.businessName);
   const safeInvHeader = sanitizeEmailHeaderValue(params.invoiceNumber, 60) || 'Invoice';
   const safeAmtHeader = sanitizeEmailHeaderValue(params.paymentAmountFormatted, 60);
-  const safeReplyTo = params.replyTo ? sanitizeEmailHeaderValue(params.replyTo, 200) : '';
+  const safeReplyTo = normalizeSingleRecipientEmail(params.replyTo?.trim()) ?? undefined;
   const subject = sanitizeEmailHeaderValue(
     `Payment receipt for ${safeInvHeader} (${safeAmtHeader})`,
     220
