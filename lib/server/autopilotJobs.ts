@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../calculations';
 import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
@@ -21,6 +21,65 @@ import { safeFileName } from './renderRequest';
 import { applyIssuerSnapshot, serializeInvoice, serializeProfile } from './serializers';
 
 export const AUTOPILOT_JOB_LEASE_MS = 120_000;
+
+function scrubErrorForLog(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const noQuery = raw.replace(/Failed query:[\s\S]*/i, 'Database query error');
+  return noQuery
+    .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^@\s/]+@/g, '$1[redacted]@')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(
+      /\b(api[_-]?key|token|secret|password)\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
+      '$1=[redacted]'
+    )
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .slice(0, 300);
+}
+
+export async function publishQueuedAutopilotJobToQStash(
+  db: AppDb,
+  params: {
+    job: typeof schema.autopilotJobs.$inferSelect;
+    workerUrl?: string;
+    delaySeconds: number;
+    now?: Date;
+  }
+): Promise<typeof schema.autopilotJobs.$inferSelect> {
+  const { job, workerUrl } = params;
+  const delaySec = Math.max(0, Math.round(params.delaySeconds));
+  const now = params.now ?? new Date();
+  if (delaySec <= 0 || !workerUrl || !isQStashConfigured()) {
+    return job;
+  }
+  try {
+    const published = await publishDelayedJob({
+      destinationUrl: workerUrl,
+      body: { jobId: job.id, organizationId: job.organizationId },
+      delaySeconds: delaySec,
+      deduplicationId: job.idempotencyKey,
+    });
+    const [updated] = await db
+      .update(schema.autopilotJobs)
+      .set({ qstashMessageId: published.messageId, updatedAt: now })
+      .where(
+        and(
+          eq(schema.autopilotJobs.id, job.id),
+          eq(schema.autopilotJobs.status, 'queued')
+        )
+      )
+      .returning();
+    if (!updated) {
+      // Job was cancelled or claimed while QStash publish was in flight
+      await cancelQStashMessage(published.messageId);
+      return job;
+    }
+    return updated;
+  } catch (err) {
+    // Postgres queue row remains durable so the cron sweeper executes it safely
+    console.error('[autopilot-jobs] QStash schedule fallback to DB queue:', scrubErrorForLog(err));
+    return job;
+  }
+}
 
 export async function enqueueAutopilotJob(
   db: AppDb,
@@ -64,25 +123,12 @@ export async function enqueueAutopilotJob(
     return { job: existing, created: false };
   }
 
-  let activeJob = inserted;
-  if (delaySec > 0 && input.workerUrl && isQStashConfigured()) {
-    try {
-      const published = await publishDelayedJob({
-        destinationUrl: input.workerUrl,
-        body: { jobId: inserted.id, organizationId: input.organizationId },
-        delaySeconds: delaySec,
-        deduplicationId: input.idempotencyKey,
-      });
-      [activeJob] = await db
-        .update(schema.autopilotJobs)
-        .set({ qstashMessageId: published.messageId, updatedAt: now })
-        .where(eq(schema.autopilotJobs.id, inserted.id))
-        .returning();
-    } catch (err) {
-      // Postgres queue row remains durable so the cron sweeper executes it safely
-      console.error('[autopilot-jobs] QStash schedule fallback to DB queue:', err);
-    }
-  }
+  const activeJob = await publishQueuedAutopilotJobToQStash(db, {
+    job: inserted,
+    workerUrl: input.workerUrl,
+    delaySeconds: delaySec,
+    now,
+  });
 
   return { job: activeJob, created: true };
 }
@@ -307,6 +353,67 @@ export async function executeAutopilotJob(
   job: typeof schema.autopilotJobs.$inferSelect,
   now: Date = new Date()
 ): Promise<{ status: 'completed' | 'skipped' | 'requeued' | 'dead_letter' }> {
+  const jobClaimFence = and(
+    eq(schema.autopilotJobs.id, job.id),
+    eq(schema.autopilotJobs.status, job.status),
+    eq(schema.autopilotJobs.attempts, job.attempts)
+  );
+
+  const cancelFencedJob = async (
+    orgId: string,
+    lastError: string | null,
+    auditAction?: string,
+    auditEntityId?: string,
+    auditDiff?: Record<string, unknown>
+  ): Promise<boolean> => {
+    return db.transaction(async (tx) => {
+      const [cancelled] = await tx
+        .update(schema.autopilotJobs)
+        .set({
+          status: 'cancelled',
+          leaseExpiresAt: null,
+          ...(lastError !== null ? { lastError } : {}),
+          completedAt: now,
+          updatedAt: now,
+        })
+        .where(jobClaimFence)
+        .returning({ id: schema.autopilotJobs.id });
+      if (!cancelled) {
+        return false;
+      }
+      await tx
+        .update(schema.agentActions)
+        .set({ status: 'cancelled' })
+        .where(
+          and(
+            eq(schema.agentActions.organizationId, orgId),
+            eq(schema.agentActions.entityId, job.id),
+            eq(schema.agentActions.status, 'queued')
+          )
+        );
+      await cancelQueuedInboundDraft(tx, {
+        organizationId: orgId,
+        job,
+        now,
+      });
+      if (auditAction && auditEntityId) {
+        await writeAuditLog(
+          {
+            organizationId: orgId,
+            actorType: 'system',
+            actorRole: 'system',
+            action: auditAction,
+            entityType: 'invoice',
+            entityId: auditEntityId,
+            diff: auditDiff ?? { jobId: job.id },
+          },
+          tx
+        );
+      }
+      return true;
+    });
+  };
+
   try {
     if (job.jobType === 'delayed_invoice_send') {
       const invoiceId = String(job.payloadJson.invoiceId || '');
@@ -334,76 +441,20 @@ export async function executeAutopilotJob(
         scoped.getDefaultProfile(),
       ]);
       if (!record || record.invoice.voidedAt || record.invoice.status !== 'Draft') {
-        await db.transaction(async (tx) => {
-          await tx
-            .update(schema.autopilotJobs)
-            .set({
-              status: 'cancelled',
-              leaseExpiresAt: null,
-              completedAt: now,
-              updatedAt: now,
-            })
-            .where(eq(schema.autopilotJobs.id, job.id));
-          await tx
-            .update(schema.agentActions)
-            .set({ status: 'cancelled' })
-            .where(
-              and(
-                eq(schema.agentActions.organizationId, org.id),
-                eq(schema.agentActions.entityId, job.id),
-                eq(schema.agentActions.status, 'queued')
-              )
-            );
-          await cancelQueuedInboundDraft(tx, {
-            organizationId: org.id,
-            job,
-            now,
-          });
-        });
+        await cancelFencedJob(org.id, null);
         return { status: 'skipped' };
       }
 
       const effectivePlan = getEffectivePlan(org, now);
       const entitlements = getEntitlements(effectivePlan);
       if (!entitlements.email) {
-        await db.transaction(async (tx) => {
-          await tx
-            .update(schema.autopilotJobs)
-            .set({
-              status: 'cancelled',
-              leaseExpiresAt: null,
-              lastError: 'Plan no longer includes direct invoice emailing.',
-              completedAt: now,
-              updatedAt: now,
-            })
-            .where(eq(schema.autopilotJobs.id, job.id));
-          await tx
-            .update(schema.agentActions)
-            .set({ status: 'cancelled' })
-            .where(
-              and(
-                eq(schema.agentActions.organizationId, org.id),
-                eq(schema.agentActions.entityId, job.id)
-              )
-            );
-          await cancelQueuedInboundDraft(tx, {
-            organizationId: org.id,
-            job,
-            now,
-          });
-          await writeAuditLog(
-            {
-              organizationId: org.id,
-              actorType: 'system',
-              actorRole: 'system',
-              action: 'autopilot.delayed_send_blocked_plan_required',
-              entityType: 'invoice',
-              entityId: record.invoice.id,
-              diff: { jobId: job.id, effectivePlan },
-            },
-            tx
-          );
-        });
+        await cancelFencedJob(
+          org.id,
+          'Plan no longer includes direct invoice emailing.',
+          'autopilot.delayed_send_blocked_plan_required',
+          record.invoice.id,
+          { jobId: job.id, effectivePlan }
+        );
         return { status: 'skipped' };
       }
 
@@ -437,44 +488,13 @@ export async function executeAutopilotJob(
         }
       }
       if (!replyToVerified) {
-        await db.transaction(async (tx) => {
-          await tx
-            .update(schema.autopilotJobs)
-            .set({
-              status: 'cancelled',
-              leaseExpiresAt: null,
-              lastError: `Business Reply-To email (${businessEmail}) is not verified.`,
-              completedAt: now,
-              updatedAt: now,
-            })
-            .where(eq(schema.autopilotJobs.id, job.id));
-          await tx
-            .update(schema.agentActions)
-            .set({ status: 'cancelled' })
-            .where(
-              and(
-                eq(schema.agentActions.organizationId, org.id),
-                eq(schema.agentActions.entityId, job.id)
-              )
-            );
-          await cancelQueuedInboundDraft(tx, {
-            organizationId: org.id,
-            job,
-            now,
-          });
-          await writeAuditLog(
-            {
-              organizationId: org.id,
-              actorType: 'system',
-              actorRole: 'system',
-              action: 'autopilot.delayed_send_blocked_unverified_reply_to',
-              entityType: 'invoice',
-              entityId: record.invoice.id,
-              diff: { jobId: job.id, email: businessEmail },
-            },
-            tx
-          );
-        });
+        await cancelFencedJob(
+          org.id,
+          `Business Reply-To email (${businessEmail}) is not verified.`,
+          'autopilot.delayed_send_blocked_unverified_reply_to',
+          record.invoice.id,
+          { jobId: job.id, email: businessEmail }
+        );
         return { status: 'skipped' };
       }
 
@@ -501,44 +521,13 @@ export async function executeAutopilotJob(
           latestApproval: latestApprovals.get(record.invoice.id),
         });
         if (!check.ok) {
-          await db.transaction(async (tx) => {
-            await tx
-              .update(schema.autopilotJobs)
-              .set({
-                status: 'cancelled',
-                leaseExpiresAt: null,
-                lastError: check.reason.slice(0, 400),
-                completedAt: now,
-                updatedAt: now,
-              })
-              .where(eq(schema.autopilotJobs.id, job.id));
-            await tx
-              .update(schema.agentActions)
-              .set({ status: 'cancelled' })
-              .where(
-                and(
-                  eq(schema.agentActions.organizationId, org.id),
-                  eq(schema.agentActions.entityId, job.id)
-                )
-              );
-            await cancelQueuedInboundDraft(tx, {
-              organizationId: org.id,
-              job,
-              now,
-            });
-            await writeAuditLog(
-              {
-                organizationId: org.id,
-                actorType: 'system',
-                actorRole: 'system',
-                action: 'autopilot.delayed_send_blocked_dual_approval',
-                entityType: 'invoice',
-                entityId: record.invoice.id,
-                diff: { jobId: job.id, reason: check.reason },
-              },
-              tx
-            );
-          });
+          await cancelFencedJob(
+            org.id,
+            check.reason.slice(0, 400),
+            'autopilot.delayed_send_blocked_dual_approval',
+            record.invoice.id,
+            { jobId: job.id, reason: check.reason }
+          );
           return { status: 'skipped' };
         }
       }
@@ -559,25 +548,106 @@ export async function executeAutopilotJob(
       const { code, symbol } = getInvoiceCurrency(invoice, profile);
       const hostedUrl = `${appOrigin}/i/${record.invoice.publicToken}`;
 
-      const dailyLimit = getDailyEmailLimit(org.createdAt, now);
       const reservation = await db.transaction(async (tx) => {
-        const lockedOrg = await withOrgScope(org.id, tx).lockOrgForUpdate();
+        const txScoped = withOrgScope(org.id, tx);
+        const lockedOrg = await txScoped.lockOrgForUpdate();
         if (!lockedOrg || lockedOrg.emailSendingPaused) {
-          return { blockedReason: 'Organization email sending is paused.' as const };
+          return {
+            kind: 'blocked' as const,
+            blockedReason: 'Organization email sending is paused.',
+            auditAction: 'autopilot.delayed_send_blocked_daily_limit',
+          };
         }
+
+        // Verify this worker still holds the fenced job claim before reserving delivery
+        const [stillClaimed] = await tx
+          .select({ id: schema.autopilotJobs.id })
+          .from(schema.autopilotJobs)
+          .where(jobClaimFence)
+          .limit(1);
+        if (!stillClaimed) {
+          return { kind: 'lease_lost' as const };
+        }
+
+        // Lock invoice row FOR UPDATE and re-verify state against TOCTOU edits/voids
+        const lockedRecord = await txScoped.getInvoiceWithItems(invoiceId, { forUpdate: true });
+        if (!lockedRecord || lockedRecord.invoice.voidedAt || lockedRecord.invoice.status !== 'Draft') {
+          return { kind: 'invoice_changed' as const };
+        }
+
+        const lockedPlan = getEffectivePlan(lockedOrg, now);
+        if (!getEntitlements(lockedPlan).email) {
+          return {
+            kind: 'blocked' as const,
+            blockedReason: 'Plan no longer includes direct invoice emailing.',
+            auditAction: 'autopilot.delayed_send_blocked_plan_required',
+          };
+        }
+
+        if (
+          lockedPlan === 'business' &&
+          requiresDualApproval(
+            dualPolicy,
+            lockedRecord.invoice.grandTotalMu,
+            lockedRecord.invoice.issuerSnapshot?.documentType,
+            lockedRecord.invoice.currencyCode,
+            defaultCurrencyCode
+          )
+        ) {
+          const latestApprovals = await getLatestInvoiceApprovals(tx, org.id, [
+            lockedRecord.invoice.id,
+          ]);
+          const check = checkDualApprovalForSend({
+            policy: dualPolicy,
+            invoice: lockedRecord.invoice,
+            defaultCurrencyCode,
+            lineItems: lockedRecord.lineItems,
+            latestApproval: latestApprovals.get(lockedRecord.invoice.id),
+          });
+          if (!check.ok) {
+            return {
+              kind: 'blocked' as const,
+              blockedReason: check.reason.slice(0, 400),
+              auditAction: 'autopilot.delayed_send_blocked_dual_approval',
+            };
+          }
+        }
+
+        // Prevent duplicate Autopilot send on stale lease reclaim
+        const [existingAutoDelivery] = await tx
+          .select({ id: schema.invoiceDeliveries.id })
+          .from(schema.invoiceDeliveries)
+          .where(
+            and(
+              eq(schema.invoiceDeliveries.organizationId, org.id),
+              eq(schema.invoiceDeliveries.invoiceId, lockedRecord.invoice.id),
+              eq(schema.invoiceDeliveries.channel, 'email'),
+              eq(
+                schema.invoiceDeliveries.note,
+                'Autopilot delayed send (after 10-minute cancel window)'
+              )
+            )
+          )
+          .limit(1);
+        if (existingAutoDelivery) {
+          return { kind: 'invoice_changed' as const };
+        }
+
+        const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
         const sentToday = await countEmailsSentToday(org.id, now, tx);
         if (sentToday >= dailyLimit) {
           return {
-            blockedReason: `Daily email sending limit reached (${dailyLimit}/day).` as const,
-            dailyLimit,
-            sentToday,
+            kind: 'blocked' as const,
+            blockedReason: `Daily email sending limit reached (${dailyLimit}/day).`,
+            auditAction: 'autopilot.delayed_send_blocked_daily_limit',
           };
         }
+
         const [insertedDelivery] = await tx
           .insert(schema.invoiceDeliveries)
           .values({
             organizationId: org.id,
-            invoiceId: record.invoice.id,
+            invoiceId: lockedRecord.invoice.id,
             channel: 'email',
             recipient,
             providerMessageId: null,
@@ -587,48 +657,24 @@ export async function executeAutopilotJob(
             updatedAt: now,
           })
           .returning();
-        return { delivery: insertedDelivery };
+        return { kind: 'reserved' as const, delivery: insertedDelivery };
       });
 
-      if ('blockedReason' in reservation) {
-        await db.transaction(async (tx) => {
-          await tx
-            .update(schema.autopilotJobs)
-            .set({
-              status: 'cancelled',
-              leaseExpiresAt: null,
-              lastError: reservation.blockedReason,
-              completedAt: now,
-              updatedAt: now,
-            })
-            .where(eq(schema.autopilotJobs.id, job.id));
-          await tx
-            .update(schema.agentActions)
-            .set({ status: 'cancelled' })
-            .where(
-              and(
-                eq(schema.agentActions.organizationId, org.id),
-                eq(schema.agentActions.entityId, job.id)
-              )
-            );
-          await cancelQueuedInboundDraft(tx, {
-            organizationId: org.id,
-            job,
-            now,
-          });
-          await writeAuditLog(
-            {
-              organizationId: org.id,
-              actorType: 'system',
-              actorRole: 'system',
-              action: 'autopilot.delayed_send_blocked_daily_limit',
-              entityType: 'invoice',
-              entityId: record.invoice.id,
-              diff: { jobId: job.id, reason: reservation.blockedReason },
-            },
-            tx
-          );
-        });
+      if (reservation.kind === 'lease_lost') {
+        return { status: 'skipped' };
+      }
+      if (reservation.kind === 'invoice_changed') {
+        await cancelFencedJob(org.id, null);
+        return { status: 'skipped' };
+      }
+      if (reservation.kind === 'blocked') {
+        await cancelFencedJob(
+          org.id,
+          reservation.blockedReason,
+          reservation.auditAction,
+          record.invoice.id,
+          { jobId: job.id, reason: reservation.blockedReason }
+        );
         return { status: 'skipped' };
       }
 
@@ -652,64 +698,93 @@ export async function executeAutopilotJob(
           .delete(schema.invoiceDeliveries)
           .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
           .catch((cleanupErr) => {
-            console.error('[autopilot-jobs] failed to refund reserved delivery row:', cleanupErr);
+            console.error(
+              '[autopilot-jobs] failed to refund reserved delivery row:',
+              scrubErrorForLog(cleanupErr)
+            );
           });
         throw sendErr;
       }
 
-      await db.transaction(async (tx) => {
-        await tx
-          .update(schema.invoiceDeliveries)
-          .set({
-            providerMessageId: sent.id,
-            updatedAt: now,
-          })
-          .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id));
-        await tx
-          .update(schema.invoices)
-          .set({ status: 'Sent', sentAt: now, updatedAt: now })
-          .where(eq(schema.invoices.id, record.invoice.id));
-        if (draftId) {
+      // Separate post-send DB finalization errors from pre-send/Resend errors so a delivered email is NEVER re-queued or re-sent.
+      try {
+        await db.transaction(async (tx) => {
           await tx
-            .update(schema.inboundDrafts)
-            .set({ reviewStatus: 'auto_sent', updatedAt: now })
-            .where(eq(schema.inboundDrafts.id, draftId));
-        }
-        await tx
-          .update(schema.agentActions)
-          .set({ status: 'executed' })
-          .where(
-            and(
-              eq(schema.agentActions.organizationId, org.id),
-              eq(schema.agentActions.entityId, job.id)
-            )
-          );
-        await tx
-          .insert(schema.usageMonthly)
-          .values({
-            organizationId: org.id,
-            month: utcMonth(now),
-            pdfExportsCount: 0,
-            emailsSentCount: 1,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [schema.usageMonthly.organizationId, schema.usageMonthly.month],
-            set: {
-              emailsSentCount: sql`${schema.usageMonthly.emailsSentCount} + 1`,
+            .update(schema.invoiceDeliveries)
+            .set({
+              providerMessageId: sent.id,
               updatedAt: now,
-            },
-          });
-        await tx
+            })
+            .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id));
+          await tx
+            .update(schema.invoices)
+            .set({ status: 'Sent', sentAt: now, updatedAt: now })
+            .where(
+              and(
+                eq(schema.invoices.id, record.invoice.id),
+                eq(schema.invoices.organizationId, org.id),
+                eq(schema.invoices.status, 'Draft'),
+                isNull(schema.invoices.voidedAt)
+              )
+            );
+          if (draftId) {
+            await tx
+              .update(schema.inboundDrafts)
+              .set({ reviewStatus: 'auto_sent', updatedAt: now })
+              .where(eq(schema.inboundDrafts.id, draftId));
+          }
+          await tx
+            .update(schema.agentActions)
+            .set({ status: 'executed' })
+            .where(
+              and(
+                eq(schema.agentActions.organizationId, org.id),
+                eq(schema.agentActions.entityId, job.id)
+              )
+            );
+          await tx
+            .insert(schema.usageMonthly)
+            .values({
+              organizationId: org.id,
+              month: utcMonth(now),
+              pdfExportsCount: 0,
+              emailsSentCount: 1,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [schema.usageMonthly.organizationId, schema.usageMonthly.month],
+              set: {
+                emailsSentCount: sql`${schema.usageMonthly.emailsSentCount} + 1`,
+                updatedAt: now,
+              },
+            });
+          await tx
+            .update(schema.autopilotJobs)
+            .set({
+              status: 'completed',
+              leaseExpiresAt: null,
+              completedAt: now,
+              updatedAt: now,
+            })
+            .where(jobClaimFence);
+        });
+      } catch (postSendErr) {
+        console.error(
+          '[autopilot-jobs] post-send DB finalization failed after delivery:',
+          scrubErrorForLog(postSendErr)
+        );
+        await db
           .update(schema.autopilotJobs)
           .set({
             status: 'completed',
             leaseExpiresAt: null,
+            lastError: scrubErrorForLog(postSendErr),
             completedAt: now,
             updatedAt: now,
           })
-          .where(eq(schema.autopilotJobs.id, job.id));
-      });
+          .where(jobClaimFence)
+          .catch(() => {});
+      }
       return { status: 'completed' };
     }
 
@@ -721,14 +796,14 @@ export async function executeAutopilotJob(
         completedAt: now,
         updatedAt: now,
       })
-      .where(eq(schema.autopilotJobs.id, job.id));
+      .where(jobClaimFence);
     return { status: 'completed' };
   } catch (err) {
-    const msg = err instanceof Error ? err.message.slice(0, 400) : String(err).slice(0, 400);
+    const msg = scrubErrorForLog(err);
     const dead = job.attempts >= job.maxAttempts;
     if (dead) {
       await db.transaction(async (tx) => {
-        await tx
+        const [deadRow] = await tx
           .update(schema.autopilotJobs)
           .set({
             status: 'dead_letter',
@@ -736,7 +811,9 @@ export async function executeAutopilotJob(
             lastError: msg,
             updatedAt: now,
           })
-          .where(eq(schema.autopilotJobs.id, job.id));
+          .where(jobClaimFence)
+          .returning({ id: schema.autopilotJobs.id });
+        if (!deadRow) return;
         await tx
           .update(schema.agentActions)
           .set({ status: 'failed' })
@@ -762,7 +839,7 @@ export async function executeAutopilotJob(
           lastError: msg,
           updatedAt: now,
         })
-        .where(eq(schema.autopilotJobs.id, job.id));
+        .where(jobClaimFence);
     }
     return { status: dead ? 'dead_letter' : 'requeued' };
   }

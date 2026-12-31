@@ -27,6 +27,7 @@ import {
   computeProgressDrawSummary,
 } from '../../../../../../lib/server/progressDraws';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
+import { isValidIsoCalendarDate } from '../../../../../../lib/server/schemas';
 import { generatePublicToken, serializeInvoice } from '../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
@@ -45,7 +46,7 @@ const CreateProgressDrawSchema = z.object({
   dueDate: z
     .string()
     .trim()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'dueDate must be YYYY-MM-DD.')
+    .refine(isValidIsoCalendarDate, 'dueDate must be a valid YYYY-MM-DD calendar date.')
     .optional(),
   notes: z.string().trim().max(1000).optional(),
 });

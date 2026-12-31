@@ -9,10 +9,12 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  parseUuidParam,
 } from '../../../../lib/server/http';
 import { fromMinorUnits, toMinorUnits } from '../../../../lib/server/money';
 import { assertPermission } from '../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
+import { isValidIsoCalendarDate } from '../../../../lib/server/schemas';
 import { requireOrgContext } from '../../../../lib/server/session';
 import {
   computeTimeEntryAmountMu,
@@ -47,17 +49,23 @@ export async function GET(req: Request) {
     const db = await ensureDbReady();
     const conds = [eq(schema.timeEntries.organizationId, ctx.organization.id)];
     if (clientId && clientId !== 'all') {
-      conds.push(eq(schema.timeEntries.clientId, clientId));
+      conds.push(eq(schema.timeEntries.clientId, parseUuidParam(clientId)));
     }
     if (status === 'unbilled') {
       conds.push(isNull(schema.timeEntries.billedInvoiceId));
     } else if (status === 'billed') {
       conds.push(isNotNull(schema.timeEntries.billedInvoiceId));
     }
-    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    if (from) {
+      if (!isValidIsoCalendarDate(from)) {
+        throw new ApiError(400, 'validation_error', 'from must be a valid YYYY-MM-DD calendar date.');
+      }
       conds.push(gte(schema.timeEntries.entryDate, from));
     }
-    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    if (to) {
+      if (!isValidIsoCalendarDate(to)) {
+        throw new ApiError(400, 'validation_error', 'to must be a valid YYYY-MM-DD calendar date.');
+      }
       conds.push(lte(schema.timeEntries.entryDate, to));
     }
 

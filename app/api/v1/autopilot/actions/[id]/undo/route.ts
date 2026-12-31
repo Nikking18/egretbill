@@ -1,7 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
-import { cancelQueuedAutopilotJob } from '../../../../../../../lib/server/autopilotJobs';
-import { getDb } from '../../../../../../../lib/server/db';
+import { getDb, type DbOrTx } from '../../../../../../../lib/server/db';
 import * as schema from '../../../../../../../lib/server/db/schema';
 import {
   ApiError,
@@ -13,6 +12,7 @@ import {
 } from '../../../../../../../lib/server/http';
 import { recomputeInvoiceSettlement } from '../../../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
+import { cancelQStashMessage } from '../../../../../../../lib/server/qstash';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
 import { applyUndoToLearnedRules } from '../../../../../../../lib/server/trustDial';
 
@@ -27,6 +27,32 @@ const IRREVERSIBLE_SEND_ACTIONS = new Set([
   'weekly_digest.sent',
 ]);
 
+async function applyLearnedRuleUndoInTx(
+  tx: DbOrTx,
+  organizationId: string,
+  policyRuleId: string | null | undefined,
+  now: Date
+): Promise<boolean> {
+  if (!policyRuleId) return false;
+  const [policy] = await tx
+    .select()
+    .from(schema.autopilotPolicies)
+    .where(eq(schema.autopilotPolicies.organizationId, organizationId))
+    .for('update')
+    .limit(1);
+  if (!policy) return false;
+  const res = applyUndoToLearnedRules(
+    policy.learnedRulesJson ?? [],
+    policyRuleId,
+    now.toISOString()
+  );
+  await tx
+    .update(schema.autopilotPolicies)
+    .set({ learnedRulesJson: res.rules, updatedAt: now })
+    .where(eq(schema.autopilotPolicies.id, policy.id));
+  return res.autoPaused;
+}
+
 export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
@@ -40,126 +66,224 @@ export async function POST(
 
     const db = getDb();
     const now = new Date();
-    const [action] = await db
-      .select()
-      .from(schema.agentActions)
-      .where(
-        and(
-          eq(schema.agentActions.organizationId, ctx.organization.id),
-          eq(schema.agentActions.id, actionId)
-        )
-      )
-      .limit(1);
 
-    if (!action) {
-      throw new ApiError(404, 'not_found', 'Agent action not found.');
-    }
-    if (action.status === 'undone' || action.status === 'cancelled') {
-      return jsonNoStore({
-        undone: false,
-        irreversible: false,
-        autoPausedRule: false,
-        message: 'Action was already undone or cancelled.',
-      });
-    }
-
-    let autoPausedRule = false;
-    if (action.policyRuleId) {
-      const [policy] = await db
+    const txResult = await db.transaction(async (tx) => {
+      const [action] = await tx
         .select()
-        .from(schema.autopilotPolicies)
-        .where(eq(schema.autopilotPolicies.organizationId, ctx.organization.id))
+        .from(schema.agentActions)
+        .where(
+          and(
+            eq(schema.agentActions.organizationId, ctx.organization.id),
+            eq(schema.agentActions.id, actionId)
+          )
+        )
+        .for('update')
         .limit(1);
-      if (policy) {
-        const res = applyUndoToLearnedRules(
-          policy.learnedRulesJson ?? [],
-          action.policyRuleId,
-          now.toISOString()
-        );
-        autoPausedRule = res.autoPaused;
-        await db
-          .update(schema.autopilotPolicies)
-          .set({ learnedRulesJson: res.rules, updatedAt: now })
-          .where(eq(schema.autopilotPolicies.id, policy.id));
+
+      if (!action) {
+        throw new ApiError(404, 'not_found', 'Agent action not found.');
       }
-    }
-
-    // 1. Queued job -> cancel before execution via Postgres + QStash
-    if (action.status === 'queued') {
-      const jobId =
-        typeof (action.undoPayloadJson as Record<string, unknown> | null)?.jobId === 'string'
-          ? String((action.undoPayloadJson as Record<string, unknown>).jobId)
-          : action.entityType === 'autopilot_job'
-            ? action.entityId
-            : null;
-
-      if (jobId) {
-        const cancelRes = await cancelQueuedAutopilotJob(db, {
-          organizationId: ctx.organization.id,
-          jobId,
-          actorUserId: ctx.user.id,
-          actorRole: ctx.role,
-          now,
-        });
-        if (cancelRes.cancelled) {
-          return jsonNoStore({
-            undone: true,
+      if (action.status === 'undone' || action.status === 'cancelled') {
+        return {
+          payload: {
+            undone: false,
             irreversible: false,
-            autoPausedRule,
-            message: autoPausedRule
-              ? 'Queued send cancelled before delivery and learned rule was auto-paused (2 undos).'
-              : 'Queued send cancelled before delivery.',
-          });
+            autoPausedRule: false,
+            message: 'Action was already undone or cancelled.',
+          },
+          qstashMessageIdToCancel: null as string | null,
+        };
+      }
+
+      // 1. Queued job -> cancel before execution via Postgres + post-commit QStash cancel
+      if (action.status === 'queued') {
+        const jobId =
+          typeof (action.undoPayloadJson as Record<string, unknown> | null)?.jobId === 'string'
+            ? String((action.undoPayloadJson as Record<string, unknown>).jobId)
+            : action.entityType === 'autopilot_job'
+              ? action.entityId
+              : null;
+
+        if (jobId) {
+          const [job] = await tx
+            .select()
+            .from(schema.autopilotJobs)
+            .where(
+              and(
+                eq(schema.autopilotJobs.organizationId, ctx.organization.id),
+                eq(schema.autopilotJobs.id, jobId)
+              )
+            )
+            .for('update')
+            .limit(1);
+
+          if (!job) {
+            throw new ApiError(404, 'not_found', 'Scheduled autopilot job not found.');
+          }
+
+          if (job.status === 'queued') {
+            await tx
+              .update(schema.autopilotJobs)
+              .set({
+                status: 'cancelled',
+                leaseExpiresAt: null,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(schema.autopilotJobs.organizationId, ctx.organization.id),
+                  eq(schema.autopilotJobs.id, job.id),
+                  eq(schema.autopilotJobs.status, 'queued')
+                )
+              );
+
+            if (job.jobType === 'delayed_invoice_send') {
+              const draftId =
+                typeof job.payloadJson.draftId === 'string' ? job.payloadJson.draftId : null;
+              if (draftId) {
+                await tx
+                  .update(schema.inboundDrafts)
+                  .set({ reviewStatus: 'cancelled', updatedAt: now })
+                  .where(
+                    and(
+                      eq(schema.inboundDrafts.organizationId, ctx.organization.id),
+                      eq(schema.inboundDrafts.id, draftId),
+                      eq(schema.inboundDrafts.reviewStatus, 'auto_queued')
+                    )
+                  );
+              }
+            }
+
+            await tx
+              .update(schema.agentActions)
+              .set({ status: 'cancelled' })
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(schema.agentActions.entityId, job.id),
+                  eq(schema.agentActions.status, 'queued')
+                )
+              );
+
+            const autoPausedRule = await applyLearnedRuleUndoInTx(
+              tx,
+              ctx.organization.id,
+              action.policyRuleId,
+              now
+            );
+
+            await writeAuditLog(
+              {
+                organizationId: ctx.organization.id,
+                actorUserId: ctx.user.id,
+                actorType: 'user',
+                actorRole: ctx.role,
+                action: 'autopilot.job_cancelled_before_send',
+                entityType: 'autopilot_job',
+                entityId: job.id,
+                diff: {
+                  jobType: job.jobType,
+                  qstashCancelled: Boolean(job.qstashMessageId),
+                  autoPausedRule,
+                },
+                req,
+              },
+              tx
+            );
+
+            return {
+              payload: {
+                undone: true,
+                irreversible: false,
+                autoPausedRule,
+                message: autoPausedRule
+                  ? 'Queued send cancelled before delivery and learned rule was auto-paused (2 undos).'
+                  : 'Queued send cancelled before delivery.',
+              },
+              qstashMessageIdToCancel: job.qstashMessageId ?? null,
+            };
+          }
+
+          if (job.status === 'completed') {
+            const autoPausedRule = await applyLearnedRuleUndoInTx(
+              tx,
+              ctx.organization.id,
+              action.policyRuleId,
+              now
+            );
+            await tx
+              .update(schema.agentActions)
+              .set({ status: 'executed' })
+              .where(eq(schema.agentActions.id, action.id));
+            return {
+              payload: {
+                undone: false,
+                irreversible: true,
+                autoPausedRule,
+                message:
+                  'Email already delivered — future automated reminders paused / rule flagged instead.',
+              },
+              qstashMessageIdToCancel: null,
+            };
+          }
+
+          return {
+            payload: {
+              undone: false,
+              irreversible: false,
+              autoPausedRule: false,
+              message: 'Scheduled send is currently in progress and cannot be cancelled.',
+            },
+            qstashMessageIdToCancel: null,
+          };
         }
-        if (cancelRes.alreadyExecuted) {
-          return jsonNoStore({
+      }
+
+      // 2. Irreversible already-executed send -> never pretend to unsend mail
+      if (action.status === 'executed' && IRREVERSIBLE_SEND_ACTIONS.has(action.actionType)) {
+        const autoPausedRule = await applyLearnedRuleUndoInTx(
+          tx,
+          ctx.organization.id,
+          action.policyRuleId,
+          now
+        );
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'autopilot.undo_after_send_flagged',
+            entityType: 'agent_action',
+            entityId: action.id,
+            diff: { actionType: action.actionType, autoPausedRule },
+            req,
+          },
+          tx
+        );
+
+        return {
+          payload: {
             undone: false,
             irreversible: true,
             autoPausedRule,
             message:
               'Email already delivered — future automated reminders paused / rule flagged instead.',
-          });
-        }
-        if (!cancelRes.job) {
-          throw new ApiError(404, 'not_found', 'Scheduled autopilot job not found.');
-        }
+          },
+          qstashMessageIdToCancel: null,
+        };
       }
-    }
 
-    // 2. Irreversible already-executed send -> never pretend to unsend mail
-    if (action.status === 'executed' && IRREVERSIBLE_SEND_ACTIONS.has(action.actionType)) {
-      await writeAuditLog({
-        organizationId: ctx.organization.id,
-        actorUserId: ctx.user.id,
-        actorType: 'user',
-        actorRole: ctx.role,
-        action: 'autopilot.undo_after_send_flagged',
-        entityType: 'agent_action',
-        entityId: action.id,
-        diff: { actionType: action.actionType, autoPausedRule },
-        req,
-      });
-
-      return jsonNoStore({
-        undone: false,
-        irreversible: true,
-        autoPausedRule,
-        message:
-          'Email already delivered — future automated reminders paused / rule flagged instead.',
-      });
-    }
-
-    // 3. Reversible deterministic auto-pause -> resume reminders if requested
-    const undoPayload = (action.undoPayloadJson ?? {}) as {
-      resumeInvoiceIds?: string[];
-      threadId?: string;
-    };
-    if (
-      action.actionType === 'ar.auto_pause_on_reply' &&
-      Array.isArray(undoPayload.resumeInvoiceIds) &&
-      undoPayload.resumeInvoiceIds.length > 0
-    ) {
-      const skippedDispute = await db.transaction(async (tx) => {
+      // 3. Reversible deterministic auto-pause -> resume reminders if requested
+      const undoPayload = (action.undoPayloadJson ?? {}) as {
+        resumeInvoiceIds?: string[];
+        threadId?: string;
+      };
+      if (
+        action.actionType === 'ar.auto_pause_on_reply' &&
+        Array.isArray(undoPayload.resumeInvoiceIds) &&
+        undoPayload.resumeInvoiceIds.length > 0
+      ) {
         if (undoPayload.threadId) {
           const [thread] = await tx
             .select({ status: schema.arInboxThreads.status })
@@ -172,16 +296,33 @@ export async function POST(
             )
             .limit(1);
           if (thread?.status === 'disputed') {
-            return true;
+            return {
+              payload: {
+                undone: false,
+                irreversible: false,
+                autoPausedRule: false,
+                message:
+                  'Reminders remain paused because this thread is disputed. Resolve it from AR Inbox to resume.',
+              },
+              qstashMessageIdToCancel: null,
+            };
           }
         }
+
+        const autoPausedRule = await applyLearnedRuleUndoInTx(
+          tx,
+          ctx.organization.id,
+          action.policyRuleId,
+          now
+        );
+
         await tx
           .update(schema.invoices)
           .set({ reminderEnabled: true, updatedAt: now })
           .where(
             and(
               eq(schema.invoices.organizationId, ctx.organization.id),
-              inArray(schema.invoices.id, undoPayload.resumeInvoiceIds!)
+              inArray(schema.invoices.id, undoPayload.resumeInvoiceIds)
             )
           );
         if (undoPayload.threadId) {
@@ -208,48 +349,49 @@ export async function POST(
             action: 'autopilot.action_undone',
             entityType: 'agent_action',
             entityId: action.id,
-            diff: { actionType: action.actionType, resumedCount: undoPayload.resumeInvoiceIds!.length },
+            diff: {
+              actionType: action.actionType,
+              resumedCount: undoPayload.resumeInvoiceIds.length,
+              autoPausedRule,
+            },
             req,
           },
           tx
         );
-        return false;
-      });
 
-      if (skippedDispute) {
-        return jsonNoStore({
-          undone: false,
-          irreversible: false,
-          autoPausedRule,
-          message:
-            'Reminders remain paused because this thread is disputed. Resolve it from AR Inbox to resume.',
-        });
+        return {
+          payload: {
+            undone: true,
+            irreversible: false,
+            autoPausedRule,
+            message: `Resumed automated reminders on ${undoPayload.resumeInvoiceIds.length} invoice(s).`,
+          },
+          qstashMessageIdToCancel: null,
+        };
       }
 
-      return jsonNoStore({
-        undone: true,
-        irreversible: false,
-        autoPausedRule,
-        message: `Resumed automated reminders on ${undoPayload.resumeInvoiceIds.length} invoice(s).`,
-      });
-    }
+      // 3b. Reversible payment reconciliation batch -> fail rows, unlock fingerprints & reopen invoices
+      const reconcilePayload = (action.undoPayloadJson ?? {}) as {
+        paymentIds?: unknown;
+        invoiceIds?: unknown;
+        sendReceipt?: boolean;
+      };
+      if (action.actionType === 'payment.reconciled') {
+        assertPermission(ctx, 'invoice:privileged_state');
+        const paymentIds = Array.isArray(reconcilePayload.paymentIds)
+          ? reconcilePayload.paymentIds.filter((p): p is string => typeof p === 'string' && isUuid(p))
+          : [];
+        const payloadInvoiceIds = Array.isArray(reconcilePayload.invoiceIds)
+          ? reconcilePayload.invoiceIds.filter((i): i is string => typeof i === 'string' && isUuid(i))
+          : [];
 
-    // 3b. Reversible payment reconciliation batch -> fail rows, unlock fingerprints & reopen invoices
-    const reconcilePayload = (action.undoPayloadJson ?? {}) as {
-      paymentIds?: unknown;
-      invoiceIds?: unknown;
-      sendReceipt?: boolean;
-    };
-    if (action.actionType === 'payment.reconciled') {
-      assertPermission(ctx, 'invoice:privileged_state');
-      const paymentIds = Array.isArray(reconcilePayload.paymentIds)
-        ? reconcilePayload.paymentIds.filter((p): p is string => typeof p === 'string' && isUuid(p))
-        : [];
-      const payloadInvoiceIds = Array.isArray(reconcilePayload.invoiceIds)
-        ? reconcilePayload.invoiceIds.filter((i): i is string => typeof i === 'string' && isUuid(i))
-        : [];
+        const autoPausedRule = await applyLearnedRuleUndoInTx(
+          tx,
+          ctx.organization.id,
+          action.policyRuleId,
+          now
+        );
 
-      const undoneResult = await db.transaction(async (tx) => {
         const rows =
           paymentIds.length > 0
             ? await tx
@@ -305,27 +447,33 @@ export async function POST(
             diff: {
               reversedPaymentCount: rows.length,
               recomputedInvoiceCount: sortedInvoiceIds.length,
+              autoPausedRule,
             },
             req,
           },
           tx
         );
 
-        return { reversedCount: rows.length, invoiceCount: sortedInvoiceIds.length };
-      });
+        return {
+          payload: {
+            undone: true,
+            irreversible: false,
+            autoPausedRule,
+            message: reconcilePayload.sendReceipt
+              ? `Reversed ${rows.length} payment(s) across ${sortedInvoiceIds.length} invoice(s). Receipt emails already sent cannot be recalled.`
+              : `Reversed ${rows.length} payment(s) across ${sortedInvoiceIds.length} invoice(s).`,
+          },
+          qstashMessageIdToCancel: null,
+        };
+      }
 
-      return jsonNoStore({
-        undone: true,
-        irreversible: false,
-        autoPausedRule,
-        message: reconcilePayload.sendReceipt
-          ? `Reversed ${undoneResult.reversedCount} payment(s) across ${undoneResult.invoiceCount} invoice(s). Receipt emails already sent cannot be recalled.`
-          : `Reversed ${undoneResult.reversedCount} payment(s) across ${undoneResult.invoiceCount} invoice(s).`,
-      });
-    }
-
-    // 4. Generic flag/undo record update (never falsely claims external mail recall)
-    await db.transaction(async (tx) => {
+      // 4. Generic flag/undo record update (never falsely claims external mail recall)
+      const autoPausedRule = await applyLearnedRuleUndoInTx(
+        tx,
+        ctx.organization.id,
+        action.policyRuleId,
+        now
+      );
       await tx
         .update(schema.agentActions)
         .set({ status: 'undone' })
@@ -344,16 +492,25 @@ export async function POST(
         },
         tx
       );
+
+      return {
+        payload: {
+          undone: true,
+          irreversible: false,
+          autoPausedRule,
+          message: autoPausedRule
+            ? 'Action marked undone and learned rule auto-paused after 2 undos.'
+            : 'Action marked undone.',
+        },
+        qstashMessageIdToCancel: null,
+      };
     });
 
-    return jsonNoStore({
-      undone: true,
-      irreversible: false,
-      autoPausedRule,
-      message: autoPausedRule
-        ? 'Action marked undone and learned rule auto-paused after 2 undos.'
-        : 'Action marked undone.',
-    });
+    if (txResult.qstashMessageIdToCancel) {
+      await cancelQStashMessage(txResult.qstashMessageIdToCancel);
+    }
+
+    return jsonNoStore(txResult.payload);
   } catch (err) {
     return handleApiError(err);
   }

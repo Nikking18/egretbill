@@ -9,6 +9,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  readFormDataWithLimit,
 } from '../../../../lib/server/http';
 import {
   decodeLogoDataUrl,
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
       status: 200,
       headers: {
         'Content-Type': 'image/png',
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
       },
@@ -78,7 +79,11 @@ export async function POST(req: Request) {
     let rawBuffer: Buffer;
 
     if (contentType.includes('multipart/form-data')) {
-      const formData = await req.formData();
+      const formData = await readFormDataWithLimit(
+        req,
+        3_500_000,
+        'Logo file must be under 2 MB.'
+      );
       const file = formData.get('file');
       if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
         throw new ApiError(400, 'validation_error', 'Logo file field is required.');

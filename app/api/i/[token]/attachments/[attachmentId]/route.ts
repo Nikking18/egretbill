@@ -29,7 +29,12 @@ export async function GET(req: Request, context: RouteContext) {
     const validAttachmentId = parseUuidParam(attachmentId);
 
     const bundle = await loadPublicInvoiceByToken(token);
-    if (!bundle) {
+    if (
+      !bundle ||
+      bundle.invoice.status === 'Draft' ||
+      Boolean(bundle.invoice.voidedAt) ||
+      bundle.invoice.status === 'Cancelled'
+    ) {
       throw new ApiError(404, 'not_found', 'Invoice link not found.');
     }
 

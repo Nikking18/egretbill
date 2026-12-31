@@ -110,14 +110,23 @@ export async function POST(req: Request) {
   const svixId = req.headers.get('svix-id');
   const svixTimestamp = req.headers.get('svix-timestamp');
   const svixSignature = req.headers.get('svix-signature');
-  const secret = process.env.RESEND_WEBHOOK_SECRET;
-  if (!secret && process.env.NODE_ENV === 'production') {
+  const rawSecret = process.env.RESEND_WEBHOOK_SECRET;
+  const secret = rawSecret?.trim() ?? '';
+  const secretBase64 = secret.startsWith('whsec_') ? secret.slice(6) : secret;
+  const hasValidSecret = secret.length > 0 && Buffer.from(secretBase64, 'base64').length > 0;
+  const allowUnsignedTest =
+    rawSecret === undefined &&
+    process.env.NODE_ENV === 'test' &&
+    !process.env.VERCEL_ENV &&
+    process.env.REQUIRE_WEBHOOK_SIGNATURE_IN_TESTS !== 'true';
+
+  if ((rawSecret !== undefined && !hasValidSecret) || (!hasValidSecret && !allowUnsignedTest)) {
     return jsonNoStore({ error: 'webhook_not_configured' }, 503);
   }
   if (!svixId || !svixTimestamp || !svixSignature) {
     return jsonNoStore({ error: 'missing_signature' }, 400);
   }
-  if (secret) {
+  if (hasValidSecret) {
     const valid = verifyResendWebhookSignature({
       rawBody,
       svixId,

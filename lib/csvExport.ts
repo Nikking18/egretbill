@@ -164,7 +164,8 @@ export const TAX_RATE_BREAKDOWN_CSV_HEADERS = [
  * Matches spreadsheet formula-injection triggers per OWASP CSV Injection guidance:
  * leading `=`, `+`, `-`, `@`, `\t`, `\r` (plus leading Unicode whitespace before formula triggers).
  */
-const FORMULA_INJECTION_RE = /^(?:[=+\-@\t\r\n]|\s+[=+\-@\t\r\n])/;
+const FORMULA_INJECTION_RE =
+  /^[\u0000-\u001F\u007F\u0085\u00AD\u034F\u061C\u180E\p{Cf}\s]*[=+\-@\t\r\n;]/u;
 
 const CURRENCY_DECIMALS_CACHE = new Map<string, number>();
 
@@ -193,7 +194,7 @@ export function escapeCsvField(value: string | number | null | undefined): strin
 
   const safe = neutralizeCsvFormula(raw);
 
-  if (/[",\r\n]/.test(safe)) {
+  if (/[",;\t\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;

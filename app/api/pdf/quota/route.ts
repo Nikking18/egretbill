@@ -1,11 +1,12 @@
-import { NextResponse } from 'next/server';
 import { getEntitlements } from '../../../../lib/entitlements';
+import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
 import { clientIp, dailyIpHash } from '../../../../lib/server/ip';
 import {
   nextUtcMonthIso,
   peekFreeMonthlyUsed,
 } from '../../../../lib/server/monthlyQuota';
 import { peekGuestQuota } from '../../../../lib/server/quota';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import { getOptionalOrgContext } from '../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -13,13 +14,20 @@ export const dynamic = 'force-dynamic';
 
 /** Reports remaining PDF exports for the visitor or signed-in workspace without consuming one. */
 export async function GET(req: Request) {
-  const ctx = await getOptionalOrgContext(req);
+  try {
+    await enforceRateLimit({
+      key: `pdf:quota:${ipRateLimitIdentifier(req)}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
-  if (!ctx) {
-    const ipHash = dailyIpHash(clientIp(req.headers));
-    const quota = await peekGuestQuota(ipHash);
-    return NextResponse.json(
-      {
+    const ctx = await getOptionalOrgContext(req);
+
+    if (!ctx) {
+      const ipHash = dailyIpHash(clientIp(req.headers));
+      const quota = await peekGuestQuota(ipHash);
+      return jsonNoStore({
         authenticated: false,
         plan: 'guest',
         trial: null,
@@ -30,16 +38,13 @@ export async function GET(req: Request) {
           period: 'day' as const,
           resetsAt: quota.resetsAt,
         },
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
+      });
+    }
 
-  if (ctx.effectivePlan === 'free') {
-    const limit = getEntitlements('free').pdfLimit!.count;
-    const used = await peekFreeMonthlyUsed(ctx.organization.id);
-    return NextResponse.json(
-      {
+    if (ctx.effectivePlan === 'free') {
+      const limit = getEntitlements('free').pdfLimit!.count;
+      const used = await peekFreeMonthlyUsed(ctx.organization.id);
+      return jsonNoStore({
         authenticated: true,
         plan: 'free',
         trial: ctx.trial,
@@ -50,18 +55,16 @@ export async function GET(req: Request) {
           period: 'month' as const,
           resetsAt: nextUtcMonthIso(),
         },
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
+      });
+    }
 
-  return NextResponse.json(
-    {
+    return jsonNoStore({
       authenticated: true,
       plan: ctx.effectivePlan,
       trial: ctx.trial,
       quota: null,
-    },
-    { headers: { 'Cache-Control': 'no-store' } }
-  );
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
 }

@@ -18,11 +18,15 @@ function getQStashBaseUrl(): string {
   return (process.env.QSTASH_URL?.trim() || 'https://qstash.upstash.io').replace(/\/+$/, '');
 }
 
-export function isQStashConfigured(): boolean {
+export function hasQStashSigningKeys(): boolean {
   return Boolean(
-    process.env.QSTASH_TOKEN?.trim() &&
-      process.env.QSTASH_CURRENT_SIGNING_KEY?.trim()
+    process.env.QSTASH_CURRENT_SIGNING_KEY?.trim() ||
+      process.env.QSTASH_NEXT_SIGNING_KEY?.trim()
   );
+}
+
+export function isQStashConfigured(): boolean {
+  return Boolean(process.env.QSTASH_TOKEN?.trim() && hasQStashSigningKeys());
 }
 
 export async function publishDelayedJob(input: {
@@ -143,8 +147,8 @@ export function verifyQStashSignature(params: {
   }
   if (!sigValid) return false;
 
-  let header: { alg?: string };
-  let payload: { iss?: string; sub?: string; exp?: number; nbf?: number; body?: string };
+  let header: { alg?: unknown };
+  let payload: { iss?: unknown; sub?: unknown; exp?: unknown; nbf?: unknown; body?: unknown };
   try {
     header = JSON.parse(base64UrlDecodeToBuffer(headerB64).toString('utf8'));
     payload = JSON.parse(base64UrlDecodeToBuffer(payloadB64).toString('utf8'));
@@ -152,13 +156,22 @@ export function verifyQStashSignature(params: {
     return false;
   }
 
+  if (!header || typeof header !== 'object' || Array.isArray(header)) return false;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
   if (header.alg !== 'HS256') return false;
   if (payload.iss !== 'Upstash') return false;
   if (payload.sub !== params.expectedUrl) return false;
 
   const nowSec = params.nowSeconds ?? Math.floor(Date.now() / 1000);
-  if (typeof payload.nbf === 'number' && payload.nbf > nowSec + 10) return false;
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return false;
+  if (
+    payload.nbf !== undefined &&
+    (typeof payload.nbf !== 'number' || !Number.isFinite(payload.nbf) || payload.nbf > nowSec + 10)
+  ) {
+    return false;
+  }
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
+    return false;
+  }
 
   if (typeof payload.body === 'string') {
     const rawHashB64Url = base64UrlEncode(

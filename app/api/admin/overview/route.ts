@@ -10,7 +10,7 @@ import { ensureDbReady } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
 import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
 import { utcMonth } from '../../../../lib/server/monthlyQuota';
-import { enforceRateLimit } from '../../../../lib/server/rateLimit';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import { isStripeConnectConfigured } from '../../../../lib/server/stripeConnect';
 import { isTurnstileConfigured } from '../../../../lib/server/turnstile';
 
@@ -26,6 +26,12 @@ function detectKeyMode(key: string | undefined, livePrefix: string, testPrefix: 
 
 export async function GET(req: Request) {
   try {
+    await enforceRateLimit({
+      key: `admin-probe:${ipRateLimitIdentifier(req)}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
     const admin = await requireSuperAdmin(req);
     await enforceRateLimit({
       key: `admin:${admin.user.id}`,

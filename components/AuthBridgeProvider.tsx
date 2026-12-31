@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { useClerk, useUser } from '@clerk/nextjs';
 import { createAuthClient } from 'better-auth/react';
 import { magicLinkClient, organizationClient } from 'better-auth/client/plugins';
@@ -25,13 +25,46 @@ export interface AppSessionState {
 
 const AuthBridgeContext = createContext<AppSessionState | null>(null);
 
+async function clearServiceWorkerCaches(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if ('caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(
+        keys.filter((k) => k.startsWith('egretbill-')).map((k) => window.caches.delete(k))
+      );
+    }
+  } catch {
+    // Best-effort CacheStorage cleanup
+  }
+  try {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_CACHES' });
+    }
+  } catch {
+    // Best-effort Service Worker notification
+  }
+}
+
 function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
   const { user, isLoaded } = useUser();
   const clerk = useClerk();
+  const wasSignedInRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (user) {
+      wasSignedInRef.current = true;
+    } else if (wasSignedInRef.current) {
+      wasSignedInRef.current = false;
+      void clearServiceWorkerCaches();
+    }
+  }, [isLoaded, user]);
 
   const handleSignOut = useCallback(async () => {
     const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
     clearCloudWorkspaceCache(user?.id);
+    await clearServiceWorkerCaches();
     await clerk.signOut({ redirectUrl: '/' });
   }, [clerk, user?.id]);
 
@@ -86,10 +119,22 @@ function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
 
 function BetterAuthBridge({ children }: { children: React.ReactNode }) {
   const { data, isPending } = betterAuthClient.useSession();
+  const wasSignedInRef = useRef(false);
+
+  useEffect(() => {
+    if (isPending) return;
+    if (data?.user) {
+      wasSignedInRef.current = true;
+    } else if (wasSignedInRef.current) {
+      wasSignedInRef.current = false;
+      void clearServiceWorkerCaches();
+    }
+  }, [data?.user, isPending]);
 
   const handleSignOut = useCallback(async () => {
     const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
     clearCloudWorkspaceCache(data?.user?.id);
+    await clearServiceWorkerCaches();
     await betterAuthClient.signOut();
   }, [data?.user?.id]);
 
@@ -145,6 +190,7 @@ export function useAuthBridge(): AppSessionState {
       signOut: async () => {
         const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
         clearCloudWorkspaceCache();
+        await clearServiceWorkerCaches();
         await betterAuthClient.signOut();
       },
     };

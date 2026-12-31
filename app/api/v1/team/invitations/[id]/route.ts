@@ -77,7 +77,7 @@ export async function GET(
       invitation: {
         id: row.id,
         organizationName: row.organizationName,
-        inviterName: row.inviterName || row.inviterEmail,
+        inviterName: row.inviterName?.trim() || maskEmail(row.inviterEmail),
         role: row.role || 'member',
         maskedEmail: maskEmail(row.email),
         status: expired && row.status === 'pending' ? 'expired' : row.status,

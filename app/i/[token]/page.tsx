@@ -23,11 +23,11 @@ import { ensureDbReady } from '../../../lib/server/db';
 import * as schema from '../../../lib/server/db/schema';
 import { loadPublicInvoiceByToken } from '../../../lib/server/delivery';
 import { claimOnce, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
+import { sanitizeSafeUrl } from '../../../lib/server/schemas';
 import { getAuthenticatedIdentity } from '../../../lib/server/session';
 import { InvoiceTemplateRenderer } from '../../../components/InvoiceTemplateRenderer';
 import { PublicClientActionsCard } from '../../../components/PublicClientActionsCard';
 import { PublicEstimateApproveCard } from '../../../components/PublicEstimateApproveCard';
-import { PublicPayOnlineButton } from '../../../components/PublicPayOnlineButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,27 +85,13 @@ export async function generateMetadata(context: {
 }
 
 function getSafePayUrl(raw: string | undefined): string | null {
-  const trimmed = (raw || '').trim();
-  if (!trimmed) return null;
-  try {
-    const u = new URL(trimmed);
-    return u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'upi:'
-      ? trimmed
-      : null;
-  } catch {
-    return null;
-  }
+  const safe = sanitizeSafeUrl(raw, ['https:', 'http:', 'upi:'], { rejectPrivateHosts: true });
+  return safe || null;
 }
 
 function getSafeHttpsUrl(raw: string | null | undefined): string | null {
-  const trimmed = (raw || '').trim();
-  if (!trimmed) return null;
-  try {
-    const u = new URL(trimmed);
-    return u.protocol === 'https:' ? trimmed : null;
-  } catch {
-    return null;
-  }
+  const safe = sanitizeSafeUrl(raw, ['https:'], { rejectPrivateHosts: true });
+  return safe || null;
 }
 
 function formatFileSize(bytes: number): string {
@@ -206,13 +192,6 @@ export default async function PublicInvoicePage(context: {
       : null;
   const isOpen = invoice.status !== 'Paid' && invoice.status !== 'Cancelled' && !invoice.voidedAt;
   const isEstimateLike = invoice.documentType === 'quote' || invoice.documentType === 'estimate';
-  const remainingDeposit =
-    depositRequired !== null
-      ? Math.max(0, Math.min(amountDue, depositRequired - amountPaid))
-      : 0;
-  const canPayDeposit = remainingDeposit > 0 && remainingDeposit < amountDue;
-  const canShowOnlinePay =
-    isOpen && !isEstimateLike && bundle.onlinePayEnabled && amountDue > 0;
   const payUrl =
     !isOpen || amountDue <= 0 ? null : getSafePayUrl(invoice.paymentLink);
   const reviewLinkUrl =
@@ -278,30 +257,15 @@ export default async function PublicInvoicePage(context: {
               )}
             </div>
 
-            {canShowOnlinePay && (
-              <PublicPayOnlineButton
-                token={token}
-                amountDueFormatted={amountFormatted}
-                depositFormatted={
-                  canPayDeposit ? formatCurrency(remainingDeposit, code, symbol) : null
-                }
-                canPayDeposit={canPayDeposit}
-              />
-            )}
-
             {payUrl && (
               <div className="flex flex-col items-start sm:items-end gap-0.5">
                 <a
                   href={payUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={
-                    canShowOnlinePay
-                      ? 'inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold rounded-xl transition-colors shadow-2xs'
-                      : 'inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors shadow-xs'
-                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors shadow-xs"
                 >
-                  <span>{canShowOnlinePay ? 'Pay via Sender Link' : 'Pay Now'}</span>
+                  <span>Pay Now</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
                 <span className="text-[10px] text-slate-500">

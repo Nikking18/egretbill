@@ -58,7 +58,7 @@ function toDosDateTime(date: Date): { dosTime: number; dosDate: number } {
  */
 export function sanitizeZipEntryName(rawName: string): string {
   const cleaned = rawName
-    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
     .replace(/\\/g, '/')
     .split('/')
     .map((seg) => seg.trim())
@@ -100,7 +100,14 @@ const CENTRAL_DIR_HEADER_SIG = 0x02014b50;
 const EOCD_SIG = 0x06054b50;
 const UTF8_FLAG = 0x0800;
 
+const MAX_ZIP_ENTRIES = 0xffff;
+const MAX_ZIP_UINT32 = 0xffffffff;
+
 export function createStoreZip(entries: readonly ZipEntryInput[]): Buffer {
+  if (entries.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`ZIP archive exceeds maximum entry count (${MAX_ZIP_ENTRIES}).`);
+  }
+
   const usedNames = new Set<string>();
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -118,6 +125,9 @@ export function createStoreZip(entries: readonly ZipEntryInput[]): Buffer {
 
     const checksum = crc32(dataBuf);
     const size = dataBuf.byteLength;
+    if (size > MAX_ZIP_UINT32 || offset + 30 + nameBuf.byteLength + size > MAX_ZIP_UINT32) {
+      throw new Error('ZIP archive exceeds 4 GiB standard ZIP32 limit.');
+    }
     const { dosTime, dosDate } = toDosDateTime(entry.mtime ?? new Date());
 
     // Local File Header (30 bytes + filename)
@@ -191,10 +201,16 @@ export function parseStoreZipEntries(zip: Buffer): ParsedZipEntry[] {
 
   const totalEntries = zip.readUInt16LE(eocdOffset + 10);
   const centralDirOffset = zip.readUInt32LE(eocdOffset + 16);
+  if (centralDirOffset > eocdOffset) {
+    throw new Error('Invalid ZIP archive: central directory offset out of bounds');
+  }
   const entries: ParsedZipEntry[] = [];
   let cursor = centralDirOffset;
 
   for (let i = 0; i < totalEntries; i += 1) {
+    if (cursor + 46 > eocdOffset) {
+      throw new Error('Invalid ZIP archive: truncated central directory header');
+    }
     if (zip.readUInt32LE(cursor) !== CENTRAL_DIR_HEADER_SIG) {
       throw new Error('Invalid ZIP archive: bad central directory header');
     }
@@ -206,14 +222,23 @@ export function parseStoreZipEntries(zip: Buffer): ParsedZipEntry[] {
     const extraLen = zip.readUInt16LE(cursor + 30);
     const commentLen = zip.readUInt16LE(cursor + 32);
     const localHeaderOffset = zip.readUInt32LE(cursor + 42);
+    if (cursor + 46 + nameLen + extraLen + commentLen > eocdOffset) {
+      throw new Error('Invalid ZIP archive: central directory entry exceeds bounds');
+    }
     const name = zip.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
 
+    if (localHeaderOffset + 30 > centralDirOffset) {
+      throw new Error(`Invalid ZIP archive: local header offset out of bounds for ${name}`);
+    }
     if (zip.readUInt32LE(localHeaderOffset) !== LOCAL_FILE_HEADER_SIG) {
       throw new Error(`Invalid ZIP archive: bad local header for ${name}`);
     }
     const localNameLen = zip.readUInt16LE(localHeaderOffset + 26);
     const localExtraLen = zip.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    if (dataStart + compressedSize > centralDirOffset) {
+      throw new Error(`Invalid ZIP archive: compressed data out of bounds for ${name}`);
+    }
     const data = Buffer.from(zip.subarray(dataStart, dataStart + compressedSize));
 
     if (method === 0 && crc32(data) !== expectedCrc) {

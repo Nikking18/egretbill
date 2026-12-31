@@ -15,6 +15,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  parseUuidParam,
 } from '../../../../lib/server/http';
 import { assertPermission } from '../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
       conditions.push(eq(schema.expenses.category, category));
     }
     if (clientId && clientId !== 'all') {
-      conditions.push(eq(schema.expenses.clientId, clientId));
+      conditions.push(eq(schema.expenses.clientId, parseUuidParam(clientId)));
     }
     if (currency && currency !== 'ALL' && /^[A-Z]{3}$/.test(currency)) {
       conditions.push(eq(schema.expenses.currencyCode, currency));
@@ -72,7 +73,11 @@ export async function GET(req: Request) {
       conditions.push(eq(schema.expenses.isBillable, true));
     }
     if (q) {
-      const pattern = `%${q}%`;
+      if (q.length > 200) {
+        throw new ApiError(400, 'validation_error', 'Search query must be 200 characters or fewer.');
+      }
+      const escaped = q.replace(/[%_\\]/g, (m) => `\\${m}`);
+      const pattern = `%${escaped}%`;
       const searchCond = or(
         ilike(schema.expenses.vendor, pattern),
         ilike(schema.expenses.description, pattern),

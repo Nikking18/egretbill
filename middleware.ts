@@ -7,9 +7,23 @@ const clerkConfigured = Boolean(
 
 const runClerkMiddleware = clerkMiddleware(async (auth, req) => {
   const { pathname } = req.nextUrl;
-  if (pathname === '/api/admin' || pathname.startsWith('/api/admin/')) {
+  const isAdminApi = pathname === '/api/admin' || pathname.startsWith('/api/admin/');
+  const isAdminPage = pathname === '/admin' || pathname.startsWith('/admin/');
+  if (isAdminApi || isAdminPage) {
     const { userId } = await auth();
     if (!userId) {
+      if (isAdminPage) {
+        const loginUrl = req.nextUrl.clone();
+        loginUrl.pathname = '/login';
+        loginUrl.search = `?next=${encodeURIComponent(pathname)}`;
+        return NextResponse.redirect(loginUrl, {
+          status: 307,
+          headers: {
+            'Cache-Control': 'no-store',
+            'X-Robots-Tag': 'noindex, nofollow',
+          },
+        });
+      }
       return NextResponse.json(
         { error: 'unauthorized', message: 'Please sign in to access the Founder Admin Panel.' },
         {

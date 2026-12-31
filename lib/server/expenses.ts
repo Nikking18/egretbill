@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
@@ -314,23 +314,7 @@ export async function rebillExpensesToInvoice(
 
     const defaultProfile = await scoped.getDefaultProfile();
     const prefix = (defaultProfile?.invoiceNumberPrefix || 'INV-').trim() || 'INV-';
-    const [{ maxNum }] = await tx
-      .select({ maxNum: sql<number>`count(*)::int` })
-      .from(schema.invoices)
-      .where(eq(schema.invoices.organizationId, ctx.organization.id));
-
-    const existingNums = await tx
-      .select({ invoiceNumber: schema.invoices.invoiceNumber })
-      .from(schema.invoices)
-      .where(eq(schema.invoices.organizationId, ctx.organization.id));
-    const taken = new Set(existingNums.map((r) => r.invoiceNumber));
-
-    let seq = (maxNum ?? 0) + 1;
-    let invoiceNumber = `${prefix}${String(seq).padStart(3, '0')}`;
-    while (taken.has(invoiceNumber)) {
-      seq += 1;
-      invoiceNumber = `${prefix}${String(seq).padStart(3, '0')}`;
-    }
+    const invoiceNumber = await scoped.computeNextInvoiceNumber(prefix);
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const totalMu = rows.reduce((sum, r) => sum + Math.max(0, r.amountMu), 0);

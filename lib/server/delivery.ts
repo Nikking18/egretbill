@@ -93,27 +93,41 @@ export function verifyResendWebhookSignature(params: {
   nowSeconds?: number;
 }): boolean {
   const { rawBody, svixId, svixTimestamp, svixSignature, secret } = params;
-  if (!svixId || !svixTimestamp || !svixSignature || !secret) return false;
+  const trimmedSecret = secret?.trim() ?? '';
+  if (!svixId || !svixTimestamp || !svixSignature || !trimmedSecret) return false;
 
-  const ts = Number(svixTimestamp);
+  const trimmedTs = svixTimestamp.trim();
+  if (!/^\d+$/.test(trimmedTs)) {
+    return false;
+  }
+  const ts = Number(trimmedTs);
   const nowSec = params.nowSeconds ?? Math.floor(Date.now() / 1000);
-  if (!Number.isFinite(ts) || Math.abs(nowSec - ts) > 300) {
+  if (!Number.isSafeInteger(ts) || Math.abs(nowSec - ts) > 300) {
     return false;
   }
 
-  const secretBase64 = secret.startsWith('whsec_') ? secret.slice(6) : secret;
+  const secretBase64 = trimmedSecret.startsWith('whsec_')
+    ? trimmedSecret.slice(6)
+    : trimmedSecret;
   const secretBytes = Buffer.from(secretBase64, 'base64');
+  if (secretBytes.length === 0) return false;
+
   const signedPayload = `${svixId}.${svixTimestamp}.${rawBody}`;
   const expected = createHmac('sha256', secretBytes).update(signedPayload).digest('base64');
   const expectedBuf = Buffer.from(expected, 'utf8');
 
-  const candidates = svixSignature.split(' ').map((part) => {
-    const [, sig] = part.split(',');
-    return sig || '';
-  });
+  const parts = svixSignature
+    .split(' ')
+    .map((part) => part.trim())
+    .filter(Boolean);
 
-  for (const cand of candidates) {
-    const candBuf = Buffer.from(cand, 'utf8');
+  for (const part of parts) {
+    const commaIdx = part.indexOf(',');
+    if (commaIdx <= 0) continue;
+    const version = part.slice(0, commaIdx);
+    const sig = part.slice(commaIdx + 1);
+    if (version !== 'v1' || !sig) continue;
+    const candBuf = Buffer.from(sig, 'utf8');
     if (candBuf.length === expectedBuf.length && timingSafeEqual(candBuf, expectedBuf)) {
       return true;
     }
@@ -160,9 +174,16 @@ export async function loadPublicInvoiceByToken(
   if (!row) return null;
 
   const effectivePlan = getEffectivePlan(row.org);
-  // Block public access to unsent drafts and unentitled Free invoices that were never sent while paid.
-  // Preserves hosted links already sent (`sentAt != null`) even if an org later downgrades to Free.
-  if (!row.invoice.sentAt && (row.invoice.status === 'Draft' || effectivePlan === 'free')) {
+  // Block public access to Draft invoices (even if previously sent), unsent voided/cancelled invoices,
+  // and unentitled Free invoices that were never sent while paid.
+  // Preserves previously-sent voided invoices (`sentAt != null && voidedAt != null`).
+  if (
+    row.invoice.status === 'Draft' ||
+    (!row.invoice.sentAt &&
+      (row.invoice.voidedAt !== null ||
+        row.invoice.status === 'Cancelled' ||
+        effectivePlan === 'free'))
+  ) {
     return null;
   }
 

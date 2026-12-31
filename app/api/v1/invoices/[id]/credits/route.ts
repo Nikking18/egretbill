@@ -1,10 +1,19 @@
 import { z } from 'zod';
+import { getEffectivePlan } from '../../../../../../lib/entitlements';
+import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../lib/server/db/schema';
 import {
+  checkDualApprovalForSend,
+  getLatestInvoiceEditorUserId,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../../lib/server/dualApproval';
+import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   extractPgErrorCode,
   handleApiError,
@@ -60,7 +69,7 @@ export async function POST(req: Request, context: RouteContext) {
     const result = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
       // Serialize sequential CN-XXXX numbering per organization
-      await scoped.lockOrgForUpdate();
+      const lockedOrg = await scoped.lockOrgForUpdate();
 
       const record = await scoped.getInvoiceWithItems(validId, { forUpdate: true });
       if (!record) {
@@ -74,6 +83,44 @@ export async function POST(req: Request, context: RouteContext) {
           'already_voided',
           'Cannot issue a credit note against a voided invoice.'
         );
+      }
+
+      const activeOrg = lockedOrg ?? ctx.organization;
+      if (getEffectivePlan(activeOrg) === 'business') {
+        const dualPolicy = parseDualApprovalPolicy(activeOrg.metadata);
+        const defaultProfile = await scoped.getDefaultProfile();
+        const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        if (
+          requiresDualApproval(
+            dualPolicy,
+            inv.grandTotalMu,
+            inv.issuerSnapshot?.documentType,
+            inv.currencyCode,
+            defaultCurrencyCode
+          )
+        ) {
+          const [latestApprovals, lastEditorUserId] = await Promise.all([
+            getLatestInvoiceApprovals(tx, ctx.organization.id, [validId]),
+            getLatestInvoiceEditorUserId(tx, ctx.organization.id, validId),
+          ]);
+          const approvalCheck = checkDualApprovalForSend({
+            policy: dualPolicy,
+            invoice: inv,
+            defaultCurrencyCode,
+            lineItems: record.lineItems,
+            latestApproval: latestApprovals.get(validId),
+            lastEditorUserId,
+          });
+          if (!approvalCheck.ok) {
+            throw new ApiError(
+              403,
+              'dual_approval_required' as ApiErrorCode,
+              approvalCheck.reason
+            );
+          }
+        }
       }
 
       const currencyCode = inv.currencyCode.trim() || 'USD';

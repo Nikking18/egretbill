@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
-import { getResendClient, withResendTimeout } from '../../../../../lib/server/email';
+import { getResendClient, normalizeSingleRecipientEmail, sanitizeEmailHeaderValue, withResendTimeout } from '../../../../../lib/server/email';
 import {
   ApiError,
   handleApiError,
@@ -12,22 +12,28 @@ import {
   parseJsonBody,
 } from '../../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
+import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../lib/server/schemas';
 import { loadPublicStatementByToken } from '../../../../../lib/server/statements';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const ClientHubMessageSchema = z.object({
   senderName: z.string().trim().min(1, 'Please enter your name.').max(120),
   senderEmail: z
     .string()
-    .trim()
     .max(320)
     .optional()
     .default('')
-    .refine((v) => v === '' || EMAIL_RE.test(v), 'Please enter a valid email address.'),
+    .refine(
+      (v) => !CONTROL_CHARS_RE.test(v),
+      'Email cannot contain line breaks or control characters.'
+    )
+    .transform((v) => v.trim())
+    .refine(
+      (v) => v === '' || (v.length <= 254 && SINGLE_EMAIL_RE.test(v)),
+      'Please enter a valid email address.'
+    ),
   topic: z.enum(['question', 'w9', 'statement']),
   message: z
     .string()
@@ -64,11 +70,15 @@ export async function POST(
   try {
     const { token } = await context.params;
     await enforceRateLimit({
-      key: `pub-hub-msg:${ipRateLimitIdentifier(req)}:${token.slice(0, 16)}`,
+      key: `pub-hub-msg:${ipRateLimitIdentifier(req)}`,
       limit: 5,
       windowSeconds: 900,
       req,
     });
+
+    if (!token || token.length < 16 || token.length > 120) {
+      throw new ApiError(404, 'not_found', 'Client Hub link not found.');
+    }
 
     const input = await parseJsonBody(req, ClientHubMessageSchema, 8_000);
     const bundle = await loadPublicStatementByToken(token);
@@ -84,9 +94,14 @@ export async function POST(
     const sortedOpen = [...bundle.openInvoices].sort((a, b) =>
       b.issueDate.localeCompare(a.issueDate)
     );
-    const targetInvoice = input.invoiceId
-      ? sortedOpen.find((inv) => inv.id === input.invoiceId) ?? sortedOpen[0] ?? null
-      : sortedOpen[0] ?? null;
+    let targetInvoice = sortedOpen[0] ?? null;
+    if (input.invoiceId) {
+      const matched = sortedOpen.find((inv) => inv.id === input.invoiceId);
+      if (!matched) {
+        throw new ApiError(404, 'not_found', 'Open invoice not found on this statement.');
+      }
+      targetInvoice = matched;
+    }
     const openIds = bundle.openInvoices.map((inv) => inv.id);
     const fromEmail = (input.senderEmail || bundle.client.email || '').trim().toLowerCase();
     const topicLabel = TOPIC_LABELS[input.topic];
@@ -228,21 +243,21 @@ export async function POST(
 
     // Best-effort email notification to the business owner (non-fatal if mail fails or unconfigured).
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    const notifyTo = bundle.profile.email?.trim();
-    if (apiKey && notifyTo && notifyTo.includes('@')) {
+    const notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+    if (apiKey && notifyTo) {
       try {
         const resend = getResendClient(apiKey);
         const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
         const from =
           process.env.RESEND_FROM_EMAIL?.trim() ||
           `EgretBill Alerts <invoices@${fromDomain}>`;
-        const replyTo = fromEmail && EMAIL_RE.test(fromEmail) ? fromEmail : undefined;
+        const replyTo = normalizeSingleRecipientEmail(fromEmail) ?? undefined;
         await withResendTimeout(
           resend.emails.send({
             from,
             to: notifyTo,
             ...(replyTo ? { replyTo } : {}),
-            subject: subjectLine.replace(/[\r\n]+/g, ' ').slice(0, 180),
+            subject: sanitizeEmailHeaderValue(subjectLine, 180) || 'Client Hub Message',
             text: [
               `${input.senderName}${fromEmail ? ` <${fromEmail}>` : ''} sent a message from your Client Hub:`,
               `Topic: ${topicLabel}`,

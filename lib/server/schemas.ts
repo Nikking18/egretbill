@@ -5,19 +5,66 @@ export { SAFE_PNG_DATA_URI_RE };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function isValidIsoCalendarDate(raw: string): boolean {
+export function isValidIsoCalendarDate(raw: string): boolean {
   if (!ISO_DATE_RE.test(raw)) return false;
   const [y, m, d] = raw.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
-export const SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@[^\s@,;<>"'\\()]+\.[^\s@,;<>"'\\()]+$/;
+export const SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@(?:[^\s@,;<>"'\\().]+\.)+[^\s@,;<>"'\\().]+$/;
 export const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
+
+function isPrivateOrReservedIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const octets = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  if (octets.some((o) => o < 0 || o > 255)) return false;
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+  return false;
+}
+
+function isPrivateOrReservedHostname(hostname: string): boolean {
+  const bare = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!bare) return true;
+  if (
+    bare === 'localhost' ||
+    bare.endsWith('.localhost') ||
+    bare.endsWith('.local') ||
+    bare.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (isPrivateOrReservedIpv4(bare)) return true;
+
+  // IPv6 loopback, unspecified, ULA (fc00::/7), link-local (fe80::/10), IPv4-mapped (::ffff:...)
+  if (bare.includes(':')) {
+    const noZone = bare.split('%')[0];
+    if (noZone === '::1' || noZone === '::') return true;
+    if (/^(?:fc|fd)[0-9a-f]{2}:/i.test(noZone)) return true;
+    if (/^fe[89ab][0-9a-f]:/i.test(noZone)) return true;
+    const v4MappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i.exec(noZone);
+    if (v4MappedDotted && isPrivateOrReservedIpv4(v4MappedDotted[1])) return true;
+    const v4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(noZone);
+    if (v4MappedHex) {
+      const hi = Number.parseInt(v4MappedHex[1], 16);
+      const lo = Number.parseInt(v4MappedHex[2], 16);
+      const ipv4 = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      if (isPrivateOrReservedIpv4(ipv4)) return true;
+    }
+  }
+  return false;
+}
 
 export function sanitizeSafeUrl(
   raw: string | undefined | null,
-  allowedProtocols: readonly string[] = ['https:', 'http:']
+  allowedProtocols: readonly string[] = ['https:', 'http:'],
+  options?: { rejectPrivateHosts?: boolean }
 ): string | null {
   if (raw === undefined || raw === null) return '';
   const trimmed = raw.trim();
@@ -30,6 +77,7 @@ export function sanitizeSafeUrl(
     if (
       allowedProtocols.includes('https:') &&
       !candidate.startsWith('//') &&
+      !candidate.startsWith('\\') &&
       candidate.includes('.')
     ) {
       candidate = `https://${candidate}`;
@@ -43,11 +91,21 @@ export function sanitizeSafeUrl(
     if (!allowedProtocols.includes(parsed.protocol)) {
       return null;
     }
-    if (
-      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-      !parsed.hostname
-    ) {
+    if (parsed.username || parsed.password) {
       return null;
+    }
+    if (parsed.protocol === 'upi:') {
+      if (parsed.hostname.toLowerCase() !== 'pay') {
+        return null;
+      }
+    }
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      if (!parsed.hostname) {
+        return null;
+      }
+      if (options?.rejectPrivateHosts && isPrivateOrReservedHostname(parsed.hostname)) {
+        return null;
+      }
     }
     return parsed.toString();
   } catch {
@@ -75,7 +133,9 @@ const PaymentLinkSchema = z
   .default('')
   .transform((val, ctx) => {
     if (!val) return '';
-    const safe = sanitizeSafeUrl(val, ['https:', 'http:', 'upi:']);
+    const safe = sanitizeSafeUrl(val, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    });
     if (safe === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -94,7 +154,9 @@ const WebsiteSchema = z
   .default('')
   .transform((val, ctx) => {
     if (!val) return '';
-    const safe = sanitizeSafeUrl(val, ['https:', 'http:']);
+    const safe = sanitizeSafeUrl(val, ['https:', 'http:'], {
+      rejectPrivateHosts: true,
+    });
     if (safe === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -113,7 +175,9 @@ const OptionalWebsiteSchema = z
   .transform((val, ctx) => {
     if (val === undefined) return undefined;
     if (!val) return '';
-    const safe = sanitizeSafeUrl(val, ['https:', 'http:']);
+    const safe = sanitizeSafeUrl(val, ['https:', 'http:'], {
+      rejectPrivateHosts: true,
+    });
     if (safe === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -234,9 +298,16 @@ export const InvoiceWriteSchema = z
         (v) => !CONTROL_CHARS_RE.test(v),
         'Invoice number cannot contain line breaks or control characters.'
       ),
-    date: z.string().regex(ISO_DATE_RE, 'Issue date must be YYYY-MM-DD'),
+    date: z
+      .string()
+      .refine(isValidIsoCalendarDate, 'Issue date must be a valid YYYY-MM-DD calendar date'),
     dueDate: z
-      .union([z.literal(''), z.string().regex(ISO_DATE_RE, 'Due date must be YYYY-MM-DD')])
+      .union([
+        z.literal(''),
+        z
+          .string()
+          .refine(isValidIsoCalendarDate, 'Due date must be a valid YYYY-MM-DD calendar date'),
+      ])
       .optional()
       .default(''),
     paymentTerms: z.string().max(60).optional().default('Net 15 Days'),
@@ -267,7 +338,12 @@ export const InvoiceWriteSchema = z
     serviceDate: z
       .union([
         z.literal(''),
-        z.string().regex(ISO_DATE_RE, 'Supply / delivery date must be YYYY-MM-DD'),
+        z
+          .string()
+          .refine(
+            isValidIsoCalendarDate,
+            'Supply / delivery date must be a valid YYYY-MM-DD calendar date'
+          ),
       ])
       .optional(),
     reverseCharge: z.boolean().optional(),
@@ -398,62 +474,76 @@ export type EstimateApproveInput = z.infer<typeof EstimateApproveSchema>;
 // ============================================================================
 // Lenient Migration / JSON Backup Import Schemas
 // ============================================================================
+const noNullStr = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((v) => !v.includes('\u0000'), 'Input cannot contain null bytes.');
+
 const MigrationProfileSchema = z
   .object({
-    name: z.string().max(200).optional(),
-    ownerName: z.string().max(200).optional(),
-    email: z.string().max(320).optional(),
-    phone: z.string().max(60).optional(),
+    name: noNullStr(200).optional(),
+    ownerName: noNullStr(200).optional(),
+    email: noNullStr(320)
+      .refine((v) => !CONTROL_CHARS_RE.test(v), 'Email cannot contain control characters.')
+      .optional(),
+    phone: noNullStr(60).optional(),
     website: OptionalWebsiteSchema,
-    address: z.string().max(1000).optional(),
-    taxId: z.string().max(80).optional(),
-    logoBase64: z.string().max(2_900_000).optional(),
-    logoUrl: z.string().max(500).nullable().optional(),
-    defaultCurrency: z.string().max(10).optional(),
-    defaultCurrencySymbol: z.string().max(8).optional(),
+    address: noNullStr(1000).optional(),
+    taxId: noNullStr(80).optional(),
+    logoBase64: noNullStr(2_900_000).optional(),
+    logoUrl: noNullStr(500).nullable().optional(),
+    defaultCurrency: noNullStr(10).optional(),
+    defaultCurrencySymbol: noNullStr(8).optional(),
     defaultTaxRate: z.number().finite().min(0).max(100).optional(),
-    defaultPaymentTerms: z.string().max(60).optional(),
-    defaultNotes: z.string().max(3000).optional(),
-    defaultTerms: z.string().max(3000).optional(),
+    defaultPaymentTerms: noNullStr(60).optional(),
+    defaultNotes: noNullStr(3000).optional(),
+    defaultTerms: noNullStr(3000).optional(),
     defaultTemplateStyle: TemplateStyleSchema.optional(),
     defaultInvoiceLanguage: InvoiceLanguageSchema.optional(),
+    defaultPaymentLink: noNullStr(500).optional(),
+    brandAccentColor: noNullStr(20).optional(),
+    invoiceNumberPrefix: noNullStr(20).optional(),
   })
   .passthrough();
 
 const MigrationClientSchema = z
   .object({
-    id: z.string().max(120).optional(),
-    name: z.string().max(200).optional().default(''),
-    company: z.string().max(200).optional().default(''),
-    email: z.string().max(320).optional().default(''),
-    phone: z.string().max(60).optional().default(''),
-    taxId: z.string().max(80).optional().default(''),
-    address: z.string().max(1000).optional().default(''),
-    notes: z.string().max(3000).optional().default(''),
-    createdAt: z.string().max(60).optional(),
-    updatedAt: z.string().max(60).optional(),
+    id: noNullStr(120).optional(),
+    name: noNullStr(200).optional().default(''),
+    company: noNullStr(200).optional().default(''),
+    email: noNullStr(320)
+      .refine((v) => !CONTROL_CHARS_RE.test(v), 'Email cannot contain control characters.')
+      .optional()
+      .default(''),
+    phone: noNullStr(60).optional().default(''),
+    taxId: noNullStr(80).optional().default(''),
+    address: noNullStr(1000).optional().default(''),
+    notes: noNullStr(3000).optional().default(''),
+    createdAt: noNullStr(60).optional(),
+    updatedAt: noNullStr(60).optional(),
   })
   .passthrough();
 
 const MigrationItemSchema = z
   .object({
-    id: z.string().max(120).optional(),
-    name: z.string().max(200).optional().default(''),
-    description: z.string().max(1000).optional().default(''),
-    unitType: z.string().max(40).optional().default('hour'),
+    id: noNullStr(120).optional(),
+    name: noNullStr(200).optional().default(''),
+    description: noNullStr(1000).optional().default(''),
+    unitType: noNullStr(40).optional().default('hour'),
     defaultUnitPrice: z.number().finite().min(0).max(1e11).optional().default(0),
     taxable: z.boolean().optional().default(false),
-    createdAt: z.string().max(60).optional(),
-    updatedAt: z.string().max(60).optional(),
+    createdAt: noNullStr(60).optional(),
+    updatedAt: noNullStr(60).optional(),
   })
   .passthrough();
 
 const MigrationLineItemSchema = z
   .object({
-    id: z.string().max(120).optional(),
-    description: z.string().max(1000).optional().default(''),
+    id: noNullStr(120).optional(),
+    description: noNullStr(1000).optional().default(''),
     quantity: z.number().finite().min(0).max(1e9).optional().default(1),
-    unitType: z.string().max(40).optional().default('hour'),
+    unitType: noNullStr(40).optional().default('hour'),
     unitPrice: z.number().finite().min(0).max(1e11).optional().default(0),
     discount: z.number().finite().min(0).max(1e11).optional().default(0),
     taxable: z.boolean().optional().default(false),
@@ -462,31 +552,54 @@ const MigrationLineItemSchema = z
 
 const MigrationInvoiceSchema = z
   .object({
-    id: z.string().max(120).optional(),
-    invoiceNumber: z.string().max(60).optional().default('INV-0001'),
-    date: z.string().max(40).optional().default(''),
-    dueDate: z.string().max(40).optional().default(''),
-    paymentTerms: z.string().max(60).optional().default('Net 15 Days'),
+    id: noNullStr(120).optional(),
+    invoiceNumber: noNullStr(60)
+      .refine((v) => !CONTROL_CHARS_RE.test(v), 'Invoice number cannot contain control characters.')
+      .optional()
+      .default('INV-0001'),
+    date: noNullStr(40)
+      .refine(
+        (v) => v.trim() === '' || isValidIsoCalendarDate(v.trim()),
+        'Issue date must be a valid YYYY-MM-DD calendar date'
+      )
+      .optional()
+      .default(''),
+    dueDate: noNullStr(40)
+      .refine(
+        (v) => v.trim() === '' || isValidIsoCalendarDate(v.trim()),
+        'Due date must be a valid YYYY-MM-DD calendar date'
+      )
+      .optional()
+      .default(''),
+    paymentTerms: noNullStr(60).optional().default('Net 15 Days'),
     status: InvoiceStatusSchema.optional().default('Draft'),
-    clientId: z.string().max(120).nullable().optional(),
-    clientName: z.string().max(200).optional().default(''),
-    clientCompany: z.string().max(200).optional().default(''),
-    clientEmail: z.string().max(320).optional().default(''),
-    clientPhone: z.string().max(60).optional().default(''),
-    clientTaxId: z.string().max(80).optional().default(''),
-    clientAddress: z.string().max(1000).optional().default(''),
-    projectTitle: z.string().max(200).optional().default(''),
-    poNumber: z.string().max(80).optional().default(''),
+    clientId: noNullStr(120).nullable().optional(),
+    clientName: noNullStr(200).optional().default(''),
+    clientCompany: noNullStr(200).optional().default(''),
+    clientEmail: noNullStr(320)
+      .refine((v) => !CONTROL_CHARS_RE.test(v), 'Client email cannot contain control characters.')
+      .optional()
+      .default(''),
+    clientPhone: noNullStr(60).optional().default(''),
+    clientTaxId: noNullStr(80).optional().default(''),
+    clientAddress: noNullStr(1000).optional().default(''),
+    projectTitle: noNullStr(200).optional().default(''),
+    poNumber: noNullStr(80).optional().default(''),
     documentType: DocumentTypeSchema.optional(),
-    serviceDate: z.string().max(40).optional(),
+    serviceDate: noNullStr(40)
+      .refine(
+        (v) => v.trim() === '' || isValidIsoCalendarDate(v.trim()),
+        'Supply / delivery date must be a valid YYYY-MM-DD calendar date'
+      )
+      .optional(),
     reverseCharge: z.boolean().optional(),
     smallBusinessExempt: z.boolean().optional(),
-    secondaryTaxLabel: z.string().max(40).optional(),
+    secondaryTaxLabel: noNullStr(40).optional(),
     secondaryTaxRate: z.number().finite().min(0).max(100).optional(),
     templateStyle: TemplateStyleSchema.optional(),
     invoiceLanguage: InvoiceLanguageSchema.optional(),
-    currencyCode: z.string().max(10).optional(),
-    currencySymbol: z.string().max(8).optional(),
+    currencyCode: noNullStr(10).optional(),
+    currencySymbol: noNullStr(8).optional(),
     lineItems: z.array(MigrationLineItemSchema).max(100).optional().default([]),
     invoiceDiscountType: z.enum(['flat', 'percent']).optional().default('flat'),
     invoiceDiscountValue: z.number().finite().min(0).max(1e11).optional().default(0),
@@ -498,21 +611,21 @@ const MigrationInvoiceSchema = z
     withholdingRateBps: z.number().int().min(0).max(10_000).optional().default(0),
     depositRequired: z.number().finite().min(0).max(1e11).nullable().optional(),
     reminderEnabled: z.boolean().optional().default(true),
-    notes: z.string().max(3000).optional().default(''),
-    paymentInstructions: z.string().max(3000).optional().default(''),
+    notes: noNullStr(3000).optional().default(''),
+    paymentInstructions: noNullStr(3000).optional().default(''),
     paymentLink: PaymentLinkSchema,
-    terms: z.string().max(3000).optional().default(''),
+    terms: noNullStr(3000).optional().default(''),
     lateFeeOptOut: z.boolean().optional(),
-    agreementTitle: z.string().trim().max(160).optional(),
-    agreementBody: z.string().trim().max(8000).optional(),
-    agreementAcceptedAt: z.string().max(60).nullable().optional(),
-    estimateApprovedAt: z.string().max(60).nullable().optional(),
-    estimateApprovedBy: z.string().trim().max(120).nullable().optional(),
+    agreementTitle: noNullStr(160).transform((v) => v.trim()).optional(),
+    agreementBody: noNullStr(8000).transform((v) => v.trim()).optional(),
+    agreementAcceptedAt: noNullStr(60).nullable().optional(),
+    estimateApprovedAt: noNullStr(60).nullable().optional(),
+    estimateApprovedBy: noNullStr(120).transform((v) => v.trim()).nullable().optional(),
     estimateSignatureType: z.enum(['typed', 'drawn']).nullable().optional(),
-    estimateSignatureData: z.string().trim().max(220_000).nullable().optional(),
-    estimateSignerTitle: z.string().trim().max(120).nullable().optional(),
-    createdAt: z.string().max(60).optional(),
-    updatedAt: z.string().max(60).optional(),
+    estimateSignatureData: noNullStr(220_000).transform((v) => v.trim()).nullable().optional(),
+    estimateSignerTitle: noNullStr(120).transform((v) => v.trim()).nullable().optional(),
+    createdAt: noNullStr(60).optional(),
+    updatedAt: noNullStr(60).optional(),
   })
   .passthrough();
 

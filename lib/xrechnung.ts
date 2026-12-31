@@ -37,10 +37,14 @@ const COUNTRY_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 
 const IBAN_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?)\b/;
 
-/** Escapes XML 1.0 special characters and strips illegal control characters. */
+/** Escapes XML 1.0 special characters and strips illegal control / non-character codepoints. */
 export function escapeXml(raw: string): string {
-  return raw
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+  const wellFormed =
+    typeof raw.toWellFormed === 'function'
+      ? raw.toWellFormed()
+      : raw.replace(/[\uD800-\uDFFF]/g, '\uFFFD');
+  return wellFormed
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -110,7 +114,8 @@ function resolveTaxCategory(
       exemptionReason: getSmallBusinessNotice(lang),
     };
   }
-  const rate = Math.max(0, invoice.taxRate || 0);
+  const rawRate = typeof invoice.taxRate === 'number' && Number.isFinite(invoice.taxRate) ? invoice.taxRate : 0;
+  const rate = Math.max(0, rawRate);
   if (rate > 0) {
     return { code: 'S', percent: rate };
   }
@@ -275,9 +280,14 @@ export function canExportXRechnung(
 
 export function buildXRechnungFilename(invoiceNumber: string): string {
   const cleaned = (invoiceNumber || '')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return `XRechnung_${cleaned || 'Draft'}.xml`;
+    .slice(0, 120)
+    .replace(/[^A-Za-z0-9._-]+/g, '_');
+  let start = 0;
+  while (start < cleaned.length && cleaned[start] === '_') start += 1;
+  let end = cleaned.length;
+  while (end > start && cleaned[end - 1] === '_') end -= 1;
+  const trimmed = cleaned.slice(start, end);
+  return `XRechnung_${trimmed || 'Draft'}.xml`;
 }
 
 /**
@@ -296,17 +306,19 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     invoice.invoiceLanguage || profile.defaultInvoiceLanguage || 'en';
   const cur = escapeXml(currencyCode);
   const isTaxInclusive = invoice.taxMode === 'inclusive';
+  const rawInvoiceTaxRate =
+    typeof invoice.taxRate === 'number' && Number.isFinite(invoice.taxRate) ? invoice.taxRate : 0;
   const effectiveTaxRate =
     typeof invoice.taxRatePpm === 'number' &&
     Number.isFinite(invoice.taxRatePpm) &&
     invoice.taxRatePpm >= 0
       ? invoice.taxRatePpm / 10_000
-      : invoice.taxRate;
+      : rawInvoiceTaxRate;
   const totals = calculateInvoiceTotals(
     invoice.lineItems,
     invoice.invoiceDiscountType,
     invoice.invoiceDiscountValue,
-    invoice.taxRate,
+    rawInvoiceTaxRate,
     invoice.shippingFee,
     invoice.amountPaid,
     invoice.status,
@@ -314,7 +326,10 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     {
       reverseCharge: invoice.reverseCharge,
       smallBusinessExempt: invoice.smallBusinessExempt,
-      secondaryTaxRate: invoice.secondaryTaxRate,
+      secondaryTaxRate:
+        typeof invoice.secondaryTaxRate === 'number' && Number.isFinite(invoice.secondaryTaxRate)
+          ? invoice.secondaryTaxRate
+          : 0,
       taxInclusive: isTaxInclusive,
       ratePpm: invoice.taxRatePpm,
     }
@@ -328,9 +343,13 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     },
     lang
   );
+  const rawSecondaryRate =
+    typeof invoice.secondaryTaxRate === 'number' && Number.isFinite(invoice.secondaryTaxRate)
+      ? invoice.secondaryTaxRate
+      : 0;
   const secondaryRate =
     !invoice.reverseCharge && !invoice.smallBusinessExempt
-      ? Math.max(0, invoice.secondaryTaxRate || 0)
+      ? Math.max(0, rawSecondaryRate)
       : 0;
   const secondaryTaxTotal = totals.secondaryTaxTotal ?? 0;
   const combinedTaxTotal = roundAmount(totals.taxTotal + secondaryTaxTotal, currencyCode);

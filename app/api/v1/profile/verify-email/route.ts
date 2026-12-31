@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { ensureDbReady, getDb } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
@@ -124,7 +124,9 @@ export async function GET(req: Request) {
   const token = searchParams.get('token')?.trim() || '';
 
   if (!token || token.length < 16) {
-    return NextResponse.redirect(`${origin}/builder?email_verify=invalid`);
+    return NextResponse.redirect(`${origin}/builder?email_verify=invalid`, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 
   const db = await ensureDbReady();
@@ -142,10 +144,12 @@ export async function GET(req: Request) {
     !profile.emailVerifyExpiresAt ||
     profile.emailVerifyExpiresAt.getTime() <= now.getTime()
   ) {
-    return NextResponse.redirect(`${origin}/builder?email_verify=expired`);
+    return NextResponse.redirect(`${origin}/builder?email_verify=expired`, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 
-  await db
+  const [consumed] = await db
     .update(schema.businessProfiles)
     .set({
       emailVerified: true,
@@ -155,7 +159,22 @@ export async function GET(req: Request) {
       emailVerifyExpiresAt: null,
       updatedAt: now,
     })
-    .where(eq(schema.businessProfiles.id, profile.id));
+    .where(
+      and(
+        eq(schema.businessProfiles.id, profile.id),
+        eq(schema.businessProfiles.emailVerifyTokenHash, tokenHash),
+        gt(schema.businessProfiles.emailVerifyExpiresAt, now)
+      )
+    )
+    .returning({ id: schema.businessProfiles.id });
 
-  return NextResponse.redirect(`${origin}/builder?email_verify=verified`);
+  if (!consumed) {
+    return NextResponse.redirect(`${origin}/builder?email_verify=expired`, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+
+  return NextResponse.redirect(`${origin}/builder?email_verify=verified`, {
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }

@@ -1,5 +1,6 @@
 import { and, count, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { getEffectivePlan } from '../../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
@@ -73,6 +74,15 @@ export async function PATCH(
         assertPermission(ctx, 'team:manage_admin');
       }
 
+      const isDemotionToFreeRole = !isFreeSeatRole(target.role) && isFreeSeatRole(nextRole);
+      if (getEffectivePlan(lockedOrg, now) !== 'business' && !isDemotionToFreeRole) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Managing paid team seats and roles requires an active Business plan.'
+        );
+      }
+
       // Enforce paid seat limit atomically when promoting a free-seat role to a paid-seat role.
       if (isFreeSeatRole(target.role) && !isFreeSeatRole(nextRole)) {
         const [memberCountRow] = await tx
@@ -111,7 +121,6 @@ export async function PATCH(
           );
         }
       } else if (!isFreeSeatRole(target.role) && isFreeSeatRole(nextRole)) {
-        const now = new Date();
         const [freeMemberCountRow] = await tx
           .select({ total: count() })
           .from(schema.member)

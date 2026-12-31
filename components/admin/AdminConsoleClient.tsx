@@ -2522,6 +2522,10 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                         ...(editPlan === 'free' && clearBillingSub
                           ? { clearBillingSubscription: true }
                           : {}),
+                        ...(managingOrg.hasActiveSubscription &&
+                        (editPlan !== 'free' || !clearBillingSub)
+                          ? { confirmActiveSubscriptionOverride: true }
+                          : {}),
                       },
                       successMsg: `Updated ${managingOrg.name} to ${editPlan.toUpperCase()}${
                         editTrialDays > 0 && editPlan !== 'free' ? ` (${editTrialDays}-day trial)` : ''

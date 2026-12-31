@@ -526,6 +526,7 @@ export async function POST(req: Request) {
           'Content-Disposition': `attachment; filename="egretbill-batch-${invRows.length}-invoices.zip"`,
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
         },
       });
     }

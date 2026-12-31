@@ -35,6 +35,7 @@ const FtuUpdateSchema = z
 export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
+    assertPermission(ctx, 'workspace:read');
     return jsonNoStore({
       dismissed: Boolean(ctx.organization.ftuChecklistDismissedAt),
       dismissedAt: ctx.organization.ftuChecklistDismissedAt

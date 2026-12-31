@@ -1,26 +1,35 @@
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, lte, or, sql } from 'drizzle-orm';
 import {
   AUTOPILOT_JOB_LEASE_MS,
   executeAutopilotJob,
 } from '../../../../../lib/server/autopilotJobs';
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
-import { isUuid, jsonNoStore, resolveAppOrigin } from '../../../../../lib/server/http';
 import {
-  isQStashConfigured,
+  handleApiError,
+  isUuid,
+  jsonNoStore,
+  resolveAppOrigin,
+} from '../../../../../lib/server/http';
+import {
+  hasQStashSigningKeys,
   verifyQStashSignature,
 } from '../../../../../lib/server/qstash';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
-  if (process.env.AUTOPILOT_GLOBAL_KILL === 'true') {
-    return jsonNoStore({ skipped: true, reason: 'kill_switch' }, 200);
-  }
-
-  if (process.env.NODE_ENV === 'production' && !isQStashConfigured()) {
-    return jsonNoStore({ error: 'qstash_not_configured' }, 503);
+  try {
+    await enforceRateLimit({
+      key: `wh:qstash:${ipRateLimitIdentifier(req)}`,
+      limit: 300,
+      windowSeconds: 60,
+      req,
+    });
+  } catch (err) {
+    return handleApiError(err);
   }
 
   let rawBody: string;
@@ -30,11 +39,19 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: 'invalid_body' }, 400);
   }
 
-  const signatureHeader = req.headers.get('upstash-signature');
-  const origin = resolveAppOrigin(req);
-  const expectedUrl = `${origin}/api/webhooks/qstash/autopilot-worker`;
+  const allowUnsignedTest =
+    process.env.NODE_ENV === 'test' &&
+    process.env.ALLOW_UNSIGNED_TEST_WEBHOOKS === 'true' &&
+    !process.env.VERCEL_ENV;
 
-  if (isQStashConfigured()) {
+  if (!hasQStashSigningKeys()) {
+    if (!allowUnsignedTest) {
+      return jsonNoStore({ error: 'qstash_not_configured' }, 503);
+    }
+  } else {
+    const signatureHeader = req.headers.get('upstash-signature');
+    const origin = resolveAppOrigin(req);
+    const expectedUrl = `${origin}/api/webhooks/qstash/autopilot-worker`;
     const valid = verifyQStashSignature({
       rawBody,
       signatureHeader,
@@ -43,8 +60,10 @@ export async function POST(req: Request) {
     if (!valid) {
       return jsonNoStore({ error: 'invalid_signature' }, 401);
     }
-  } else if (!signatureHeader && process.env.NODE_ENV === 'production') {
-    return jsonNoStore({ error: 'missing_signature' }, 401);
+  }
+
+  if (process.env.AUTOPILOT_GLOBAL_KILL === 'true') {
+    return jsonNoStore({ skipped: true, reason: 'kill_switch' }, 200);
   }
 
   let parsed: { jobId?: string; organizationId?: string };
@@ -62,37 +81,45 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: 'invalid_job_id' }, 400);
   }
 
-  const db = await ensureDbReady();
-  const now = new Date();
-  const leaseUntil = new Date(now.getTime() + AUTOPILOT_JOB_LEASE_MS);
+  try {
+    const db = await ensureDbReady();
+    const now = new Date();
+    const leaseUntil = new Date(now.getTime() + AUTOPILOT_JOB_LEASE_MS);
+    const eligibleAt = new Date(now.getTime() + 5_000);
 
-  // Atomically claim the specific job only if queued or lease expired
-  const [claimed] = await db
-    .update(schema.autopilotJobs)
-    .set({
-      status: 'running',
-      leaseExpiresAt: leaseUntil,
-      attempts: sql`${schema.autopilotJobs.attempts} + 1`,
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(schema.autopilotJobs.id, jobId),
-        or(
-          eq(schema.autopilotJobs.status, 'queued'),
-          and(
-            eq(schema.autopilotJobs.status, 'running'),
-            sql`${schema.autopilotJobs.leaseExpiresAt} IS NOT NULL AND ${schema.autopilotJobs.leaseExpiresAt} <= ${now.toISOString()}::timestamptz`
+    // Atomically claim the specific job only if due/queued or lease expired
+    const [claimed] = await db
+      .update(schema.autopilotJobs)
+      .set({
+        status: 'running',
+        leaseExpiresAt: leaseUntil,
+        attempts: sql`${schema.autopilotJobs.attempts} + 1`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(schema.autopilotJobs.id, jobId),
+          or(
+            and(
+              eq(schema.autopilotJobs.status, 'queued'),
+              lte(schema.autopilotJobs.scheduledFor, eligibleAt)
+            ),
+            and(
+              eq(schema.autopilotJobs.status, 'running'),
+              sql`${schema.autopilotJobs.leaseExpiresAt} IS NOT NULL AND ${schema.autopilotJobs.leaseExpiresAt} <= ${now.toISOString()}::timestamptz`
+            )
           )
         )
       )
-    )
-    .returning();
+      .returning();
 
-  if (!claimed) {
-    return jsonNoStore({ received: true, skipped: true, reason: 'not_claimable' });
+    if (!claimed) {
+      return jsonNoStore({ received: true, skipped: true, reason: 'not_claimable' });
+    }
+
+    const outcome = await executeAutopilotJob(db, claimed, now);
+    return jsonNoStore({ received: true, jobId: claimed.id, outcome: outcome.status });
+  } catch (err) {
+    return handleApiError(err);
   }
-
-  const outcome = await executeAutopilotJob(db, claimed, now);
-  return jsonNoStore({ received: true, jobId: claimed.id, outcome: outcome.status });
 }

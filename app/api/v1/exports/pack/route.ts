@@ -52,6 +52,22 @@ export const maxDuration = 60;
 /** Hard per-request cap to prevent serverless memory/timeout spikes on large workspaces. */
 const MAX_EXPORT_PACK_PDFS = 100;
 const MAX_EXPORT_ATTACHMENTS_BYTES = 25 * 1024 * 1024; // 25 MB total attachments cap per ZIP
+const EXPORT_QUERY_ID_CHUNK = 500;
+const MAX_EXPORT_SCAN_ROWS = 50_000;
+
+async function queryByIdChunks<T>(
+  ids: readonly string[],
+  fetcher: (chunkIds: string[]) => Promise<T[]>
+): Promise<T[]> {
+  if (ids.length === 0) return [];
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += EXPORT_QUERY_ID_CHUNK) {
+    const chunk = ids.slice(i, i + EXPORT_QUERY_ID_CHUNK);
+    const rows = await fetcher(chunk);
+    for (const r of rows) out.push(r);
+  }
+  return out;
+}
 
 function parseCsvFormat(raw: string | null): CsvExportFormat {
   const val = (raw || 'standard').trim().toLowerCase();
@@ -97,7 +113,8 @@ export async function GET(req: Request) {
         .select()
         .from(schema.invoices)
         .where(and(...conditions))
-        .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt)),
+        .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt))
+        .limit(MAX_EXPORT_SCAN_ROWS),
       ctx.scoped.getDefaultProfile(),
       ctx.scoped.listClients(),
       buildWorkspaceTaxSummary(db, ctx.organization.id, {
@@ -143,48 +160,54 @@ export async function GET(req: Request) {
       );
     }
 
+    // Prune heavy drawn-signature payloads from rows beyond the PDF export cap
+    for (let i = MAX_EXPORT_PACK_PDFS; i < filteredRows.length; i += 1) {
+      filteredRows[i].estimateSignatureData = null;
+    }
+
     const [lineRows, attachmentRows, paymentRows, creditRows] = await Promise.all([
-      invoiceIds.length > 0
-        ? db
-            .select()
-            .from(schema.invoiceLineItems)
-            .where(
-              and(
-                eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
-                inArray(schema.invoiceLineItems.invoiceId, invoiceIds)
-              )
+      queryByIdChunks(invoiceIds, (chunkIds) =>
+        db
+          .select()
+          .from(schema.invoiceLineItems)
+          .where(
+            and(
+              eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+              inArray(schema.invoiceLineItems.invoiceId, chunkIds)
             )
-            .orderBy(asc(schema.invoiceLineItems.position))
-        : Promise.resolve([]),
-      invoiceIds.length > 0
-        ? db
-            .select()
-            .from(schema.invoiceAttachments)
-            .where(
-              and(
-                eq(schema.invoiceAttachments.organizationId, ctx.organization.id),
-                inArray(schema.invoiceAttachments.invoiceId, invoiceIds)
-              )
+          )
+          .orderBy(asc(schema.invoiceLineItems.position))
+      ),
+      queryByIdChunks(invoiceIds, (chunkIds) =>
+        db
+          .select()
+          .from(schema.invoiceAttachments)
+          .where(
+            and(
+              eq(schema.invoiceAttachments.organizationId, ctx.organization.id),
+              inArray(schema.invoiceAttachments.invoiceId, chunkIds)
             )
-            .orderBy(asc(schema.invoiceAttachments.createdAt))
-        : Promise.resolve([]),
+          )
+          .orderBy(asc(schema.invoiceAttachments.createdAt))
+      ),
       db
         .select()
         .from(schema.payments)
         .where(and(...payConditions))
-        .orderBy(asc(schema.payments.paidAt)),
-      invoiceIds.length > 0
-        ? db
-            .select()
-            .from(schema.creditNotes)
-            .where(
-              and(
-                eq(schema.creditNotes.organizationId, ctx.organization.id),
-                inArray(schema.creditNotes.invoiceId, invoiceIds)
-              )
+        .orderBy(asc(schema.payments.paidAt))
+        .limit(MAX_EXPORT_SCAN_ROWS),
+      queryByIdChunks(invoiceIds, (chunkIds) =>
+        db
+          .select()
+          .from(schema.creditNotes)
+          .where(
+            and(
+              eq(schema.creditNotes.organizationId, ctx.organization.id),
+              inArray(schema.creditNotes.invoiceId, chunkIds)
             )
-            .orderBy(asc(schema.creditNotes.createdAt))
-        : Promise.resolve([]),
+          )
+          .orderBy(asc(schema.creditNotes.createdAt))
+      ),
     ]);
 
     const linesByInv = new Map<string, Array<typeof schema.invoiceLineItems.$inferSelect>>();
@@ -353,22 +376,24 @@ export async function GET(req: Request) {
     );
     const payInvMetaById = new Map(invMetaById);
     if (missingPayInvIds.length > 0) {
-      const extraPayInvs = await db
-        .select({
-          id: schema.invoices.id,
-          invoiceNumber: schema.invoices.invoiceNumber,
-          status: schema.invoices.status,
-          voidedAt: schema.invoices.voidedAt,
-          issuerSnapshot: schema.invoices.issuerSnapshot,
-          clientSnapshot: schema.invoices.clientSnapshot,
-        })
-        .from(schema.invoices)
-        .where(
-          and(
-            eq(schema.invoices.organizationId, ctx.organization.id),
-            inArray(schema.invoices.id, missingPayInvIds)
+      const extraPayInvs = await queryByIdChunks(missingPayInvIds, (chunkIds) =>
+        db
+          .select({
+            id: schema.invoices.id,
+            invoiceNumber: schema.invoices.invoiceNumber,
+            status: schema.invoices.status,
+            voidedAt: schema.invoices.voidedAt,
+            issuerSnapshot: schema.invoices.issuerSnapshot,
+            clientSnapshot: schema.invoices.clientSnapshot,
+          })
+          .from(schema.invoices)
+          .where(
+            and(
+              eq(schema.invoices.organizationId, ctx.organization.id),
+              inArray(schema.invoices.id, chunkIds)
+            )
           )
-        );
+      );
       for (const inv of extraPayInvs) {
         const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
         if (
@@ -442,7 +467,8 @@ export async function GET(req: Request) {
       .select()
       .from(schema.expenses)
       .where(and(...expConditions))
-      .orderBy(asc(schema.expenses.expenseDate), asc(schema.expenses.createdAt));
+      .orderBy(asc(schema.expenses.expenseDate), asc(schema.expenses.createdAt))
+      .limit(MAX_EXPORT_SCAN_ROWS);
 
     if (expenseRows.length > 0) {
       const serializedExpenses = expenseRows.map((exp) =>
@@ -552,6 +578,7 @@ export async function GET(req: Request) {
         'Content-Disposition': `attachment; filename="egretbill-export-pack-${safePeriodSlug || 'workspace'}.zip"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
         'X-Export-Invoice-Count': String(filteredRows.length),
         'X-Export-Pdf-Count': String(pdfRows.length),
         'X-Export-Truncated': truncated ? 'true' : 'false',

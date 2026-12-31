@@ -89,8 +89,11 @@ function getTrustedOrigins(req: Request): Set<string> {
     'https://egretbill.com',
   ]);
 
+  const isStrictProd =
+    process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true';
+
   const candidates = [
-    safeOrigin(req.url),
+    isStrictProd ? null : safeOrigin(req.url),
     safeOrigin(process.env.NEXT_PUBLIC_APP_URL),
     safeOrigin(process.env.BETTER_AUTH_URL),
     process.env.VERCEL_URL ? safeOrigin(`https://${process.env.VERCEL_URL}`) : null,
@@ -109,16 +112,33 @@ function getTrustedOrigins(req: Request): Set<string> {
 }
 
 /**
- * Resolves the canonical application origin without trusting spoofable X-Forwarded-Host headers.
+ * Resolves the canonical application origin without trusting spoofable Host / X-Forwarded-Host headers.
  */
 export function resolveAppOrigin(req: Request): string {
+  const isProdVercel = process.env.VERCEL_ENV?.trim().toLowerCase() === 'production';
+  const prodUrlOrigin = process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? safeOrigin(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
+    : null;
+  const vercelUrlOrigin = process.env.VERCEL_URL
+    ? safeOrigin(`https://${process.env.VERCEL_URL}`)
+    : null;
+
   const configured =
     safeOrigin(process.env.NEXT_PUBLIC_APP_URL) ||
     safeOrigin(process.env.BETTER_AUTH_URL) ||
-    (process.env.VERCEL_URL ? safeOrigin(`https://${process.env.VERCEL_URL}`) : null);
+    (isProdVercel ? prodUrlOrigin || vercelUrlOrigin : vercelUrlOrigin || prodUrlOrigin);
 
   if (configured) return configured;
-  return new URL(req.url).origin;
+
+  const reqOrigin = safeOrigin(req.url);
+  if (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true') {
+    if (reqOrigin && getTrustedOrigins(req).has(reqOrigin)) {
+      return reqOrigin;
+    }
+    return 'https://www.egretbill.com';
+  }
+
+  return reqOrigin || 'http://localhost:3000';
 }
 
 /**
@@ -183,20 +203,93 @@ export function parsePositiveInt(
   return Math.min(max, Math.max(min, Math.trunc(parsed)));
 }
 
+/**
+ * Streams a Request body up to `maxBytes` so chunked/unbounded uploads cannot bypass Content-Length.
+ */
+export async function readRequestBufferWithLimit(
+  req: Request,
+  maxBytes: number,
+  tooLargeMessage = 'Request payload is too large.'
+): Promise<Buffer> {
+  const contentLengthHeader = req.headers.get('content-length');
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new ApiError(413, 'payload_too_large', tooLargeMessage);
+    }
+  }
+
+  if (!req.body) {
+    const ab = await req.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      throw new ApiError(413, 'payload_too_large', tooLargeMessage);
+    }
+    return Buffer.from(ab);
+  }
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new ApiError(413, 'payload_too_large', tooLargeMessage);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, totalBytes);
+}
+
+export async function readRequestTextWithLimit(
+  req: Request,
+  maxBytes: number,
+  tooLargeMessage = 'Request payload is too large.'
+): Promise<string> {
+  const buf = await readRequestBufferWithLimit(req, maxBytes, tooLargeMessage);
+  return buf.toString('utf8');
+}
+
+export async function readFormDataWithLimit(
+  req: Request,
+  maxBytes: number,
+  tooLargeMessage = 'Request payload is too large.'
+): Promise<FormData> {
+  const contentType = req.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('multipart/form-data')) {
+    throw new ApiError(400, 'validation_error', 'Expected multipart/form-data upload.');
+  }
+  const buf = await readRequestBufferWithLimit(req, maxBytes, tooLargeMessage);
+  try {
+    const boundedReq = new Request('http://localhost/upload', {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body: new Uint8Array(buf),
+    });
+    return await boundedReq.formData();
+  } catch {
+    throw new ApiError(400, 'validation_error', 'Expected multipart/form-data upload.');
+  }
+}
+
 export async function parseJsonBody<T>(
   req: Request,
   schema: ZodType<T>,
   maxBytes = 1_000_000
 ): Promise<T> {
-  const contentLength = Number(req.headers.get('content-length') ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-  }
-
-  const raw = await req.text();
-  if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
-    throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-  }
+  const raw = await readRequestTextWithLimit(
+    req,
+    maxBytes,
+    'Request payload is too large.'
+  );
 
   let parsedJson: unknown;
   try {
@@ -281,13 +374,21 @@ export function handleApiError(err: unknown): NextResponse {
   }
 
   if (err instanceof RangeError) {
-    return jsonNoStore(
-      {
-        error: 'validation_error',
-        message: err.message,
-      },
-      400
-    );
+    if (
+      /^(?:Requested draw \(|Invalid (?:monetary amount|minor unit integer|quantity|basis points integer|parts-per-million integer|milli-quantity integer|ISO date)|Monetary amount |Percentage out of range|Quantity out of safe bounds)/i.test(
+        err.message
+      )
+    ) {
+      return jsonNoStore(
+        {
+          error: 'validation_error',
+          message: err.message.startsWith('Requested draw (')
+            ? err.message
+            : 'Numeric or date value is out of allowed bounds.',
+        },
+        400
+      );
+    }
   }
 
   const pgCode = extractPgErrorCode(err);
@@ -301,7 +402,13 @@ export function handleApiError(err: unknown): NextResponse {
     );
   }
 
-  if (pgCode === '22P02' || pgCode === '22007') {
+  if (
+    pgCode === '22P02' ||
+    pgCode === '22007' ||
+    pgCode === '22008' ||
+    pgCode === '22021' ||
+    pgCode === '22003'
+  ) {
     return jsonNoStore(
       {
         error: 'validation_error',

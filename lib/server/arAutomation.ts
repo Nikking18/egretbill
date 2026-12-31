@@ -243,14 +243,19 @@ function buildErrorMessage(err: unknown): string {
 
 export function sanitizeErrorForLog(err: unknown): string {
   const raw = buildErrorMessage(err);
-  return raw
+  const firstBlock = raw.split(/\r?\n\s+at\s+/)[0] ?? raw;
+  return firstBlock
+    .replace(/Failed query:[\s\S]*/i, 'Database query error')
+    .replace(/\b(?:params|parameters)\s*:\s*\[[\s\S]*/i, '')
     .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^@\s/]+@/g, '$1[redacted]@')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
     .replace(
       /\b(api[_-]?key|token|secret|password)\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
       '$1=[redacted]'
     )
+    .replace(/(?:[A-Za-z]:\\|\/(?:var|app|home|Users|usr|tmp|etc|opt|srv)\/)[^\s:'"]+/g, '[redacted-path]')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .trim()
     .slice(0, 300);
 }
 
@@ -660,7 +665,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         : bizMeta.replyTo;
 
       let clientHubUrl: string | undefined;
-      if (getEntitlements(getEffectivePlan(org)).clientHub && inv.clientId) {
+      if (getEntitlements(getEffectivePlan(org, now)).clientHub && inv.clientId) {
         const [cRow] = await db
           .select({ statementToken: schema.clients.statementToken })
           .from(schema.clients)
@@ -2022,7 +2027,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       const org = row.org;
       emptyResult.lateFees.evaluated += 1;
 
-      if (!getEntitlements(getEffectivePlan(org)).autoLateFees) {
+      if (!getEntitlements(getEffectivePlan(org, now)).autoLateFees) {
         emptyResult.lateFees.suppressed += 1;
         continue;
       }

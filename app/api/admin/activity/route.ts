@@ -4,10 +4,28 @@ import { ensureDbReady } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
 import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
 import { fromMinorUnits } from '../../../../lib/server/money';
-import { enforceRateLimit } from '../../../../lib/server/rateLimit';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function maskRecipient(recipient: string): string {
+  const trimmed = recipient.trim();
+  if (!trimmed) return '***';
+  const atIdx = trimmed.indexOf('@');
+  if (atIdx !== -1) {
+    const local = trimmed.slice(0, atIdx);
+    const domain = trimmed.slice(atIdx + 1);
+    if (!local || !domain) return '***';
+    const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+    return `${visible}***@${domain}`;
+  }
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length >= 4) {
+    return `***${digits.slice(-4)}`;
+  }
+  return trimmed.length <= 2 ? '***' : `${trimmed[0]}***${trimmed.slice(-1)}`;
+}
 
 interface UnifiedActivityEvent {
   id: string;
@@ -69,6 +87,12 @@ function classifyWebhookActivityStatus(ev: {
 
 export async function GET(req: Request) {
   try {
+    await enforceRateLimit({
+      key: `admin-probe:${ipRateLimitIdentifier(req)}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
     const admin = await requireSuperAdmin(req);
     await enforceRateLimit({
       key: `admin:${admin.user.id}`,
@@ -306,7 +330,7 @@ export async function GET(req: Request) {
         id: `delivery:${d.id}`,
         kind: 'delivery',
         title: `${d.channel.toUpperCase()} invoice ${d.status}`,
-        detail: `#${d.invoiceNumber} → ${d.recipient}${d.errorMessage ? ` (${d.errorMessage})` : ''}`,
+        detail: `#${d.invoiceNumber} → ${maskRecipient(d.recipient)}${d.errorMessage ? ` (${d.errorMessage})` : ''}`,
         organizationName: d.organizationName,
         status: statusTone,
         timestamp: d.createdAt.toISOString(),
@@ -370,7 +394,7 @@ export async function GET(req: Request) {
       deliveries: deliveries.map((d) => ({
         id: d.id,
         channel: d.channel,
-        recipient: d.recipient,
+        recipient: maskRecipient(d.recipient),
         status: d.status,
         errorMessage: d.errorMessage,
         organizationName: d.organizationName,

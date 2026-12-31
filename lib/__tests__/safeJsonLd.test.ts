@@ -11,9 +11,10 @@ describe('safeJsonLd', () => {
 
     const output = safeJsonLd(payload);
     expect(output).not.toContain('<');
+    expect(output).not.toContain('>');
     expect(output).not.toContain('</script>');
-    expect(output).toContain('\\u003c/script>');
-    expect(output).toContain('\\u003c!-- comment -->');
+    expect(output).toContain('\\u003c/script\\u003e');
+    expect(output).toContain('\\u003c!-- comment --\\u003e');
     expect(JSON.parse(output)).toEqual(payload);
   });
 

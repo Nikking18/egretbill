@@ -79,7 +79,13 @@ function sanitizeNextPath(raw: string | null): string {
   }
   try {
     const parsed = new URL(trimmed, 'https://egretbill.local');
-    if (parsed.origin !== 'https://egretbill.local') return '/builder';
+    if (
+      parsed.origin !== 'https://egretbill.local' ||
+      !parsed.pathname.startsWith('/') ||
+      parsed.pathname.startsWith('//')
+    ) {
+      return '/builder';
+    }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return '/builder';

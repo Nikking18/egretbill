@@ -65,12 +65,16 @@ export class R2ObjectStorage implements ObjectStorage {
         'Content-Length': String(body.byteLength),
       },
       body: new Uint8Array(body),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`R2 PUT failed (${res.status})`);
   }
 
   async get(key: string): Promise<StoredObject | null> {
-    const res = await this.fetchImpl(this.urlFor(key), { method: 'GET' });
+    const res = await this.fetchImpl(this.urlFor(key), {
+      method: 'GET',
+      signal: AbortSignal.timeout(15_000),
+    });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`R2 GET failed (${res.status})`);
     const body = Buffer.from(await res.arrayBuffer());
@@ -81,7 +85,10 @@ export class R2ObjectStorage implements ObjectStorage {
   }
 
   async delete(key: string): Promise<void> {
-    const res = await this.fetchImpl(this.urlFor(key), { method: 'DELETE' });
+    const res = await this.fetchImpl(this.urlFor(key), {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!res.ok && res.status !== 404) {
       throw new Error(`R2 DELETE failed (${res.status})`);
     }

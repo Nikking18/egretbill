@@ -25,17 +25,51 @@ export function isTurnstileStrictProduction(): boolean {
   )
     .trim()
     .toLowerCase();
-  return strictFlag === 'true' || strictFlag === '1';
+  if (strictFlag === 'true' || strictFlag === '1') {
+    return true;
+  }
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.VITEST !== 'true' &&
+    vercelEnv !== 'preview' &&
+    vercelEnv !== 'development'
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function getAllowedHostnames(): Set<string> {
   const raw = process.env.TURNSTILE_HOSTNAMES ?? '';
-  return new Set(
+  const explicit = new Set(
     raw
       .split(',')
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean)
   );
+  if (explicit.size > 0) {
+    return explicit;
+  }
+
+  if (isTurnstileStrictProduction()) {
+    const canonical = new Set<string>(['www.egretbill.com', 'egretbill.com']);
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+    if (appUrl) {
+      try {
+        const host = new URL(appUrl).hostname.trim().toLowerCase();
+        if (host) canonical.add(host);
+      } catch {
+        // ignore invalid env URL
+      }
+    }
+    const prodUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim().toLowerCase();
+    if (prodUrl) {
+      canonical.add(prodUrl);
+    }
+    return canonical;
+  }
+
+  return explicit;
 }
 
 interface TurnstileVerifyResponse {

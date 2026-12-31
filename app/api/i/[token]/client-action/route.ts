@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import {
   verifyClientActionSig,
@@ -26,12 +27,12 @@ const ClientActionSchema = z.discriminatedUnion('action', [
     action: z.literal('snooze'),
     payDate: z.string().trim().regex(ISO_DATE_RE, 'Choose a valid YYYY-MM-DD pay date.'),
     note: z.string().trim().max(500).optional().default(''),
-    sig: z.string().trim().max(64).optional(),
+    sig: z.string().trim().max(128).optional(),
   }),
   z.object({
     action: z.literal('request_w9'),
     note: z.string().trim().max(500).optional().default(''),
-    sig: z.string().trim().max(64).optional(),
+    sig: z.string().trim().max(128).optional(),
   }),
   z.object({
     action: z.literal('dispute'),
@@ -40,7 +41,7 @@ const ClientActionSchema = z.discriminatedUnion('action', [
       .trim()
       .min(3, 'Please share a brief note describing your question or dispute.')
       .max(1000),
-    sig: z.string().trim().max(64).optional(),
+    sig: z.string().trim().max(128).optional(),
   }),
 ]);
 
@@ -58,15 +59,28 @@ export async function POST(
   try {
     const { token } = await context.params;
     await enforceRateLimit({
-      key: `pub-client-action:${ipRateLimitIdentifier(req)}:${token.slice(0, 16)}`,
+      key: `pub-client-action:${ipRateLimitIdentifier(req)}`,
       limit: 20,
       windowSeconds: 300,
       req,
     });
 
-    const bundle = await loadPublicInvoiceByToken(token);
-    if (!bundle) {
+    if (!token || token.length < 16 || token.length > 120) {
       throw new ApiError(404, 'not_found', 'Invoice not found.');
+    }
+
+    const bundle = await loadPublicInvoiceByToken(token);
+    if (!bundle || bundle.invoice.status === 'Draft') {
+      throw new ApiError(404, 'not_found', 'Invoice not found.');
+    }
+
+    const docType = bundle.invoice.documentType ?? 'invoice';
+    if (docType === 'quote' || docType === 'estimate') {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Client actions are not available for quotes or estimates.'
+      );
     }
 
     const input = await parseJsonBody(req, ClientActionSchema, 8_000);
@@ -220,7 +234,7 @@ export async function POST(
 
     if (input.action === 'request_w9') {
       let statementUrl: string | null = null;
-      if (bundle.invoice.clientId) {
+      if (getEntitlements(bundle.effectivePlan).clientHub && bundle.invoice.clientId) {
         const [clientRow] = await db
           .select({ statementToken: schema.clients.statementToken })
           .from(schema.clients)
