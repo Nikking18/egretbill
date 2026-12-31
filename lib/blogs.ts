@@ -2205,6 +2205,138 @@ export const BLOG_POSTS: BlogPost[] = [
       conclusion: 'US contractor invoicing comes down to four habits: keep SSNs off invoice PDFs, trade properly filled Form W-9s before money changes hands, measure cash settled against the $2,000 Form 1099-NEC bar for 2026 ($2,100 in 2027) ahead of the February 1, 2027 deadline, and keep card receipts out of 1099-NEC totals. This guide is general educational information, not tax or legal advice; confirm state 1099 thresholds, worker classification, and multi-state filing questions with a US CPA.',
     },
   },
+  {
+    id: 'post-26',
+    title: 'Estimate vs. Quote vs. Invoice: Exact Differences & When to Use Each',
+    slug: 'estimate-vs-quote-vs-invoice-small-business-guide',
+    metaTitle: 'Estimate vs. Quote vs. Invoice: Rules & Guide | EgretBill',
+    metaDescription:
+      'Estimate vs. quote vs. invoice explained: binding rules in the US, Canada, UK, and Australia, quote expiry wording, change orders, and deposit math.',
+    category: 'Invoicing 101',
+    readTime: '9 min read',
+    date: 'December 31, 2026',
+    summary: 'An estimate is a ballpark cost range before full inspection. A quote is a fixed offer that binds both sides once accepted. An invoice is the final bill for completed work or an agreed milestone. Separate their numbers, add an expiry date to quotes, and get written change orders before extra work begins.',
+    content: {
+      intro: 'Homeowners and business clients often treat a rough ballpark like a locked-in price. This guide spells out when to send an estimate, a quote, or an invoice, what consumer laws say in the US, Canada, the UK, and Australia, how long a quote should stay valid, how to price mid-job surprises with a change order, and how to turn an approved quote and deposit into a final invoice. One job runs straight through every section: Hannah Morales (Cedarline Remodeling LLC, Tacoma, Washington) pricing a kitchen backsplash, under-cabinet lighting, and sink swap for Claire and Ben Ortiz. She starts with a $4,000.00 pre-inspection estimate (EST-2026-041), locks in a $4,200.00 fixed quote before tax (Q-2026-019), handles a $750.00 mid-job discovery with a signed change order (CO-2026-001), and bills the remaining balance on invoice INV-2026-088.',
+      sections: [
+        {
+          heading: '1. Estimate vs. Quote vs. Invoice at a Glance',
+          body: 'These documents sit in sequence from first walkthrough to final payment. Each one carries a different promise to your client, so putting the right word at the top of the PDF matters more than most small operators realize.',
+          table: {
+            headers: ['Document', 'What It Tells the Client', 'Can the Price Change?', 'When to Send It'],
+            rows: [
+              ['Estimate', 'Educated cost range based on visible conditions before full inspection', 'Yes, until converted to a fixed quote (subject to local cap laws)', 'Early inquiry, rough budgeting, or pre-demolition walkthrough'],
+              ['Quote', 'Fixed price for a defined list of labor, materials, and exclusions', 'No, unless both sides sign a change order or the quote expires first', 'After on-site inspection when scope and supplier costs are verified'],
+              ['Change Order', 'Written amendment adding, removing, or repricing work mid-job', 'Only by signing another revision', 'Immediately when hidden damage or new client requests appear'],
+              ['Invoice', 'Formal request for payment tied to completed work or an agreed milestone', 'No; fix mistakes with a credit note, never by overwriting a sent bill', 'When work reaches a deposit milestone or finishes'],
+            ],
+          },
+          bullets: [
+            'EST-2026-041 (December 10, 2026): Hannah lists 24 estimated labor hours at $95.00/hour ($2,280.00) plus a $1,720.00 materials allowance for tile, mortar, LED kit, sink, and disposal. Total estimate: $4,000.00 before tax.',
+            'Q-2026-019 (December 14, 2026): After measuring tile square footage and checking the sink cabinet, she sends a fixed quote of $2,400.00 labor plus $1,800.00 specified materials = $4,200.00 subtotal ($4,536.00 with illustrative 8% sales tax).',
+            'CO-2026-001 (December 19, 2026): Behind the old tile, she uncovers water-damaged drywall and two ungrounded outlet boxes. Written change order adds $750.00 before tax ($810.00 with 8% tax).',
+            'INV-2026-088 (December 23, 2026): Final invoice combines the signed quote, signed change order, tax, and Hannah\'s $1,000.00 paid deposit to show the exact balance due.',
+          ],
+          proTip: 'Give each stage its own prefix (EST-, Q-, CO-, INV-). If an estimate and an invoice share the same numbering series, your accountant ends up sorting dead drafts out of your real sales ledger.',
+        },
+        {
+          heading: '2. Is an Estimate or Quote Legally Binding? (US, Canada, UK & Australia)',
+          body: 'Is a contractor estimate legally binding? No, not as a guaranteed fixed price, because it is a good-faith projection before final inspection. Can an estimate still cap what you can charge? Yes. Several consumer protection laws limit how far a final bill can climb past a written estimate without fresh approval. Is an accepted quote legally binding? Yes, in most English-speaking jurisdictions, once the client accepts the offer and scope.',
+          table: {
+            headers: ['Jurisdiction / Source', 'Trigger', 'Binding Rule & Practical Limit'],
+            rows: [
+              ['US: California Home Improvement (cslb.ca.gov)', 'Residential projects over $500', 'Written contract required. Down payment capped at $1,000 or 10% of contract price, whichever is less (no special-order exception). Changes require a signed written Change Order before work shifts.'],
+              ['US: California Auto Repair (bar.ca.gov)', 'Motor vehicle repairs (non-exempt maintenance)', 'Written or electronic estimate required first. Sales tax goes on the invoice, not the estimate. Extra work or charges require prior customer approval logged with date, time, name, and phone/email. Keep records 3 years.'],
+              ['Canada: Ontario (ontario.ca, Consumer Protection Act, 2002)', 'Consumer agreements containing an estimate', 'Supplier cannot charge more than 10% above the estimate unless the customer agrees to the extra charges. Major changes need a revised written estimate signed by both sides.'],
+              ['United Kingdom (legislation.gov.uk & gov.uk CMA)', 'Service contracts with consumers', 'Under Section 51 of the Consumer Rights Act 2015, if no price is fixed, the customer pays a reasonable price and no more. Contract terms letting you raise prices post-agreement can be challenged as unfair unless fair and transparent.'],
+              ['Australia (business.gov.au)', 'Written contractor quote', 'Once accepted, a quote becomes a legally binding contract. Include ABN, GST if applicable, itemized costs, variations, payment terms, start/finish dates, expiry date, and a customer signature block.'],
+            ],
+          },
+          bullets: [
+            '10% overrun ceiling math: On Hannah\'s $4,000.00 pre-inspection estimate (EST-2026-041), a 10% rule like Ontario\'s caps unapproved billing at $4,400.00. Charging more without documented consent breaches the rule.',
+            'California down-payment trap: People routinely read \'$1,000 or 10%\' backwards. On a $4,536.00 contract ($4,200.00 quote plus illustrative 8% tax), 10% is $453.60, which is lower than $1,000.00. In California, $453.60 is the legal cap, even for custom-ordered tile. Verify your own state or province before asking for a deposit; Hannah\'s $1,000.00 booking deposit on her signed Tacoma quote would be illegal for a California home-improvement job.',
+            'Driveway numbers still create disputes: Even without a statute capping your trade, texting \'about four grand\' without stating it is a non-binding estimate invites an argument later. Always put \'Preliminary estimate only; final fixed quote follows inspection\' in writing.',
+            'Auto repair detail: In California, generic \'shop supplies\' or \'miscellaneous parts\' fees are banned on both estimates and invoices. Itemize supplies actually used on the customer\'s vehicle.',
+            'Check your own state, province, or territory rules: Licensing boards, deposit caps, cooling-off periods, and home-repair statutes differ locally, especially across US states and Canadian provinces.',
+          ],
+          proTip: 'Write parts and repair steps in plain words your customer can read (\'Remove and replace kitchen sink disposal\'), not shop shorthand like \'R&R.\' On California auto invoices, plain descriptions are legally required and cut down billing pushback everywhere else.',
+        },
+        {
+          heading: '3. How Long Should a Quote Stay Valid? (Copy-Paste Wording)',
+          body: 'Most trade and service businesses make a quote valid for 14 to 30 days. Shorten that window to 7 days whenever lumber, copper, appliances, shipping rates, or foreign exchange swings can erase your margin before the client calls back.',
+          bullets: [
+            'Quote expiry line: \'Quote Q-2026-019 is valid until December 28, 2026 (14 days from issue). After that date, labor availability and material costs will be re-quoted before scheduling.\'',
+            'Estimate disclaimer: \'EST-2026-041 is a non-binding preliminary estimate based on visible conditions before demolition. Hidden wiring, plumbing, framing, or water damage is excluded and requires a separate written change order before work begins.\'',
+            'Material allowance line: \'Allowances cover the standard tile, LED kit, sink, and disposal listed above. Client-selected upgrades above those amounts are billed at the actual price difference after written approval.\'',
+            'Acceptance block: \'Signing below approves the stated scope, exclusions, fixed price, and $1,000.00 deposit due before materials are ordered. Signature: ____________  Date: ____________\'',
+            'Why this protects both sides: If Claire and Ben pause the remodel until April 2027 and tile prices rise, Hannah does not have to absorb December 2026 pricing because Q-2026-019 expired cleanly on December 28, 2026.',
+          ],
+          proTip: 'Put the Valid Until date directly beside the Issue Date at the top of page 1. Burying expiry wording in tiny footer text weakens your position when a client accepts an old PDF.',
+        },
+        {
+          heading: '4. Handling Surprise Mid-Job Work (Change Orders, Not Surprise Bills)',
+          body: 'On December 19, 2026, Hannah pulls off the old backsplash and finds water-damaged drywall plus two ungrounded outlet boxes behind the sink wall. Fixing both costs $320.00 for drywall replacement and waterproofing plus $430.00 for a licensed electrician to ground the boxes and install GFCI protection. That adds $750.00 before tax ($810.00 with 8% tax), a 17.9% jump above her $4,200.00 fixed quote. Should she fix it quietly and add $750.00 to the final bill? No. Unapproved extras trigger chargebacks, withheld final payments, and legal overrun violations.',
+          bullets: [
+            '1. Pause only the affected area and take clear photos showing the hidden damage or code defect before touching it.',
+            '2. Issue a numbered change order (CO-2026-001) that cites the original quote (Q-2026-019) and names the added labor and materials in plain English.',
+            '3. Show the exact price and calendar impact: +$750.00 subtotal, +$60.00 illustrative sales tax (+$810.00 total), and +1 work day added to the completion date.',
+            '4. Collect written approval before ordering extra materials or starting the work. Depending on local rules, that means a signature, typed e-approval, email reply, or documented text message naming who approved and when.',
+            '5. File the signed change order alongside the original quote and final invoice so one job folder tells the whole story if anyone asks six months later.',
+          ],
+          proTip: 'Even if a homeowner verbally says \'just take care of it\' while standing in the kitchen, stop and send a two-line text with the exact dollar total and schedule shift. Ask for a reply reading \'Approved CO-2026-001\' before you buy parts.',
+        },
+        {
+          heading: '5. How to Turn an Approved Quote Into an Invoice (With Deposit Math)',
+          body: 'Keep your signed quote archived unchanged and issue a fresh, sequentially numbered invoice tied to it. If you collected a deposit, never shrink your line items to subtract the deposit. Show the full job price, calculate tax on the taxable subtotal, and deduct the deposit below the gross total.',
+          table: {
+            headers: ['INV-2026-088 Line Item (Issued Dec. 23, 2026 · Net 7 · Due Dec. 30, 2026)', 'Amount (USD)'],
+            rows: [
+              ['Fixed scope per signed Q-2026-019 (backsplash, LED kit, sink & disposal)', '$4,200.00'],
+              ['Approved Change Order CO-2026-001 (drywall patch $320.00 + GFCI outlets $430.00)', '$750.00'],
+              ['Subtotal (true earned job revenue)', '$4,950.00'],
+              ['Sales tax (illustrative 8% rate; verify your local rate)', '$396.00'],
+              ['Gross Invoice Total', '$5,346.00'],
+              ['Less deposit paid Dec. 15, 2026 (ACH, ref Q-2026-019)', '-$1,000.00'],
+              ['Balance Due', '$4,346.00'],
+            ],
+          },
+          bullets: [
+            'Why deducting after tax matters: Subtracting the $1,000.00 deposit from $4,950.00 before tax would understate sales tax by $80.00 and distort your annual revenue by $1,000.00 in bookkeeping.',
+            'Log deposit details right on the deduction line: Listing the payment date (December 15, 2026), payment method (ACH), and original quote number stops accounts payable teams or homeowners from asking whether the deposit got applied.',
+            'Put bank transfer details next to the balance due: Taking a $5,346.00 payment by card at a typical 2.9% + $0.30 processing rate costs $155.33 in fees. Offering direct ACH, Interac, Faster Payments, or PayID keeps that money in your business.',
+            'Include three-letter currency codes (USD, CAD, GBP, AUD): A bare dollar sign causes short-payments whenever you bill across the US, Canada, Australia, or New Zealand.',
+            'For multi-week draw schedules: Split large jobs into staged progress invoices (for example, 30% / 40% / 30%) referencing the original quote number, noting each draw clearly so clients see remaining contract value.',
+          ],
+          proTip: 'If you accidentally bill the wrong total on a sent invoice, do not delete or overwrite it. Issue a credit note to adjust the balance cleanly while preserving your sequential invoice numbering for tax season.',
+        },
+        {
+          heading: '6. Common Pricing Disputes (and What Free vs. Paid Software Covers)',
+          body: 'Most contractor disputes happen before a wrench turns or a laptop opens. Fixing four small documentation habits eliminates most end-of-job arguments, regardless of which tool creates your PDFs.',
+          bullets: [
+            'One-line lump sums: Writing \'Kitchen remodel: $4,200\' hides what is included. Separate labor, named materials, fixtures, permits, and haul-away lines so substitutions stay obvious.',
+            'Missing exclusions: State plainly what you did not price (hidden rot, permit fees, appliance hookups, wall painting, or parking costs). Clients assume anything unmentioned is free.',
+            'Unstamped verbal changes: A polite phone call solves the moment and fails three weeks later when memory fades. Keep one written trail per job reference.',
+            'Software workflow example: EgretBill (egretbill.com/builder) supports Invoice, Quote, Estimate, and Receipt document types with 0% platform fees when you list bank details or paste your own checkout URL into the Payment Link field. Trade presets sit at egretbill.com/tools/invoice-generator-construction and egretbill.com/tools/invoice-generator-auto-repair.',
+            'What is free vs. what costs money: Guest Mode ($0, no sign-up) allows 2 watermarked PDFs per day stored in your browser. A Free Cloud Account ($0/month) includes 10 watermark-free PDFs per month (up to 25 saved documents, 5 clients, and 10 reusable items), CSV Ledger and JSON exports, and 1-click Convert to Invoice with deposit carry-over. Unlimited PDFs, custom logos on exported PDFs, email and WhatsApp delivery, hosted client links, and the optional page-2 Agreement Cover Page (requiring clients to tick acceptance and type or draw a signature on an estimate) cost money: Pro is $15/month or $144/year ($12/month billed annually) and Business is $35/month or $336/year with 3 seats included. Plan details live at egretbill.com/pricing.',
+          ],
+        },
+        {
+          heading: '7. Pre-Send Checklist: Estimate, Quote, and Final Invoice',
+          body: 'Run through these seven checks before sending your next job document:',
+          bullets: [
+            '1. Match the title to the promise: ESTIMATE for rough pre-inspection ranges, QUOTE for fixed-scope offers, CHANGE ORDER for mid-job additions, and INVOICE for payment demands.',
+            '2. Keep separate sequential prefixes (EST-, Q-, CO-, INV-) and leave accepted quotes archived unchanged.',
+            '3. Itemize labor, parts, and exclusions in plain words (no unexplained shorthand), and follow local tax placement rules (for instance, keeping sales tax off California auto-repair estimates).',
+            '4. Place a clear Valid Until date (14 to 30 days, shorter when supplier prices move) plus an acceptance signature line right on page 1.',
+            '5. Check local deposit caps before asking for money upfront (such as $1,000 or 10%, whichever is less, for California home improvement contracts).',
+            '6. Pause and get written sign-off on a numbered change order before spending labor or buying parts on surprise work.',
+            '7. Deduct paid deposits after the tax-inclusive gross total on the final invoice, cite the deposit date and method, list bank transfer instructions, and store the whole chain for at least 3 years (longer if tax rules require).',
+          ],
+        },
+      ],
+      conclusion: 'Clean paperwork comes down to labeling every stage honestly: use estimates for rough ranges, quotes with expiry dates for fixed scopes, signed change orders for surprises, and sequential invoices that deduct deposits after tax. That single habit prevents most scope arguments before they start. This guide is general educational information, not legal or tax advice; contract, licensing, deposit-cap, and tax rules vary by state, province, and country, so confirm your standard terms with a qualified local attorney or trade association.',
+    },
+  },
 ];
 
 // Multilingual Post Translations Map
