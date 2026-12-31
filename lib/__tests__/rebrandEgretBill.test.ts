@@ -46,6 +46,46 @@ describe('EgretBill rebrand & zero-downtime Clerk CSP helper', () => {
     expect(new Set(merged).size).toBe(merged.length);
   });
 
+  it('excludes dev .clerk.accounts.dev origins when includeDevOrigins is false while preserving production origins', () => {
+    const liveKey = `pk_live_${Buffer.from('clerk.example-live.test$', 'utf8').toString('base64')}`;
+    const testKey = `pk_test_${Buffer.from('warm-egret-12.clerk.accounts.dev$', 'utf8').toString('base64')}`;
+
+    const defaultTestOrigins = getClerkCspOrigins(testKey);
+    expect(defaultTestOrigins).toContain('https://*.clerk.accounts.dev');
+    expect(defaultTestOrigins).toContain('https://warm-egret-12.clerk.accounts.dev');
+
+    const prodFromLive = getClerkCspOrigins(liveKey, { includeDevOrigins: false });
+    expect(prodFromLive).not.toContain('https://*.clerk.accounts.dev');
+    expect(prodFromLive.some((origin) => origin.includes('.clerk.accounts.dev'))).toBe(false);
+    expect(prodFromLive).toContain('https://clerk.egretbill.com');
+    expect(prodFromLive).toContain('https://accounts.egretbill.com');
+    expect(prodFromLive).toContain('https://clerk.example-live.test');
+    expect(prodFromLive).toContain('https://accounts.example-live.test');
+    expect(new Set(prodFromLive).size).toBe(prodFromLive.length);
+
+    const prodFromTest = getClerkCspOrigins(testKey, { includeDevOrigins: false });
+    expect(prodFromTest).not.toContain('https://*.clerk.accounts.dev');
+    expect(prodFromTest).not.toContain('https://warm-egret-12.clerk.accounts.dev');
+    expect(prodFromTest.some((origin) => origin.includes('.clerk.accounts.dev'))).toBe(false);
+    expect(prodFromTest).toContain('https://clerk.egretbill.com');
+    expect(prodFromTest).toContain('https://accounts.egretbill.com');
+
+    const genericDevKey = `pk_test_${Buffer.from('clerk.accounts.dev$', 'utf8').toString('base64')}`;
+    const prodFromGenericDev = getClerkCspOrigins(genericDevKey, { includeDevOrigins: false });
+    expect(prodFromGenericDev).not.toContain('https://accounts.accounts.dev');
+    expect(prodFromGenericDev.some((origin) => origin.includes('accounts.dev'))).toBe(false);
+    expect(prodFromGenericDev).toEqual([
+      'https://clerk.egretbill.com',
+      'https://accounts.egretbill.com',
+    ]);
+
+    const prodEmpty = getClerkCspOrigins(undefined, { includeDevOrigins: false });
+    expect(prodEmpty).toEqual([
+      'https://clerk.egretbill.com',
+      'https://accounts.egretbill.com',
+    ]);
+  });
+
   it('keeps zero legacy brand strings in core config, metadata, manifest, and OG files', async () => {
     for (const rel of [
       'next.config.ts',

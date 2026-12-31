@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as BILLING_SAVE_OFFER_POST } from '../../app/api/billing/save-offer/route';
@@ -839,22 +840,208 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       expect(rlErrSpy).toHaveBeenCalledTimes(2); // 1 for rateLimit + 1 throttled for quota!
     });
 
-    it('omits unsafe-eval in production CSP and includes new PDF routes in outputFileTracingIncludes', async () => {
+    it('enforces strict production/preview CSP, private route headers, and clean outputFileTracingIncludes', async () => {
       const origNodeEnv = process.env.NODE_ENV;
-      try {
-        vi.stubEnv('NODE_ENV', 'production');
+      const origVercelEnv = process.env.VERCEL_ENV;
+
+      const loadConfigForEnv = async (nodeEnv: string, vercelEnv?: string) => {
+        vi.stubEnv('NODE_ENV', nodeEnv);
+        if (vercelEnv === undefined) {
+          delete process.env.VERCEL_ENV;
+        } else {
+          vi.stubEnv('VERCEL_ENV', vercelEnv);
+        }
         vi.resetModules();
-        const prodCfg = (await import('../../next.config')).default;
-        const headers = await prodCfg.headers!();
-        const rootCsp = headers[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value || '';
-        expect(rootCsp).not.toContain('unsafe-eval');
-        expect(prodCfg.outputFileTracingIncludes).toHaveProperty('/api/v1/exports/pack');
-        expect(prodCfg.outputFileTracingIncludes).toHaveProperty('/api/v1/invoices/batch');
-        expect(prodCfg.outputFileTracingIncludes).toHaveProperty('/api/cron/ar-automation');
+        return (await import('../../next.config')).default;
+      };
+
+      try {
+        for (const vercelEnv of ['production', undefined] as const) {
+          const prodCfg = await loadConfigForEnv('production', vercelEnv);
+          const headers = await prodCfg.headers!();
+          const rootCsp =
+            headers[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+
+          expect(rootCsp).not.toContain('unsafe-eval');
+          expect(rootCsp).not.toContain('*.clerk.accounts.dev');
+          expect(rootCsp).not.toContain('.clerk.accounts.dev');
+          expect(rootCsp).not.toContain('test.dodopayments.com');
+          expect(rootCsp).not.toContain('test.checkout.dodopayments.com');
+
+          expect(rootCsp).toContain("'unsafe-inline'");
+          expect(rootCsp).toContain('https://clerk.egretbill.com');
+          expect(rootCsp).toContain('https://accounts.egretbill.com');
+          expect(rootCsp).toContain('https://challenges.cloudflare.com');
+          expect(rootCsp).toContain('https://live.dodopayments.com');
+          expect(rootCsp).toContain('https://checkout.dodopayments.com');
+          expect(rootCsp).toContain('https://customer.dodopayments.com');
+          expect(rootCsp).toContain('https://app.dodopayments.com');
+
+          expect(prodCfg.outputFileTracingIncludes).toHaveProperty('/api/v1/exports/pack');
+          expect(prodCfg.outputFileTracingIncludes).toHaveProperty('/api/v1/invoices/batch');
+          expect(prodCfg.outputFileTracingIncludes).toHaveProperty('/api/cron/ar-automation');
+          expect(prodCfg.outputFileTracingIncludes).not.toHaveProperty('/api/webhooks/stripe-connect');
+
+          for (const privateSource of [
+            '/expenses',
+            '/expenses/:path*',
+            '/time',
+            '/time/:path*',
+            '/workspaces',
+            '/workspaces/:path*',
+          ]) {
+            const rule = headers.find((entry) => entry.source === privateSource);
+            expect(rule, `missing header rule for ${privateSource}`).toBeDefined();
+            expect(rule?.headers).toEqual(
+              expect.arrayContaining([
+                { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+                { key: 'Cache-Control', value: 'no-store' },
+              ])
+            );
+          }
+        }
+
+        const previewCfg = await loadConfigForEnv('production', 'preview');
+        const previewHeaders = await previewCfg.headers!();
+        const previewCsp =
+          previewHeaders[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+        expect(previewCsp).not.toContain('unsafe-eval');
+        expect(previewCsp).toContain('https://*.clerk.accounts.dev');
+        expect(previewCsp).toContain('https://test.dodopayments.com');
+        expect(previewCsp).toContain('https://test.checkout.dodopayments.com');
       } finally {
-        if (origNodeEnv !== undefined) vi.stubEnv('NODE_ENV', origNodeEnv);
-        else vi.unstubAllEnvs();
+        vi.unstubAllEnvs();
+        const env = process.env as Record<string, string | undefined>;
+        if (origNodeEnv !== undefined) env.NODE_ENV = origNodeEnv;
+        else delete env.NODE_ENV;
+        if (origVercelEnv !== undefined) env.VERCEL_ENV = origVercelEnv;
+        else delete env.VERCEL_ENV;
+        vi.resetModules();
       }
+    });
+
+    it('service worker bumps CACHE_NAME to egretbill-shell-v2, never caches private/tokenized routes or no-store/private responses, and still caches public routes like /invoices and /solutions', async () => {
+      const swCode = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+      const listeners = new Map<string, (event: unknown) => void>();
+      const deletedCaches: string[] = [];
+      const openedCaches: string[] = [];
+      const putCalls: Array<{ cacheName: string; url: string }> = [];
+      const matchCalls: string[] = [];
+      const existingKeys = ['egretbill-shell-v1', 'egretbill-shell-v2'];
+
+      const fetchMock = vi.fn(async (req: { url: string }) => {
+        const u = new URL(req.url);
+        const cacheControl = u.searchParams.get('cc') ?? 'public, max-age=300';
+        return new Response('<html>ok</html>', {
+          status: 200,
+          headers: { 'cache-control': cacheControl },
+        });
+      });
+
+      const cachesMock = {
+        keys: vi.fn(async () => existingKeys),
+        delete: vi.fn(async (k: string) => {
+          deletedCaches.push(k);
+          return true;
+        }),
+        open: vi.fn(async (name: string) => {
+          openedCaches.push(name);
+          return {
+            put: vi.fn(async (req: { url: string }) => {
+              putCalls.push({ cacheName: name, url: req.url });
+            }),
+          };
+        }),
+        match: vi.fn(async (req: { url: string }) => {
+          matchCalls.push(req.url);
+          return undefined;
+        }),
+      };
+
+      const selfMock = {
+        location: { origin: 'https://www.egretbill.com' },
+        skipWaiting: vi.fn(),
+        clients: { claim: vi.fn(async () => undefined) },
+        addEventListener: (type: string, fn: (event: unknown) => void) => {
+          listeners.set(type, fn);
+        },
+      };
+
+      vm.runInNewContext(swCode, {
+        self: selfMock,
+        caches: cachesMock,
+        fetch: fetchMock,
+        URL,
+        Response,
+        Promise,
+      });
+
+      // 1. Activate deletes stale egretbill-shell-v1 and keeps egretbill-shell-v2
+      const activateHandler = listeners.get('activate');
+      expect(activateHandler).toBeDefined();
+      const waitPromises: Promise<unknown>[] = [];
+      activateHandler!({
+        waitUntil: (p: Promise<unknown>) => waitPromises.push(p),
+      });
+      await Promise.all(waitPromises);
+      expect(deletedCaches).toEqual(['egretbill-shell-v1']);
+
+      const fetchHandler = listeners.get('fetch');
+      expect(fetchHandler).toBeDefined();
+
+      const dispatchNavigate = async (pathnameWithQuery: string) => {
+        let respondedWith: Promise<Response> | undefined;
+        fetchHandler!({
+          request: {
+            method: 'GET',
+            mode: 'navigate',
+            url: `https://www.egretbill.com${pathnameWithQuery}`,
+          },
+          respondWith: (p: Promise<Response>) => {
+            respondedWith = p;
+          },
+        });
+        if (respondedWith) {
+          await respondedWith;
+        }
+        // Flush microtasks for async caches.open(...).then(cache => cache.put(...))
+        await new Promise((r) => setTimeout(r, 0));
+      };
+
+      // 2. Private & tokenized routes must NEVER write to caches
+      for (const privatePath of [
+        '/dashboard',
+        '/expenses',
+        '/time',
+        '/workspaces',
+        '/autopilot',
+        '/tax-prep',
+        '/admin',
+        '/i/secret-token',
+        '/s/share-token',
+        '/settings/billing',
+        '/invite/inv_123',
+      ]) {
+        await dispatchNavigate(privatePath);
+      }
+      expect(putCalls).toEqual([]);
+      expect(matchCalls).toEqual([]);
+
+      // 3. Cache-Control: no-store or private on public root '/' must NOT write to caches
+      await dispatchNavigate('/?cc=no-store');
+      await dispatchNavigate('/?cc=private,%20max-age=0');
+      expect(putCalls).toEqual([]);
+
+      // 4. Public cacheable pages (including /invoices and /solutions, not confused with /i/ or /s/) cache into egretbill-shell-v2
+      await dispatchNavigate('/');
+      await dispatchNavigate('/invoices');
+      await dispatchNavigate('/solutions');
+      expect(openedCaches.every((name) => name === 'egretbill-shell-v2')).toBe(true);
+      expect(putCalls).toEqual([
+        { cacheName: 'egretbill-shell-v2', url: 'https://www.egretbill.com/' },
+        { cacheName: 'egretbill-shell-v2', url: 'https://www.egretbill.com/invoices' },
+        { cacheName: 'egretbill-shell-v2', url: 'https://www.egretbill.com/solutions' },
+      ]);
     });
 
     it('wraps team invitation DELETE + team.invitation_revoked audit log in db.transaction', async () => {
