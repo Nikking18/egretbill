@@ -56,6 +56,7 @@ import {
   Archive,
   BellOff,
   Filter,
+  MoreHorizontal,
 } from 'lucide-react';
 
 interface SavedInvoicesProps {
@@ -103,6 +104,7 @@ export function SavedInvoices({
   const [batchBusy, setBatchBusy] = useState<string | null>(null);
   const [snoozingId, setSnoozingId] = useState<string | null>(null);
   const [waivingLateFeeId, setWaivingLateFeeId] = useState<string | null>(null);
+  const [openMenuInvoiceId, setOpenMenuInvoiceId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [sendTargetInvoice, setSendTargetInvoice] = useState<Invoice | null>(null);
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
@@ -370,8 +372,28 @@ export function SavedInvoices({
     return (inv.grandTotal || 0) > 0 && (inv.grandTotal || 0) >= thresholdMajor;
   };
 
+  useEffect(() => {
+    if (!openMenuInvoiceId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuInvoiceId(null);
+    };
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-row-menu]')) {
+        setOpenMenuInvoiceId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onClick);
+    };
+  }, [openMenuInvoiceId]);
+
   const canApproveRecord = (inv: Invoice) =>
     canApproveInvoices &&
+    (planInfo.dualApproval?.enabled === true || planInfo.role === 'approver') &&
     UUID_RE.test(inv.id) &&
     !getInvoiceApproval(inv) &&
     inv.status !== 'Cancelled' &&
@@ -715,6 +737,7 @@ export function SavedInvoices({
 
   return (
     <div className="space-y-5 font-sans">
+      <h1 className="sr-only">Saved Invoices</h1>
       <QuotaBanner quotaState={quotaState} mode={mode} orgId={planInfo.orgId} />
 
       {mode === 'cloud' && planInfo.effectivePlan === 'free' && (
@@ -1352,7 +1375,7 @@ export function SavedInvoices({
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1 opacity-85 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center justify-end gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
                           <button
                             type="button"
                             onClick={() => onOpenInvoice(inv)}
@@ -1405,95 +1428,6 @@ export function SavedInvoices({
                             </button>
                           )}
 
-                          {canManagePayments &&
-                            UUID_RE.test(inv.id) &&
-                            inv.lateFeeAppliedAt &&
-                            !inv.lateFeeWaivedAt &&
-                            !inv.voidedAt && (
-                              <button
-                                type="button"
-                                disabled={waivingLateFeeId === inv.id}
-                                onClick={() => void handleWaiveLateFee(inv)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                                title="Remove late fee and restore previous balance"
-                              >
-                                <span>
-                                  {waivingLateFeeId === inv.id ? 'Waiving...' : 'Waive Late Fee'}
-                                </span>
-                              </button>
-                            )}
-
-                          {canConvert &&
-                            UUID_RE.test(inv.id) &&
-                            (inv.documentType === 'quote' || inv.documentType === 'estimate') &&
-                            inv.status !== 'Cancelled' &&
-                            !inv.voidedAt && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setDrawQuoteInvoice(inv)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#112A1F] bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] rounded-lg transition-colors cursor-pointer"
-                                  title="Create Progress Draw Invoice"
-                                  aria-label={`Progress Draw for ${inv.invoiceNumber}`}
-                                >
-                                  <span>Progress Draw</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={convertingId === inv.id}
-                                  onClick={() => void handleConvertToInvoice(inv)}
-                                  className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-sky-700 hover:text-sky-900 rounded-lg hover:bg-sky-50 transition-colors cursor-pointer disabled:opacity-50"
-                                  title="Convert to Invoice"
-                                  aria-label={`Convert ${inv.invoiceNumber} to Invoice`}
-                                >
-                                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-
-                          {mode === 'cloud' &&
-                            !isReadOnlyViewer &&
-                            UUID_RE.test(inv.id) &&
-                            inv.status !== 'Paid' &&
-                            inv.status !== 'Cancelled' &&
-                            !inv.voidedAt && (
-                              <button
-                                type="button"
-                                disabled={snoozingId === inv.id}
-                                onClick={() => void handleToggleSnoozeInvoice(inv)}
-                                className={`min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
-                                  inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
-                                    ? 'text-amber-700 bg-amber-50 hover:bg-amber-100'
-                                    : 'text-slate-500 hover:text-amber-700 hover:bg-amber-50'
-                                }`}
-                                title={
-                                  inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
-                                    ? `Reminders snoozed until ${inv.reminderSnoozedUntil} (click to resume)`
-                                    : 'Snooze reminders for 7 days (e.g. pending ACH/bank transfer)'
-                                }
-                                aria-label={`Snooze reminders for ${inv.invoiceNumber}`}
-                              >
-                                <BellOff className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                          {canScheduleRecurring &&
-                            UUID_RE.test(inv.id) &&
-                            inv.documentType !== 'quote' &&
-                            inv.documentType !== 'estimate' &&
-                            inv.status !== 'Cancelled' &&
-                            !inv.voidedAt && (
-                              <button
-                                type="button"
-                                onClick={() => setRecurringInvoiceId(inv.id)}
-                                className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-emerald-700 hover:text-emerald-900 rounded-lg hover:bg-emerald-50 transition-colors cursor-pointer"
-                                title="Make Recurring"
-                                aria-label={`Make ${inv.invoiceNumber} recurring`}
-                              >
-                                <CalendarClock className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
                           <button
                             type="button"
                             onClick={() => handleDirectPdfExport(inv)}
@@ -1507,39 +1441,167 @@ export function SavedInvoices({
                           </button>
 
                           {!isReadOnlyViewer && (
-                            <>
+                            <div className="relative" data-row-menu>
                               <button
                                 type="button"
-                                onClick={() => void handleDuplicate(inv)}
+                                aria-haspopup="menu"
+                                aria-expanded={openMenuInvoiceId === inv.id}
+                                aria-label={`More actions for ${inv.invoiceNumber}`}
+                                onClick={() =>
+                                  setOpenMenuInvoiceId((cur) => (cur === inv.id ? null : inv.id))
+                                }
                                 className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                                title="Duplicate Invoice"
-                                aria-label={`Duplicate ${inv.invoiceNumber}`}
                               >
-                                <Copy className="w-3.5 h-3.5" />
+                                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                               </button>
 
-                              {inv.status !== 'Paid' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleSafeMarkAsPaid(inv.id)}
-                                  className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                                  title="Mark as Paid"
-                                  aria-label={`Mark ${inv.invoiceNumber} as paid`}
+                              {openMenuInvoiceId === inv.id && (
+                                <div
+                                  role="menu"
+                                  className="absolute right-0 mt-1 w-48 bg-white border border-slate-200 rounded-xl shadow-xl z-40 py-1 text-left text-xs"
                                 >
-                                  <CheckCircle className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuInvoiceId(null);
+                                      void handleDuplicate(inv);
+                                    }}
+                                    className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                    <span>Duplicate</span>
+                                  </button>
 
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirmId(inv.id)}
-                                className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center text-slate-500 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                                title="Delete Invoice"
-                                aria-label={`Delete ${inv.invoiceNumber}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                                  {inv.status !== 'Paid' && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenMenuInvoiceId(null);
+                                        void handleSafeMarkAsPaid(inv.id);
+                                      }}
+                                      className="w-full px-3 py-2 flex items-center gap-2 text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                    >
+                                      <CheckCircle className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                                      <span>Mark as Paid</span>
+                                    </button>
+                                  )}
+
+                                  {canConvert &&
+                                    UUID_RE.test(inv.id) &&
+                                    (inv.documentType === 'quote' || inv.documentType === 'estimate') &&
+                                    inv.status !== 'Cancelled' &&
+                                    !inv.voidedAt && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={() => {
+                                            setOpenMenuInvoiceId(null);
+                                            setDrawQuoteInvoice(inv);
+                                          }}
+                                          className="w-full px-3 py-2 flex items-center gap-2 text-[#112A1F] hover:bg-[#EFF5F0] cursor-pointer"
+                                        >
+                                          <Receipt className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                                          <span>Progress Draw</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          disabled={convertingId === inv.id}
+                                          onClick={() => {
+                                            setOpenMenuInvoiceId(null);
+                                            void handleConvertToInvoice(inv);
+                                          }}
+                                          className="w-full px-3 py-2 flex items-center gap-2 text-sky-800 hover:bg-sky-50 cursor-pointer disabled:opacity-50"
+                                        >
+                                          <ArrowRightLeft className="w-3.5 h-3.5 text-sky-700" aria-hidden="true" />
+                                          <span>Convert to Invoice</span>
+                                        </button>
+                                      </>
+                                    )}
+
+                                  {canScheduleRecurring &&
+                                    UUID_RE.test(inv.id) &&
+                                    inv.documentType !== 'quote' &&
+                                    inv.documentType !== 'estimate' &&
+                                    inv.status !== 'Cancelled' &&
+                                    !inv.voidedAt && (
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                          setOpenMenuInvoiceId(null);
+                                          setRecurringInvoiceId(inv.id);
+                                        }}
+                                        className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        <CalendarClock className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                                        <span>Make Recurring</span>
+                                      </button>
+                                    )}
+
+                                  {mode === 'cloud' &&
+                                    UUID_RE.test(inv.id) &&
+                                    inv.status !== 'Paid' &&
+                                    inv.status !== 'Cancelled' &&
+                                    !inv.voidedAt && (
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        disabled={snoozingId === inv.id}
+                                        onClick={() => {
+                                          setOpenMenuInvoiceId(null);
+                                          void handleToggleSnoozeInvoice(inv);
+                                        }}
+                                        className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <BellOff className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                                        <span>
+                                          {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+                                            ? 'Resume Reminders'
+                                            : 'Snooze Reminders (7d)'}
+                                        </span>
+                                      </button>
+                                    )}
+
+                                  {canManagePayments &&
+                                    UUID_RE.test(inv.id) &&
+                                    inv.lateFeeAppliedAt &&
+                                    !inv.lateFeeWaivedAt &&
+                                    !inv.voidedAt && (
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        disabled={waivingLateFeeId === inv.id}
+                                        onClick={() => {
+                                          setOpenMenuInvoiceId(null);
+                                          void handleWaiveLateFee(inv);
+                                        }}
+                                        className="w-full px-3 py-2 flex items-center gap-2 text-amber-900 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <ShieldCheck className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                                        <span>Waive Late Fee</span>
+                                      </button>
+                                    )}
+
+                                  <div className="my-1 border-t border-slate-100" />
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuInvoiceId(null);
+                                      setDeleteConfirmId(inv.id);
+                                    }}
+                                    className="w-full px-3 py-2 flex items-center gap-2 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 text-rose-600" aria-hidden="true" />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
                       </td>

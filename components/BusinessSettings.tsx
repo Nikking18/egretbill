@@ -544,9 +544,9 @@ export function BusinessSettings({
             <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-              {t('tabSettings')}
-            </h2>
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+              Business Settings
+            </h1>
             <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
               {mode === 'cloud' ? (
                 <>
@@ -1062,7 +1062,7 @@ export function BusinessSettings({
                   className={`${INPUT_CLS} font-mono disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed`}
                 />
               </div>
-              <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+              <div className="flex items-center gap-1.5 mt-2 flex-wrap sm:flex-nowrap">
                 {ACCENT_SWATCHES.map((swatch) => {
                   const selected = activeAccent.toLowerCase() === swatch.hex.toLowerCase();
                   return (

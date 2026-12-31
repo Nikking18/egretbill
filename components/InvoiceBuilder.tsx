@@ -981,7 +981,6 @@ export function InvoiceBuilder({
   const handleSave = async () => {
     if (!validateInvoice()) {
       setMobileView('edit');
-      setNotification({ type: 'error', message: 'Please fix validation errors before saving.' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -1092,10 +1091,6 @@ export function InvoiceBuilder({
   const handleMarkAsPaid = async () => {
     if (!validateInvoice()) {
       setMobileView('edit');
-      setNotification({
-        type: 'error',
-        message: 'Please fix validation errors before marking this invoice as paid.',
-      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -1375,7 +1370,6 @@ export function InvoiceBuilder({
 
     if (!validateInvoice()) {
       setMobileView('edit');
-      setNotification({ type: 'error', message: 'Please fix validation errors before downloading PDF.' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -1624,9 +1618,9 @@ export function InvoiceBuilder({
           data-fade-left={toolbarFade.fadeLeft ? 'true' : 'false'}
           data-fade-right={toolbarFade.fadeRight ? 'true' : 'false'}
           style={toolbarFade.maskStyle}
-          className="flex flex-row flex-nowrap overflow-x-auto scrollbar-none sm:flex-col sm:overflow-visible xl:flex-row xl:items-center justify-between gap-1.5 sm:gap-2.5 xl:gap-3"
+          className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 xl:gap-3"
         >
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0 sm:shrink">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
             <h2 className="hidden sm:block font-display text-sm sm:text-base font-bold text-white tracking-[-0.02em] shrink-0 whitespace-nowrap">
               {t('tabNewInvoice')}
             </h2>
@@ -1646,10 +1640,8 @@ export function InvoiceBuilder({
             </span>
           </div>
 
-          <div className="sm:hidden h-5 w-px bg-white/20 shrink-0 self-center" aria-hidden="true" />
-
           {/* Action Hierarchy: Ghost Utilities -> Secondary Actions -> Volt-Lime Primary PDF CTA */}
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 xl:flex-nowrap xl:justify-end">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 xl:flex-nowrap xl:justify-end">
           {showTourCue && onStartTour && (
             <div className="shrink-0 inline-flex items-center rounded-full border border-[rgba(159,232,112,0.45)] bg-[#1B3E2E] text-white overflow-hidden">
               <button
@@ -1993,9 +1985,19 @@ export function InvoiceBuilder({
           role="alert"
           className="no-print p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-950 space-y-1.5"
         >
-          <div className="flex items-center gap-2 font-semibold">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>Please fix the following before continuing:</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>Please fix the following before continuing:</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setValidationErrors([])}
+              aria-label="Dismiss validation errors"
+              className="text-rose-700 hover:text-rose-950 hover:bg-rose-100 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
           <ul className="list-disc list-inside space-y-0.5 pl-1 text-rose-800">
             {validationErrors.map((err, i) => (

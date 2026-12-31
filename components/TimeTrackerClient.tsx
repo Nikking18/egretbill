@@ -596,7 +596,7 @@ export function TimeTrackerClient() {
               </div>
 
               <div className={entryTab === 'manual' ? 'sm:col-span-2 space-y-1' : 'sm:col-span-1 space-y-1'}>
-                <label htmlFor="time-cur" className="block font-semibold text-[#0D1912]">Cur</label>
+                <label htmlFor="time-cur" className="block font-semibold text-[#0D1912]">Currency</label>
                 <select
                   id="time-cur"
                   value={formCurrency}
@@ -609,32 +609,32 @@ export function TimeTrackerClient() {
                 </select>
               </div>
 
-              <div className="sm:col-span-8 flex flex-wrap items-center gap-3">
-                <input
-                  type="text"
-                  maxLength={1000}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Optional note shown on invoice line item"
-                  aria-label="Description"
-                  className="flex-1 min-w-[200px] h-9 rounded-lg border border-[#D4DFD7] px-2.5"
-                />
-                <label className="inline-flex items-center gap-1.5 font-semibold text-[#0D1912] cursor-pointer">
+              <div className={entryTab === 'manual' ? 'sm:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1' : 'sm:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1'}>
+                <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[200px]">
                   <input
-                    type="checkbox"
-                    checked={formBillable}
-                    onChange={(e) => setFormBillable(e.target.checked)}
-                    className="rounded border-[#D4DFD7]"
+                    type="text"
+                    maxLength={1000}
+                    value={formDescription}
+                    onChange={(e) => setFormDescription(e.target.value)}
+                    placeholder="Optional note shown on invoice line item"
+                    aria-label="Description"
+                    className="flex-1 min-w-[200px] h-9 rounded-lg border border-[#D4DFD7] px-2.5"
                   />
-                  <span>Billable</span>
-                </label>
-              </div>
+                  <label className="inline-flex items-center gap-1.5 font-semibold text-[#0D1912] cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={formBillable}
+                      onChange={(e) => setFormBillable(e.target.checked)}
+                      className="rounded border-[#D4DFD7]"
+                    />
+                    <span>Billable</span>
+                  </label>
+                </div>
 
-              <div className="sm:col-span-4 flex sm:justify-end">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center justify-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 ml-auto"
                 >
                   {submitting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

@@ -348,9 +348,9 @@ export function ClientManagement({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                 {t('tabClients')}
-              </h2>
+              </h1>
               <span className="px-2 py-0.5 text-[11px] font-mono tabular-nums font-semibold rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                 {clients.length}
               </span>

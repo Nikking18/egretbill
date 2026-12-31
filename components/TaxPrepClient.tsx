@@ -448,7 +448,7 @@ export function TaxPrepClient() {
             type="button"
             disabled={loading}
             onClick={() => void loadSummary()}
-            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
@@ -457,8 +457,8 @@ export function TaxPrepClient() {
       </div>
 
       {/* Secondary controls: Cash/Accrual, Currency, Regime */}
-      <div className="bg-white border border-[#D4DFD7] rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="bg-white border border-[#D4DFD7] rounded-2xl p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2.5">
           <div className="inline-flex rounded-full bg-[#F5F8F5] border border-[#D4DFD7] p-1" role="group" aria-label="Accounting basis">
             <button
               type="button"
@@ -487,13 +487,13 @@ export function TaxPrepClient() {
           </div>
 
           {currencyList.length > 0 && (
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#F5F8F5] border border-[#D4DFD7] px-3 h-10">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F8F5] border border-[#D4DFD7] px-3 h-9">
               <span className="font-mono text-[10px] font-bold uppercase text-[#4A5D52]">Currency</span>
               <select
                 value={activeCode}
                 onChange={(e) => setSelectedCurrency(e.target.value)}
                 aria-label="Select ledger currency"
-                className="bg-transparent font-mono text-xs font-bold text-[#0D1912] focus:outline-none cursor-pointer"
+                className="h-9 py-1.5 leading-5 bg-transparent font-mono text-xs font-bold text-[#0D1912] focus:outline-none cursor-pointer"
               >
                 {currencyList.map((c) => (
                   <option key={c.currencyCode} value={c.currencyCode}>
@@ -537,14 +537,14 @@ export function TaxPrepClient() {
 
       {/* 4 Executive KPI Cards */}
       <section aria-label="Annual tax headline metrics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-[#112A1F] text-white rounded-2xl p-5 border border-[#112A1F]">
-          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#9FE870]">
+        <div className="bg-white rounded-2xl p-5 border border-[#DCE6DF] text-[#0D1912]">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#4A5D52]">
             {filingProfile === 'ca' ? 'T2125 Part 3A Gross Income' : 'Schedule C Line 1 Income'}
           </p>
-          <p className="text-3xl font-extrabold tracking-[-0.03em] tabular-nums mt-2">
+          <p className="text-3xl font-extrabold tracking-[-0.03em] tabular-nums mt-2 text-[#0D1912]">
             {formatCurrency(grossTaxableIncome, activeCode, activeCode)}
           </p>
-          <p className="text-xs text-[#CBE0D2] mt-1.5">
+          <p className="text-xs text-[#4A5D52] mt-1.5">
             {basis === 'cash'
               ? `${activeCurrency?.cashBasisPaymentCount ?? 0} cash payments received (${activeCode})`
               : `${activeCurrency?.invoiceCount ?? 0} issued invoices (${activeCode})`}

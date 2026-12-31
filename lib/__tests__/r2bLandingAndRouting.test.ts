@@ -177,7 +177,7 @@ describe('R2b Milestone 4: R2 Landing Page, /builder Routing & Public Zero-Strip
     expect(byUrl.get('https://www.egretbill.com/builder')?.priority).toBe(0.95);
 
     const { LanguageProvider } = await import('../i18n/LanguageContext');
-    const builderElement = BuilderPage();
+    const builderElement = await BuilderPage({});
     const builderHtml = renderToStaticMarkup(
       React.createElement(LanguageProvider, null, builderElement)
     );

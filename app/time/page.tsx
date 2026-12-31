@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default function TimeTrackerPage() {
   return (
     <VoltAppShell active="time" newInvoiceHref="/builder">
-      <main id="main-content" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main id="main-content" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         <TimeTrackerClient />
       </main>
     </VoltAppShell>

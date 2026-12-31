@@ -277,6 +277,7 @@ export function WorkspaceAuditLogPanel({
           </label>
           <select
             id="audit-log-entity-filter"
+            aria-label="Filter activity log"
             value={entityType}
             onChange={(e) => {
               setLoading(true);

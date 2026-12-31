@@ -131,7 +131,7 @@ export function Header({
   return (
     <>
     {compactCloudDesktop && (
-      <div className="hidden lg:flex no-print sticky top-0 z-20 h-13 bg-white/95 backdrop-blur-xs border-b border-[#E3ECE6] text-[#0D1912] px-6 lg:px-8 items-center justify-between gap-4">
+      <div className="flex no-print sticky top-14 lg:top-0 z-20 h-13 bg-white/95 backdrop-blur-xs border-b border-[#E3ECE6] text-[#0D1912] px-4 sm:px-6 lg:px-8 items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-[#0D1912] truncate">
             {COMPACT_SECTION_TITLES[activeTab]}
@@ -196,7 +196,7 @@ export function Header({
     )}
     <header
       className={`no-print bg-[#112A1F] text-white border-b border-[rgba(203,224,210,0.14)] sticky top-0 z-30 ${
-        compactCloudDesktop ? 'lg:hidden' : ''
+        compactCloudDesktop ? 'hidden' : ''
       }`}
     >
       <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
