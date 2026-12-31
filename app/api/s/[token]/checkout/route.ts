@@ -7,7 +7,6 @@ import {
   handleApiError,
   isUuid,
   jsonNoStore,
-  resolveAppOrigin,
 } from '../../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
 import { loadPublicStatementByToken } from '../../../../../lib/server/statements';
@@ -138,41 +137,16 @@ export async function POST(
       throw new ApiError(409, 'conflict', 'No open balance due.');
     }
 
-    const origin = resolveAppOrigin(req);
-    const statementUrl = `${origin}/s/${encodeURIComponent(token)}`;
-    const stripeProvider = getPaymentProvider('stripe_connect');
+    if (input.provider === 'stripe_connect') {
+      throw new ApiError(
+        410,
+        'payment_method_retired',
+        'Direct Stripe Connect checkout is retired. Use the invoice payment link or direct bank transfer instructions.'
+      );
+    }
 
     let result;
-    if (
-      bundle.onlinePayEnabled &&
-      bundle.stripeConnectAccountId &&
-      stripeProvider.isConfigured() &&
-      input.provider !== 'byo_link'
-    ) {
-      const paymentMethodTypes =
-        targetCurrency === 'USD' ? ['card', 'us_bank_account'] : ['card'];
-
-      result = await stripeProvider.createCheckoutSession({
-        invoiceId: targetInvoices[0].id,
-        invoiceIds: targetInvoices.map((i) => i.id),
-        invoiceNumber:
-          targetInvoices.length === 1
-            ? targetInvoices[0].invoiceNumber
-            : `Statement (${targetInvoices.length} invoices)`,
-        amountMu: totalDueMu,
-        currencyCode: targetCurrency,
-        connectedAccountId: bundle.stripeConnectAccountId,
-        organizationId: bundle.organizationId,
-        customerEmail: bundle.client.email || undefined,
-        successUrl: `${statementUrl}?payment=success`,
-        cancelUrl: `${statementUrl}?payment=cancelled`,
-        paymentMethodTypes,
-      });
-    } else if (
-      input.provider !== 'stripe_connect' &&
-      targetInvoices.length === 1 &&
-      targetInvoices[0].paymentLink
-    ) {
+    if (targetInvoices.length === 1 && targetInvoices[0].paymentLink) {
       result = await getPaymentProvider('byo_link').createCheckoutSession({
         invoiceId: targetInvoices[0].id,
         invoiceNumber: targetInvoices[0].invoiceNumber,

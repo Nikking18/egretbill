@@ -57,7 +57,9 @@ describe('Compliance pages, brand hygiene, and clickwrap checkout audit logging'
 
       expect(src, `${rel} must export revalidate = 300`).toMatch(/export const revalidate\s*=\s*300\s*;/);
       expect(src, `${rel} must name sole proprietor Nikhil Khanpara`).toContain('Nikhil Khanpara');
-      expect(src, `${rel} must include v2.0 — December 28, 2026`).toContain('v2.0 — December 28, 2026');
+      expect(src, `${rel} must include v2.0 or v2.1 version date`).toMatch(
+        /v2\.(?:0 — December 28|1 — December 31), 2026/
+      );
       expect(src, `${rel} must include attorney review notice`).toContain(
         'have a qualified attorney review before relying on it for regulated markets'
       );

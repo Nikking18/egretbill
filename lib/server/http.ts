@@ -13,6 +13,7 @@ export type ApiErrorCode =
   | 'seats_below_members'
   | 'seats_below_allocated'
   | 'billing_unavailable'
+  | 'payment_method_retired'
   | 'no_billing_account'
   | 'no_active_subscription'
   | 'already_subscribed'

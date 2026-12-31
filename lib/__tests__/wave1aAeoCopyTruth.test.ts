@@ -110,7 +110,8 @@ describe('Wave 1A: OpenAEO / Copy Truth Sync & Plain-English Payment Link UX', (
     const settingsSrc = readRepoFile('components/BusinessSettings.tsx');
     expect(settingsSrc).toContain('Default Payment Link (Optional)');
     expect(settingsSrc).not.toMatch(/\bBYO\b|Bring your own|bring-your-own/i);
-    expect(settingsSrc).toContain('(connectStatus.configured || connectStatus.connected)');
+    expect(settingsSrc).not.toContain('stripe-connect-heading');
+    expect(settingsSrc).not.toContain('/api/v1/payments/connect');
 
     // When Stripe Connect is unconfigured, BusinessSettings must not render a misleading Stripe Connect upsell
     const freePlanInfo: WorkspacePlanInfo = {

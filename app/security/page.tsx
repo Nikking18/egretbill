@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/security' },
 };
 
-const VERSION_LABEL = 'v2.0 — December 28, 2026';
+const VERSION_LABEL = 'v2.1 — December 31, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
 const ATTORNEY_NOTICE =
   'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
@@ -113,8 +113,9 @@ export default function SecurityPolicyPage() {
                 append-only rows with automatic sensitive-key redaction (secrets, tokens, signatures, PANs, account numbers).
               </li>
               <li>
-                <strong>Sanitized uploads:</strong> Business logos are re-encoded server-side to strip EXIF metadata and
-                stored privately with workspace-scoped access.
+                <strong>Sanitized uploads:</strong> Business logos are re-encoded server-side to strip EXIF metadata,
+                and magic-byte-validated expense receipts (5 MB cap) and invoice attachments are stored privately with
+                workspace-scoped access.
               </li>
             </ul>
           </Section>
@@ -136,8 +137,8 @@ export default function SecurityPolicyPage() {
                 with domain-level <strong>SPF, DKIM, and DMARC</strong> authentication records.
               </li>
               <li>
-                <strong>Verified webhooks:</strong> Billing and email webhooks verify HMAC signatures with replay
-                tolerance and idempotency tracking.
+                <strong>Verified webhooks:</strong> Billing, email, and Upstash QStash Autopilot worker webhooks verify
+                cryptographic signatures with replay protection and idempotency tracking.
               </li>
             </ul>
           </Section>

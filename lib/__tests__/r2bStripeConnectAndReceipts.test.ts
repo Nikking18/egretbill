@@ -1,23 +1,15 @@
-import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as PUBLIC_CHECKOUT_POST } from '../../app/api/i/[token]/checkout/route';
 import { POST as PAYMENTS_POST } from '../../app/api/v1/invoices/[id]/payments/route';
-import {
-  GET as CONNECT_GET,
-  POST as CONNECT_POST,
-} from '../../app/api/v1/payments/connect/route';
-import { POST as STRIPE_CONNECT_WEBHOOK_POST } from '../../app/api/webhooks/stripe-connect/route';
 import { StripeConnectProvider } from '../adapters/paymentProvider';
 import * as schema from '../server/db/schema';
 import * as emailMod from '../server/email';
 import { resetRateLimitStoreForTests } from '../server/rateLimit';
 import { dispatchPaymentReceiptEmail } from '../server/receipts';
 import * as sessionMod from '../server/session';
-import type { OrgContext } from '../server/session';
-import { setStripeFetchForTests } from '../server/stripeConnect';
 import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
 
 function jsonReq(
@@ -37,38 +29,24 @@ function jsonReq(
   });
 }
 
-function signStripeWebhook(rawBody: string, secret: string, tsSec = Math.floor(Date.now() / 1000)): string {
-  const sig = createHmac('sha256', secret).update(`${tsSec}.${rawBody}`, 'utf8').digest('hex');
-  return `t=${tsSec},v1=${sig}`;
-}
-
-describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment Receipts', () => {
+describe('R2b Milestone 4: Migration 0007, Retired Stripe Connect Guard & Auto-Emailed Payment Receipts', () => {
   let dbHandle: TestDbHandle | null = null;
   const origStripeKey = process.env.STRIPE_SECRET_KEY;
   const origStripeWebhook = process.env.STRIPE_WEBHOOK_SECRET;
-  const origAppUrl = process.env.NEXT_PUBLIC_APP_URL;
-
-  const TEST_STRIPE_KEY = 'sk_test_mock_connect_12345';
-  const TEST_WEBHOOK_SECRET = 'whsec_test_connect_secret_98765';
 
   beforeEach(() => {
     resetRateLimitStoreForTests();
-    setStripeFetchForTests(null);
     delete process.env.STRIPE_SECRET_KEY;
     delete process.env.STRIPE_WEBHOOK_SECRET;
-    delete process.env.NEXT_PUBLIC_APP_URL;
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    setStripeFetchForTests(null);
     resetRateLimitStoreForTests();
     if (origStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = origStripeKey;
     if (origStripeWebhook === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
     else process.env.STRIPE_WEBHOOK_SECRET = origStripeWebhook;
-    if (origAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
-    else process.env.NEXT_PUBLIC_APP_URL = origAppUrl;
     if (dbHandle) {
       await dbHandle.close();
       dbHandle = null;
@@ -206,274 +184,43 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
     });
   });
 
-  it('enforces RBAC, Pro/Business plan gate, resolveAppOrigin URLs, sync, and disconnect on /api/v1/payments/connect', async () => {
+  it('returns 410 payment_method_retired for provider=stripe_connect and succeeds at 0% fee for byo_link on /api/i/[token]/checkout', async () => {
     dbHandle = await createTestDb();
-    process.env.STRIPE_SECRET_KEY = TEST_STRIPE_KEY;
-    process.env.STRIPE_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
-    process.env.NEXT_PUBLIC_APP_URL = 'https://app.egretbill.test';
-
-    const freeOwner = await seedWorkspace(dbHandle.db, { email: 'free-conn@test.local', plan: 'free' });
-    const proOwner = await seedWorkspace(dbHandle.db, { email: 'pro-conn@test.local', plan: 'pro' });
-    const proAdmin: OrgContext = { ...proOwner, role: 'admin' };
-    const proMember: OrgContext = { ...proOwner, role: 'member' };
-
-    // GET allows Owner & Admin (profile:write), blocks Member (403)
-    vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(proAdmin);
-    const adminGet = await CONNECT_GET(new Request('http://localhost:3000/api/v1/payments/connect'));
-    expect(adminGet.status).toBe(200);
-    expect(await adminGet.json()).toMatchObject({
-      configured: true,
-      eligiblePlan: true,
-      connected: false,
-      accountId: null,
-    });
-
-    vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(proMember);
-    expect(
-      (await CONNECT_GET(new Request('http://localhost:3000/api/v1/payments/connect'))).status
-    ).toBe(403);
-
-    // POST enforces billing:manage (Owner-only -> 403 for Admin & Member)
-    for (const denied of [proAdmin, proMember]) {
-      vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(denied);
-      const res = await CONNECT_POST(
-        jsonReq('http://localhost:3000/api/v1/payments/connect', 'POST', { action: 'onboard' })
-      );
-      expect(res.status).toBe(403);
-    }
-
-    // POST enforces Pro/Business plan gate (403 plan_required on Free)
-    vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(freeOwner);
-    const freeRes = await CONNECT_POST(
-      jsonReq('http://localhost:3000/api/v1/payments/connect', 'POST', { action: 'onboard' })
-    );
-    expect(freeRes.status).toBe(403);
-    expect((await freeRes.json()).error).toBe('plan_required');
-
-    // Mock Stripe REST for onboard + sync
-    const capturedRequests: Array<{ url: string; body: string }> = [];
-    setStripeFetchForTests(async (input, init) => {
-      const url = String(input);
-      const body = typeof init?.body === 'string' ? init.body : '';
-      capturedRequests.push({ url, body });
-
-      if (url.endsWith('/v1/accounts')) {
-        return new Response(
-          JSON.stringify({
-            id: 'acct_connect_999',
-            charges_enabled: false,
-            payouts_enabled: false,
-            details_submitted: false,
-          }),
-          { status: 200 }
-        );
-      }
-      if (url.endsWith('/v1/account_links')) {
-        return new Response(
-          JSON.stringify({ url: 'https://connect.stripe.com/setup/e/acct_connect_999' }),
-          { status: 200 }
-        );
-      }
-      if (url.endsWith('/v1/accounts/acct_connect_999')) {
-        return new Response(
-          JSON.stringify({
-            id: 'acct_connect_999',
-            charges_enabled: true,
-            payouts_enabled: true,
-            details_submitted: true,
-          }),
-          { status: 200 }
-        );
-      }
-      return new Response(JSON.stringify({ error: { message: 'unexpected' } }), { status: 404 });
-    });
-
-    // Onboard uses resolveAppOrigin(req) for refresh_url & return_url (ignores spoofed headers)
-    // and creates a Standard account without `capabilities` (zero negative-balance liability)
-    vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(proOwner);
-    const onboardRes = await CONNECT_POST(
-      jsonReq(
-        'http://localhost:3000/api/v1/payments/connect',
-        'POST',
-        { action: 'onboard', returnUrl: 'https://evil.example/steal' },
-        { 'x-forwarded-host': 'evil.example' }
-      )
-    );
-    expect(onboardRes.status).toBe(200);
-    const onboardBody = await onboardRes.json();
-    expect(onboardBody.accountId).toBe('acct_connect_999');
-    expect(onboardBody.onboardingUrl).toBe('https://connect.stripe.com/setup/e/acct_connect_999');
-
-    const acctCreateCall = capturedRequests.find((r) => r.url.endsWith('/v1/accounts'));
-    expect(acctCreateCall).toBeTruthy();
-    const acctParams = new URLSearchParams(acctCreateCall!.body);
-    expect(acctParams.get('type')).toBe('standard');
-    expect(acctCreateCall!.body).not.toContain('express');
-    expect(acctCreateCall!.body).not.toContain('capabilities');
-
-    const linkCall = capturedRequests.find((r) => r.url.endsWith('/v1/account_links'));
-    expect(linkCall).toBeTruthy();
-    const linkParams = new URLSearchParams(linkCall!.body);
-    expect(linkParams.get('refresh_url')).toBe(
-      'https://app.egretbill.test/builder?tab=settings&connect=refresh'
-    );
-    expect(linkParams.get('return_url')).toBe(
-      'https://app.egretbill.test/builder?tab=settings&connect=return'
-    );
-
-    // Sync updates org flags
-    const [reloadedOrg] = await dbHandle.db
-      .select()
-      .from(schema.organization)
-      .where(eq(schema.organization.id, proOwner.organization.id));
-
-    vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce({
-      ...proOwner,
-      organization: reloadedOrg,
-    });
-    const syncRes = await CONNECT_POST(
-      jsonReq('http://localhost:3000/api/v1/payments/connect', 'POST', { action: 'sync' })
-    );
-    expect(syncRes.status).toBe(200);
-    expect(await syncRes.json()).toMatchObject({
-      connected: true,
-      accountId: 'acct_connect_999',
-      chargesEnabled: true,
-      payoutsEnabled: true,
-      detailsSubmitted: true,
-    });
-
-    // Disconnect clears account & flags
-    vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce({
-      ...proOwner,
-      organization: { ...reloadedOrg, stripeConnectChargesEnabled: true },
-    });
-    const discRes = await CONNECT_POST(
-      jsonReq('http://localhost:3000/api/v1/payments/connect', 'POST', { action: 'disconnect' })
-    );
-    expect(discRes.status).toBe(200);
-    expect(await discRes.json()).toMatchObject({
-      connected: false,
-      accountId: null,
-      chargesEnabled: false,
-    });
-  });
-
-  it('creates 0%-fee Direct Charge checkout sessions (USD card+ACH vs non-USD card) and coexists with byo_link', async () => {
-    dbHandle = await createTestDb();
-    process.env.STRIPE_SECRET_KEY = TEST_STRIPE_KEY;
-    process.env.STRIPE_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
-
-    const org = await seedWorkspace(dbHandle.db, { email: 'chk@test.local', plan: 'pro' });
-    await dbHandle.db
-      .update(schema.organization)
-      .set({
-        stripeConnectAccountId: 'acct_seller_usd',
-        stripeConnectChargesEnabled: true,
-        stripeConnectPayoutsEnabled: true,
-        stripeConnectDetailsSubmitted: true,
-      })
-      .where(eq(schema.organization.id, org.organization.id));
-
-    const [usdInv, eurInv] = await dbHandle.db
+    const org = await seedWorkspace(dbHandle.db, { email: 'byo-chk@test.local', plan: 'pro' });
+    const [inv] = await dbHandle.db
       .insert(schema.invoices)
-      .values([
-        {
-          organizationId: org.organization.id,
-          createdByUserId: org.user.id,
-          invoiceNumber: 'INV-CHK-USD',
-          publicToken: 'tok_chk_usd_abcdefghij',
-          status: 'Sent',
-          sentAt: new Date(),
-          issueDate: '2026-12-24',
-          currencyCode: 'USD',
-          currencySymbol: '$',
-          clientSnapshot: { name: 'US Buyer', email: 'us@buyer.test', address: '' },
-          grandTotalMu: 15000,
-          depositRequiredMu: 5000,
-          amountPaidMu: 0,
-          balanceDueMu: 15000,
-          paymentLink: 'https://paypal.me/seller/150',
-        },
-        {
-          organizationId: org.organization.id,
-          createdByUserId: org.user.id,
-          invoiceNumber: 'INV-CHK-EUR',
-          publicToken: 'tok_chk_eur_abcdefghij',
-          status: 'Sent',
-          sentAt: new Date(),
-          issueDate: '2026-12-24',
-          currencyCode: 'EUR',
-          currencySymbol: '€',
-          clientSnapshot: { name: 'EU Buyer', email: 'eu@buyer.test', address: '' },
-          grandTotalMu: 20000,
-          amountPaidMu: 0,
-          balanceDueMu: 20000,
-        },
-      ])
+      .values({
+        organizationId: org.organization.id,
+        createdByUserId: org.user.id,
+        invoiceNumber: 'INV-CHK-BYO',
+        publicToken: 'tok_chk_byo_abcdefghij',
+        status: 'Sent',
+        sentAt: new Date(),
+        issueDate: '2026-12-24',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        clientSnapshot: { name: 'US Buyer', email: 'us@buyer.test', address: '' },
+        grandTotalMu: 15000,
+        amountPaidMu: 0,
+        balanceDueMu: 15000,
+        paymentLink: 'https://paypal.me/seller/150',
+      })
       .returning();
 
-    const stripeCalls: Array<{ headers: Record<string, string>; body: string }> = [];
-    setStripeFetchForTests(async (_input, init) => {
-      const headers = (init?.headers ?? {}) as Record<string, string>;
-      const body = typeof init?.body === 'string' ? init.body : '';
-      stripeCalls.push({ headers, body });
-      return new Response(
-        JSON.stringify({
-          id: `cs_test_${stripeCalls.length}`,
-          url: `https://checkout.stripe.com/c/pay/cs_test_${stripeCalls.length}`,
-        }),
-        { status: 200 }
-      );
-    });
-
-    // 1. USD full checkout -> card + us_bank_account, Stripe-Account header, ZERO application_fee_amount
-    const usdRes = await PUBLIC_CHECKOUT_POST(
-      jsonReq(`http://localhost:3000/api/i/${usdInv.publicToken}/checkout`, 'POST', {}),
-      { params: Promise.resolve({ token: usdInv.publicToken }) }
-    );
-    expect(usdRes.status).toBe(200);
-    const usdJson = await usdRes.json();
-    expect(usdJson).toMatchObject({
-      provider: 'stripe_connect',
-      feePercent: 0,
-      sessionId: 'cs_test_1',
-    });
-    expect(stripeCalls[0].headers['Stripe-Account']).toBe('acct_seller_usd');
-    const usdParams = new URLSearchParams(stripeCalls[0].body);
-    expect(usdParams.get('payment_method_types[0]')).toBe('card');
-    expect(usdParams.get('payment_method_types[1]')).toBe('us_bank_account');
-    expect(usdParams.get('line_items[0][price_data][unit_amount]')).toBe('15000');
-    expect(stripeCalls[0].body).not.toContain('application_fee_amount');
-
-    // 2. Deposit-only checkout ($50 of $150)
-    const depRes = await PUBLIC_CHECKOUT_POST(
-      jsonReq(`http://localhost:3000/api/i/${usdInv.publicToken}/checkout`, 'POST', {
-        payDeposit: true,
+    const retiredRes = await PUBLIC_CHECKOUT_POST(
+      jsonReq(`http://localhost:3000/api/i/${inv.publicToken}/checkout`, 'POST', {
+        provider: 'stripe_connect',
       }),
-      { params: Promise.resolve({ token: usdInv.publicToken }) }
+      { params: Promise.resolve({ token: inv.publicToken }) }
     );
-    expect(depRes.status).toBe(200);
-    const depParams = new URLSearchParams(stripeCalls[1].body);
-    expect(depParams.get('line_items[0][price_data][unit_amount]')).toBe('5000');
+    expect(retiredRes.status).toBe(410);
+    expect((await retiredRes.json()).error).toBe('payment_method_retired');
 
-    // 3. Non-USD (EUR) -> ['card'] only
-    const eurRes = await PUBLIC_CHECKOUT_POST(
-      jsonReq(`http://localhost:3000/api/i/${eurInv.publicToken}/checkout`, 'POST', {}),
-      { params: Promise.resolve({ token: eurInv.publicToken }) }
-    );
-    expect(eurRes.status).toBe(200);
-    const eurParams = new URLSearchParams(stripeCalls[2].body);
-    expect(eurParams.get('payment_method_types[0]')).toBe('card');
-    expect(eurParams.get('payment_method_types[1]')).toBeNull();
-    expect(stripeCalls[2].body).not.toContain('application_fee_amount');
-
-    // 4. BYO link coexistence on same invoice
     const byoRes = await PUBLIC_CHECKOUT_POST(
-      jsonReq(`http://localhost:3000/api/i/${usdInv.publicToken}/checkout`, 'POST', {
+      jsonReq(`http://localhost:3000/api/i/${inv.publicToken}/checkout`, 'POST', {
         provider: 'byo_link',
       }),
-      { params: Promise.resolve({ token: usdInv.publicToken }) }
+      { params: Promise.resolve({ token: inv.publicToken }) }
     );
     expect(byoRes.status).toBe(200);
     expect(await byoRes.json()).toEqual({
@@ -482,308 +229,6 @@ describe('R2b Milestone 4: Migration 0007, Stripe Connect & Auto-Emailed Payment
       sessionId: null,
       feePercent: 0,
     });
-  });
-
-  it('verifies Stripe Connect webhooks: HMAC, replay/stale, account mismatch, async ACH, multi-invoice sorted-UUID & overpayment, refunds, account.updated, and auto-receipts', async () => {
-    dbHandle = await createTestDb();
-    process.env.STRIPE_SECRET_KEY = TEST_STRIPE_KEY;
-    process.env.STRIPE_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
-
-    const org = await seedWorkspace(dbHandle.db, { email: 'wh@test.local', plan: 'pro' });
-    await dbHandle.db
-      .update(schema.organization)
-      .set({
-        stripeConnectAccountId: 'acct_wh_1',
-        stripeConnectChargesEnabled: false,
-      })
-      .where(eq(schema.organization.id, org.organization.id));
-
-    const [invA, invB] = await dbHandle.db
-      .insert(schema.invoices)
-      .values([
-        {
-          organizationId: org.organization.id,
-          createdByUserId: org.user.id,
-          invoiceNumber: 'INV-WH-A',
-          publicToken: 'tok_wh_a_abcdefghijkl',
-          status: 'Sent',
-          sentAt: new Date(),
-          issueDate: '2026-12-24',
-          currencyCode: 'USD',
-          currencySymbol: '$',
-          clientSnapshot: { name: 'WH Client', email: 'client@wh.test', address: '' },
-          grandTotalMu: 10000,
-          balanceDueMu: 10000,
-        },
-        {
-          organizationId: org.organization.id,
-          createdByUserId: org.user.id,
-          invoiceNumber: 'INV-WH-B',
-          publicToken: 'tok_wh_b_abcdefghijkl',
-          status: 'Sent',
-          sentAt: new Date(),
-          issueDate: '2026-12-24',
-          currencyCode: 'USD',
-          currencySymbol: '$',
-          clientSnapshot: { name: 'WH Client', email: 'client@wh.test', address: '' },
-          grandTotalMu: 15000,
-          balanceDueMu: 15000,
-        },
-      ])
-      .returning();
-
-    const receiptSpy = vi
-      .spyOn(emailMod, 'sendPaymentReceiptEmail')
-      .mockResolvedValue({ delivered: true, skipped: false, id: 'rcpt_wh_1' });
-
-    const postWebhook = (payload: unknown, sigOverride?: string) => {
-      const raw = JSON.stringify(payload);
-      const sig = sigOverride ?? signStripeWebhook(raw, TEST_WEBHOOK_SECRET);
-      return STRIPE_CONNECT_WEBHOOK_POST(
-        new Request('http://localhost:3000/api/webhooks/stripe-connect', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...(sig ? { 'stripe-signature': sig } : {}),
-          },
-          body: raw,
-        })
-      );
-    };
-
-    // 1. Invalid & stale signatures return 400
-    expect((await postWebhook({ id: 'evt_bad' }, 't=123,v1=deadbeef')).status).toBe(400);
-    const staleRaw = JSON.stringify({ id: 'evt_stale', type: 'account.updated', data: { object: {} } });
-    const staleSig = signStripeWebhook(staleRaw, TEST_WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 600);
-    expect((await postWebhook(JSON.parse(staleRaw), staleSig)).status).toBe(400);
-
-    // 2. account.updated syncs org capabilities
-    const acctRes = await postWebhook({
-      id: 'evt_acct_1',
-      type: 'account.updated',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'acct_wh_1',
-          charges_enabled: true,
-          payouts_enabled: true,
-          details_submitted: true,
-        },
-      },
-    });
-    expect(acctRes.status).toBe(200);
-    const [orgAfterAcct] = await dbHandle.db
-      .select()
-      .from(schema.organization)
-      .where(eq(schema.organization.id, org.organization.id));
-    expect(orgAfterAcct.stripeConnectChargesEnabled).toBe(true);
-    expect(orgAfterAcct.stripeConnectPayoutsEnabled).toBe(true);
-
-    // 3. event.account mismatch rejected with 400
-    const mismatchRes = await postWebhook({
-      id: 'evt_mismatch',
-      type: 'checkout.session.completed',
-      account: 'acct_wrong_other_org',
-      data: {
-        object: {
-          id: 'cs_mismatch',
-          payment_status: 'paid',
-          amount_total: 10000,
-          currency: 'usd',
-          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
-        },
-      },
-    });
-    expect(mismatchRes.status).toBe(400);
-
-    // 4. Async ACH checkout.session.completed (payment_status: 'unpaid') -> persists pending ACH payment row, does NOT settle or send receipt
-    const achPendingRes = await postWebhook({
-      id: 'evt_ach_pending',
-      type: 'checkout.session.completed',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'cs_ach_1',
-          payment_intent: 'pi_ach_1',
-          payment_status: 'unpaid',
-          payment_method_types: ['us_bank_account'],
-          amount_total: 10000,
-          currency: 'usd',
-          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
-        },
-      },
-    });
-    expect(achPendingRes.status).toBe(200);
-    expect(await achPendingRes.json()).toMatchObject({ received: true, pending: true, pendingCount: 1 });
-    expect(receiptSpy).not.toHaveBeenCalled();
-
-    const [pendingRow] = await dbHandle.db
-      .select()
-      .from(schema.payments)
-      .where(eq(schema.payments.providerPaymentId, 'pi_ach_1'));
-    expect(pendingRow).toBeTruthy();
-    expect(pendingRow.status).toBe('pending');
-    expect(pendingRow.method).toBe('ach');
-    expect(pendingRow.amountMu).toBe(10000);
-
-    const [invAAfterPending] = await dbHandle.db
-      .select()
-      .from(schema.invoices)
-      .where(eq(schema.invoices.id, invA.id));
-    expect(invAAfterPending.status).toBe('Sent');
-    expect(invAAfterPending.balanceDueMu).toBe(10000);
-
-    // 5. Async ACH failure marks persisted pending row as failed without settling
-    const achFailRes = await postWebhook({
-      id: 'evt_ach_fail',
-      type: 'checkout.session.async_payment_failed',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'cs_ach_1',
-          payment_intent: 'pi_ach_1',
-          amount_total: 10000,
-          currency: 'usd',
-          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
-        },
-      },
-    });
-    expect(achFailRes.status).toBe(200);
-    expect(receiptSpy).not.toHaveBeenCalled();
-    const [failedAchRow] = await dbHandle.db
-      .select()
-      .from(schema.payments)
-      .where(eq(schema.payments.providerPaymentId, 'pi_ach_1'));
-    expect(failedAchRow.status).toBe('failed');
-
-    // 5b. Pending ACH row upgraded in place on async_payment_succeeded (no unique index collision)
-    const achPending2Res = await postWebhook({
-      id: 'evt_ach_pending_2',
-      type: 'checkout.session.completed',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'cs_ach_2',
-          payment_intent: 'pi_ach_2',
-          payment_status: 'unpaid',
-          payment_method_types: ['us_bank_account'],
-          amount_total: 10000,
-          currency: 'usd',
-          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
-        },
-      },
-    });
-    expect(achPending2Res.status).toBe(200);
-    const achSucc2Res = await postWebhook({
-      id: 'evt_ach_succ_2',
-      type: 'checkout.session.async_payment_succeeded',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'cs_ach_2',
-          payment_intent: 'pi_ach_2',
-          payment_status: 'paid',
-          amount_total: 10000,
-          currency: 'usd',
-          metadata: { organizationId: org.organization.id, invoiceId: invA.id },
-        },
-      },
-    });
-    expect(achSucc2Res.status).toBe(200);
-    expect(await achSucc2Res.json()).toMatchObject({ received: true, settledCount: 1 });
-    const ach2Rows = await dbHandle.db
-      .select()
-      .from(schema.payments)
-      .where(eq(schema.payments.providerPaymentId, 'pi_ach_2'));
-    expect(ach2Rows).toHaveLength(1);
-    expect(ach2Rows[0].status).toBe('succeeded');
-    expect(ach2Rows[0].method).toBe('ach');
-
-    // Reset invA back to open before step 6 multi-invoice settlement test
-    await dbHandle.db.delete(schema.payments).where(eq(schema.payments.providerPaymentId, 'pi_ach_2'));
-    await dbHandle.db
-      .update(schema.invoices)
-      .set({ status: 'Sent', amountPaidMu: 0, balanceDueMu: 10000 })
-      .where(eq(schema.invoices.id, invA.id));
-    receiptSpy.mockClear();
-
-    // 6. Multi-invoice sorted-UUID settlement with overpayment remainder (10000 + 15000 = 25000 due, 27500 paid -> 2500 unallocated)
-    const sortedIds = [invA.id, invB.id].sort();
-    const multiPayload = {
-      id: 'evt_multi_paid',
-      type: 'checkout.session.async_payment_succeeded',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'cs_multi_1',
-          payment_intent: 'pi_multi_1',
-          payment_status: 'paid',
-          amount_total: 27500,
-          currency: 'usd',
-          metadata: {
-            organizationId: org.organization.id,
-            invoiceId: sortedIds[0],
-            invoiceIdsCsv: `${sortedIds[1]},${sortedIds[0]}`,
-          },
-        },
-      },
-    };
-    const multiRes = await postWebhook(multiPayload);
-    expect(multiRes.status).toBe(200);
-    expect(await multiRes.json()).toMatchObject({ received: true, settledCount: 2 });
-
-    // Duplicate event replay idempotently ignored
-    const dupRes = await postWebhook(multiPayload);
-    expect(dupRes.status).toBe(200);
-    expect(await dupRes.json()).toMatchObject({ received: true, duplicate: true });
-
-    // Both invoices settled to Paid, 2 receipt emails with PDF attachments dispatched
-    const [invAAfter] = await dbHandle.db.select().from(schema.invoices).where(eq(schema.invoices.id, invA.id));
-    const [invBAfter] = await dbHandle.db.select().from(schema.invoices).where(eq(schema.invoices.id, invB.id));
-    expect(invAAfter.status).toBe('Paid');
-    expect(invAAfter.balanceDueMu).toBe(0);
-    expect(invBAfter.status).toBe('Paid');
-    expect(invBAfter.balanceDueMu).toBe(0);
-
-    expect(receiptSpy).toHaveBeenCalledTimes(2);
-    for (const call of receiptSpy.mock.calls) {
-      expect(call[0].pdfFilename).toMatch(/^Receipt-INV-WH-[AB]\.pdf$/);
-      expect(call[0].pdfBuffer?.subarray(0, 5).toString()).toBe('%PDF-');
-    }
-
-    // Overpayment remainder audit log + async_pending + async_failed logged
-    const audits = await dbHandle.db
-      .select()
-      .from(schema.auditLogs)
-      .where(eq(schema.auditLogs.organizationId, org.organization.id));
-    const actions = audits.map((a) => a.action);
-    expect(actions).toContain('payment.async_pending');
-    expect(actions).toContain('payment.async_failed');
-    expect(actions).toContain('payment.overpayment_unallocated');
-
-    // 7. charge.refunded updates refundedMu & reopens invoice balance
-    const refundRes = await postWebhook({
-      id: 'evt_refund_1',
-      type: 'charge.refunded',
-      account: 'acct_wh_1',
-      data: {
-        object: {
-          id: 'ch_1',
-          payment_intent: 'pi_multi_1',
-          amount: 27500,
-          amount_refunded: 25000,
-          currency: 'usd',
-          metadata: { organizationId: org.organization.id },
-        },
-      },
-    });
-    expect(refundRes.status).toBe(200);
-    const [invAAfterRefund] = await dbHandle.db
-      .select()
-      .from(schema.invoices)
-      .where(eq(schema.invoices.id, invA.id));
-    expect(invAAfterRefund.balanceDueMu).toBe(10000);
-    expect(invAAfterRefund.status).not.toBe('Paid');
   });
 
   it('triggers auto-emailed receipts on manual payments, falls back gracefully to HTML when PDF fails, dedupes via notifications, and preserves receiptSkippedReason', async () => {

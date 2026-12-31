@@ -6,7 +6,6 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
-  resolveAppOrigin,
 } from '../../../../../lib/server/http';
 import { toMinorUnits } from '../../../../../lib/server/money';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
@@ -107,35 +106,11 @@ export async function POST(req: Request, context: RouteContext) {
       }
     }
 
-    const stripeProvider = getPaymentProvider('stripe_connect');
-    const canUseStripe =
-      bundle.onlinePayEnabled &&
-      Boolean(bundle.stripeConnectAccountId) &&
-      stripeProvider.isConfigured();
-
-    if (input.provider !== 'byo_link' && canUseStripe) {
-      const origin = resolveAppOrigin(req);
-      const encodedToken = encodeURIComponent(token);
-      const session = await stripeProvider.createCheckoutSession({
-        invoiceId: bundle.invoice.id,
-        invoiceIds: [bundle.invoice.id],
-        invoiceNumber: bundle.invoice.invoiceNumber,
-        amountMu: payAmountMu,
-        currencyCode,
-        customerEmail: bundle.invoice.clientEmail?.trim() || undefined,
-        successUrl: `${origin}/i/${encodedToken}?pay=success`,
-        cancelUrl: `${origin}/i/${encodedToken}?pay=cancel`,
-        connectedAccountId: bundle.stripeConnectAccountId!,
-        organizationId: bundle.organizationId,
-      });
-      return jsonNoStore(session);
-    }
-
     if (input.provider === 'stripe_connect') {
       throw new ApiError(
-        503,
-        'billing_unavailable',
-        'Online card & ACH checkout is not available for this invoice.'
+        410,
+        'payment_method_retired',
+        'Direct Stripe Connect checkout is retired. Use the invoice payment link or direct bank transfer instructions.'
       );
     }
 
