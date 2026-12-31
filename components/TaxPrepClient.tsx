@@ -777,8 +777,11 @@ export function TaxPrepClient() {
           {(() => {
             const exp = summary?.expensesByCurrency?.[activeCode];
             const loggedExpenses = exp?.total ?? 0;
-            const collectedCash = activeCurrency.collectedCash ?? 0;
-            const estimatedNet = collectedCash - loggedExpenses;
+            const recognizedIncome =
+              basis === 'cash'
+                ? activeCurrency.cashBasisCollected ?? 0
+                : activeCurrency.grossSales ?? 0;
+            const estimatedNet = recognizedIncome - loggedExpenses;
             const receiptCount = exp?.receiptCount ?? 0;
             return (
               <section
@@ -801,7 +804,11 @@ export function TaxPrepClient() {
                     <p className="text-lg font-bold font-mono tabular-nums text-[#1A6E35] mt-0.5">
                       {formatCurrency(estimatedNet, activeCode, activeCode)}
                     </p>
-                    <p className="text-[11px] text-[#4A5D52]">Collected cash minus expenses</p>
+                    <p className="text-[11px] text-[#4A5D52]">
+                      {basis === 'cash'
+                        ? 'Cash collected minus expenses'
+                        : 'Accrual income minus expenses'}
+                    </p>
                   </div>
                   <div>
                     <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">

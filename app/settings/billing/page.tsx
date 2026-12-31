@@ -45,6 +45,9 @@ import {
   trackSignUpIfPending,
 } from '../../../lib/analytics';
 
+const TERMS_VERSION = '2026-12-28-v2';
+const TERMS_STORAGE_KEY = 'eb_terms_accepted_v2';
+
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -101,6 +104,8 @@ function BillingSettingsContent() {
   const [cancelComment, setCancelComment] = useState<string>('');
   const [cancelModalError, setCancelModalError] = useState<string | null>(null);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
+  const termsCheckboxRef = useRef<HTMLInputElement>(null);
   const wsMenuRef = useRef<HTMLDivElement>(null);
   const syncedRef = useRef<boolean>(false);
 
@@ -195,19 +200,24 @@ function BillingSettingsContent() {
           subscriptionStatus?: string;
         } | null;
         if (data?.pending) {
-          return { synced: false, activated: false, pending: true };
+          return { synced: false, activated: false, pending: true, trialing: false };
         }
         if (data?.synced) {
           const isActivated =
             (data.effectivePlan === 'pro' || data.effectivePlan === 'business') &&
-            data.subscriptionStatus === 'active';
-          return { synced: true, activated: isActivated, pending: !isActivated };
+            (data.subscriptionStatus === 'active' || data.subscriptionStatus === 'trialing');
+          return {
+            synced: true,
+            activated: isActivated,
+            pending: !isActivated,
+            trialing: isActivated && data.subscriptionStatus === 'trialing',
+          };
         }
       } catch {
         // Try next candidate ID or let webhook reconcile
       }
     }
-    return { synced: false, activated: false, pending: false };
+    return { synced: false, activated: false, pending: false, trialing: false };
   }, []);
 
   useEffect(() => {
@@ -242,7 +252,7 @@ function BillingSettingsContent() {
         const syncOutcome =
           candidateIds.length > 0
             ? await syncDodoCheckout(candidateIds)
-            : { synced: false, activated: false, pending: false };
+            : { synced: false, activated: false, pending: false, trialing: false };
 
         const freshWorkspace = alive ? await loadWorkspace() : null;
         if (!alive) return;
@@ -283,12 +293,25 @@ function BillingSettingsContent() {
               coupon: activePromo?.code ?? null,
             });
           }
-          setCheckoutBanner({
-            kind: 'confirmed',
-            title: 'Payment confirmed',
-            message:
-              'Your upgraded plan is active right now. Automatic VAT/GST-compliant receipts are available anytime in the Dodo Billing Portal.',
-          });
+          const isTrialing =
+            syncOutcome.trialing ||
+            paidOrg?.subscriptionStatus === 'trialing' ||
+            Boolean(freshWorkspace?.trial.active);
+          setCheckoutBanner(
+            isTrialing
+              ? {
+                  kind: 'confirmed',
+                  title: '7-day free trial started',
+                  message:
+                    'Your 7-day free trial is active right now ($0 charged today). Cancel anytime before Day 7 in Billing Settings, or keep your plan for automatic VAT/GST-compliant receipts in the Dodo Billing Portal.',
+                }
+              : {
+                  kind: 'confirmed',
+                  title: 'Payment confirmed',
+                  message:
+                    'Your upgraded plan is active right now. Automatic VAT/GST-compliant receipts are available anytime in the Dodo Billing Portal.',
+                }
+          );
         } else if (syncOutcome.pending || isProcessingParam) {
           setCheckoutBanner({
             kind: 'processing',
@@ -341,19 +364,32 @@ function BillingSettingsContent() {
       const syncOutcome =
         candidateIds.length > 0
           ? await syncDodoCheckout(candidateIds)
-          : { synced: false, activated: false, pending: false };
+          : { synced: false, activated: false, pending: false, trialing: false };
       const freshWorkspace = await loadWorkspace();
       const isActivePaid =
         !syncOutcome.pending &&
         (syncOutcome.activated || Boolean(freshWorkspace?.organization.hasActiveSubscription));
 
       if (isActivePaid) {
-        setCheckoutBanner({
-          kind: 'confirmed',
-          title: 'Payment confirmed',
-          message:
-            'Your upgraded plan is active right now. Automatic VAT/GST-compliant receipts are available anytime in the Dodo Billing Portal.',
-        });
+        const isTrialing =
+          syncOutcome.trialing ||
+          freshWorkspace?.organization.subscriptionStatus === 'trialing' ||
+          Boolean(freshWorkspace?.trial.active);
+        setCheckoutBanner(
+          isTrialing
+            ? {
+                kind: 'confirmed',
+                title: '7-day free trial started',
+                message:
+                  'Your 7-day free trial is active right now ($0 charged today). Cancel anytime before Day 7 in Billing Settings, or keep your plan for automatic VAT/GST-compliant receipts in the Dodo Billing Portal.',
+              }
+            : {
+                kind: 'confirmed',
+                title: 'Payment confirmed',
+                message:
+                  'Your upgraded plan is active right now. Automatic VAT/GST-compliant receipts are available anytime in the Dodo Billing Portal.',
+              }
+        );
       } else {
         setCheckoutBanner({
           kind: 'processing',
@@ -512,6 +548,13 @@ function BillingSettingsContent() {
   };
 
   const handleQuickCheckout = async (plan: 'pro' | 'business', interval: 'month' | 'year') => {
+    if (!termsAccepted) {
+      setErrorMsg(
+        'Please accept the Terms of Service (v2.0), Privacy Policy, Cookie Policy, and Refund Policy before starting checkout.'
+      );
+      termsCheckboxRef.current?.focus();
+      return;
+    }
     setErrorMsg(null);
     setActionLoading(`${plan}-${interval}`);
     const promoSource = getActivePromoSource();
@@ -526,6 +569,7 @@ function BillingSettingsContent() {
           ...(plan === 'business' ? { seats: 3 } : {}),
           ...(activePromo ? { promoCode: activePromo.code } : {}),
           ...(promoSource ? { promoSource } : {}),
+          acceptedTermsVersion: TERMS_VERSION,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1028,7 +1072,7 @@ function BillingSettingsContent() {
                     <button
                       type="button"
                       onClick={() => setShowPromoInput(true)}
-                      className="text-xs font-medium text-slate-500 hover:text-emerald-800 underline underline-offset-2 transition-colors cursor-pointer self-start sm:self-auto"
+                      className="text-xs font-medium text-slate-700 hover:text-emerald-800 underline underline-offset-2 transition-colors cursor-pointer self-start sm:self-auto"
                     >
                       Have an early-adopter promo code?
                     </button>
@@ -1073,6 +1117,55 @@ function BillingSettingsContent() {
                 </div>
               </div>
             )}
+
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs">
+              <label className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed cursor-pointer">
+                <input
+                  ref={termsCheckboxRef}
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setTermsAccepted(checked);
+                    if (checked) {
+                      setErrorMsg(null);
+                      try {
+                        window.localStorage.setItem(
+                          TERMS_STORAGE_KEY,
+                          JSON.stringify({
+                            version: TERMS_VERSION,
+                            acceptedAt: new Date().toISOString(),
+                          })
+                        );
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }
+                  }}
+                  required
+                  className="mt-0.5 h-4 w-4 rounded border-slate-400 text-[#112A1F] focus:ring-2 focus:ring-emerald-700 shrink-0 cursor-pointer"
+                />
+                <span>
+                  I agree to EgretBill&apos;s{' '}
+                  <Link href="/terms" target="_blank" className="text-emerald-700 underline font-medium">
+                    Terms of Service (v2.0)
+                  </Link>
+                  ,{' '}
+                  <Link href="/privacy" target="_blank" className="text-emerald-700 underline font-medium">
+                    Privacy Policy
+                  </Link>
+                  ,{' '}
+                  <Link href="/cookies" target="_blank" className="text-emerald-700 underline font-medium">
+                    Cookie Policy
+                  </Link>
+                  , and{' '}
+                  <Link href="/refund-policy" target="_blank" className="text-emerald-700 underline font-medium">
+                    Refund Policy
+                  </Link>{' '}
+                  for checkout via Dodo Payments.
+                </span>
+              </label>
+            </div>
 
             <div
               className={`grid grid-cols-1 ${

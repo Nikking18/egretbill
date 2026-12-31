@@ -211,7 +211,15 @@ export const InvoiceLineItemWriteSchema = z.object({
 
 export const InvoiceWriteSchema = z
   .object({
-    invoiceNumber: z.string().trim().min(1, 'Invoice number is required').max(60),
+    invoiceNumber: z
+      .string()
+      .trim()
+      .min(1, 'Invoice number is required')
+      .max(60)
+      .refine(
+        (v) => !CONTROL_CHARS_RE.test(v),
+        'Invoice number cannot contain line breaks or control characters.'
+      ),
     date: z.string().regex(ISO_DATE_RE, 'Issue date must be YYYY-MM-DD'),
     dueDate: z
       .union([z.literal(''), z.string().regex(ISO_DATE_RE, 'Due date must be YYYY-MM-DD')])
@@ -459,6 +467,15 @@ const MigrationInvoiceSchema = z
     paymentInstructions: z.string().max(3000).optional().default(''),
     paymentLink: PaymentLinkSchema,
     terms: z.string().max(3000).optional().default(''),
+    lateFeeOptOut: z.boolean().optional(),
+    agreementTitle: z.string().trim().max(160).optional(),
+    agreementBody: z.string().trim().max(8000).optional(),
+    agreementAcceptedAt: z.string().max(60).nullable().optional(),
+    estimateApprovedAt: z.string().max(60).nullable().optional(),
+    estimateApprovedBy: z.string().trim().max(120).nullable().optional(),
+    estimateSignatureType: z.enum(['typed', 'drawn']).nullable().optional(),
+    estimateSignatureData: z.string().trim().max(220_000).nullable().optional(),
+    estimateSignerTitle: z.string().trim().max(120).nullable().optional(),
     createdAt: z.string().max(60).optional(),
     updatedAt: z.string().max(60).optional(),
   })

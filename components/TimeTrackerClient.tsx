@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
+import { getEntitlements, type Plan } from '../lib/entitlements';
 import { CURRENCIES } from '../lib/types';
 import { useAuthBridge } from './AuthBridgeProvider';
 
@@ -43,6 +44,12 @@ interface UnbilledClientGroup {
   totalMinutes: number;
   amount: number;
   entryIds: string[];
+}
+
+interface UnbilledCurrencyGroup {
+  currencyCode: string;
+  minutes: number;
+  amount: number;
 }
 
 interface ClientOption {
@@ -86,12 +93,20 @@ export function TimeTrackerClient() {
   const [lastRateByClient, setLastRateByClient] = useState<
     Record<string, { hourlyRate: number; currencyCode: string }>
   >({});
-  const [summary, setSummary] = useState({
+  const [summary, setSummary] = useState<{
+    unbilledMinutes: number;
+    unbilledValue: number;
+    currencyCode: string;
+    billedThisMonthMinutes: number;
+    unbilledByCurrency?: UnbilledCurrencyGroup[];
+  }>({
     unbilledMinutes: 0,
     unbilledValue: 0,
     currencyCode: 'USD',
     billedThisMonthMinutes: 0,
+    unbilledByCurrency: [],
   });
+  const [entitledChecked, setEntitledChecked] = useState(false);
   const [clients, setClients] = useState<ClientOption[]>([]);
 
   const [statusFilter, setStatusFilter] = useState<'unbilled' | 'billed' | 'all'>('unbilled');
@@ -130,6 +145,7 @@ export function TimeTrackerClient() {
         unbilledValue: number;
         currencyCode: string;
         billedThisMonthMinutes: number;
+        unbilledByCurrency?: UnbilledCurrencyGroup[];
       };
     }) => {
       setEntries(json.entries ?? []);
@@ -142,7 +158,7 @@ export function TimeTrackerClient() {
   );
 
   const reload = useCallback(async () => {
-    if (!authData?.user) return;
+    if (!authData?.user || planLocked) return;
     const qs = new URLSearchParams({ status: statusFilter });
     if (clientFilter !== 'all') qs.set('clientId', clientFilter);
     const [timeRes, cliRes] = await Promise.all([
@@ -163,19 +179,45 @@ export function TimeTrackerClient() {
       const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
       setClients(cJson.clients ?? []);
     }
-  }, [authData?.user, statusFilter, clientFilter, applyTimeResponse]);
+  }, [authData?.user, planLocked, statusFilter, clientFilter, applyTimeResponse]);
 
   useEffect(() => {
     if (authPending || !authData?.user) return;
     let active = true;
-    const qs = new URLSearchParams({ status: statusFilter });
-    if (clientFilter !== 'all') qs.set('clientId', clientFilter);
 
-    Promise.all([
-      fetch(`/api/v1/time?${qs.toString()}`, { cache: 'no-store', credentials: 'same-origin' }),
-      fetch('/api/v1/clients', { cache: 'no-store', credentials: 'same-origin' }),
-    ])
-      .then(async ([timeRes, cliRes]) => {
+    (async () => {
+      try {
+        if (!entitledChecked) {
+          const wsRes = await fetch('/api/v1/workspace', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          });
+          if (!active) return;
+          if (wsRes.ok) {
+            const wsJson = (await wsRes.json()) as { effectivePlan?: Plan };
+            if (!active) return;
+            setEntitledChecked(true);
+            if (wsJson.effectivePlan && !getEntitlements(wsJson.effectivePlan).timeTracking) {
+              setPlanLocked(true);
+              setLoading(false);
+              return;
+            }
+          } else {
+            setEntitledChecked(true);
+          }
+        }
+        if (planLocked) {
+          setLoading(false);
+          return;
+        }
+
+        const qs = new URLSearchParams({ status: statusFilter });
+        if (clientFilter !== 'all') qs.set('clientId', clientFilter);
+
+        const [timeRes, cliRes] = await Promise.all([
+          fetch(`/api/v1/time?${qs.toString()}`, { cache: 'no-store', credentials: 'same-origin' }),
+          fetch('/api/v1/clients', { cache: 'no-store', credentials: 'same-origin' }),
+        ]);
         if (!active) return;
         if (timeRes.status === 403) {
           setPlanLocked(true);
@@ -194,18 +236,17 @@ export function TimeTrackerClient() {
           const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
           if (active) setClients(cJson.clients ?? []);
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Could not load time log.');
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    })();
 
     return () => {
       active = false;
     };
-  }, [authPending, authData?.user, statusFilter, clientFilter, applyTimeResponse]);
+  }, [authPending, authData?.user, entitledChecked, planLocked, statusFilter, clientFilter, applyTimeResponse]);
 
   const handleClientPick = (nextClientId: string) => {
     setFormClientId(nextClientId);
@@ -430,6 +471,17 @@ export function TimeTrackerClient() {
           <p className="text-2xl font-bold font-mono tabular-nums text-[#1A6E35] mt-1">
             {formatCurrency(summary.unbilledValue, summary.currencyCode, symFor(summary.currencyCode))}
           </p>
+          {(summary.unbilledByCurrency?.length ?? 0) > 1 && (
+            <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] font-mono text-[#4C6255]">
+              {summary.unbilledByCurrency!
+                .filter((c) => c.currencyCode !== summary.currencyCode)
+                .map((c) => (
+                  <span key={c.currencyCode}>
+                    + {formatCurrency(c.amount, c.currencyCode, symFor(c.currencyCode))} ({c.currencyCode})
+                  </span>
+                ))}
+            </div>
+          )}
         </div>
         <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
@@ -751,28 +803,50 @@ export function TimeTrackerClient() {
               {entries.map((entry) => (
                 <div key={entry.id} className="p-4 space-y-2 text-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-bold text-[#0D1912]">{entry.projectName || 'Tracked Time'}</p>
                       <p className="text-[11px] text-[#4C6255]">
                         {entry.entryDate}
                         {entry.clientName ? ` · ${entry.clientName}` : ''}
                       </p>
+                      {entry.description && (
+                        <p className="text-[11px] text-[#4C6255] mt-0.5 break-words">
+                          {entry.description}
+                        </p>
+                      )}
                     </div>
-                    <p className="font-mono font-bold tabular-nums text-[#0D1912]">
+                    <p className="font-mono font-bold tabular-nums text-[#0D1912] shrink-0">
                       {entry.isRunning ? 'Running' : entry.durationLabel}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[#1A6E35]">
                       {formatCurrency(entry.amount, entry.currencyCode, symFor(entry.currencyCode))}
                     </span>
-                    {entry.billedInvoiceId && (
+                    {entry.billedInvoiceId ? (
                       <Link
                         href={`/builder?edit=${encodeURIComponent(entry.billedInvoiceId)}`}
                         className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
                       >
                         Billed {entry.billedInvoiceNumber || ''}
                       </Link>
+                    ) : confirmDeleteId === entry.id ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(entry.id)}
+                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${entry.projectName || 'time entry'}`}
+                        onClick={() => setConfirmDeleteId(entry.id)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -840,7 +914,7 @@ export function TimeTrackerClient() {
                             type="button"
                             aria-label={`Delete ${entry.projectName || 'time entry'}`}
                             onClick={() => setConfirmDeleteId(entry.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>

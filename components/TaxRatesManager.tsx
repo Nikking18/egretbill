@@ -111,6 +111,7 @@ export function TaxRatesManager({
           rateBps: preset.rateBps,
           ratePpm: preset.ratePpm,
           taxType: preset.taxType,
+          calculationMode: preset.calculationMode ?? 'exclusive',
           statutoryNote: preset.statutoryNote,
           isDefault: rates.length === 0,
         }),

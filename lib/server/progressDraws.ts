@@ -72,7 +72,10 @@ export function computeProgressDrawSummary(
   linkedInvoices: readonly ProgressDrawLinkedInvoice[]
 ): ProgressDrawSummary {
   const active = linkedInvoices.filter(
-    (inv) => !inv.voidedAt && inv.status !== 'Cancelled'
+    (inv) =>
+      !inv.voidedAt &&
+      inv.status !== 'Cancelled' &&
+      inv.issuerSnapshot?.isChangeOrder !== true
   );
   const fullyConverted = active.some((inv) => !inv.issuerSnapshot?.progressDraw);
 
@@ -127,6 +130,7 @@ export interface PriorDrawAmounts {
   subtotalMu: number;
   discountTotalMu: number;
   taxableSubtotalMu: number;
+  taxTotalMu?: number;
   shippingFeeMu: number;
 }
 
@@ -161,8 +165,41 @@ export function computeProgressDrawLineItems(params: {
   }
 
   const currencyCode = sourceQuote.currencyCode.trim() || 'USD';
+  const isInclusive = sourceQuote.taxMode === 'inclusive';
+  const effectiveTaxRatePpm =
+    typeof sourceQuote.taxRatePpm === 'number' &&
+    Number.isSafeInteger(sourceQuote.taxRatePpm) &&
+    sourceQuote.taxRatePpm >= 0
+      ? sourceQuote.taxRatePpm
+      : sourceQuote.taxRateBps * 100;
+  const effectiveTaxRate = resolveEffectiveTaxRatePercent(
+    sourceQuote.taxRateBps,
+    sourceQuote.taxRatePpm
+  );
+  const snap = sourceQuote.issuerSnapshot;
+  const isTaxExempt =
+    snap?.reverseCharge === true || snap?.smallBusinessExempt === true;
+  const secondaryRate = isTaxExempt ? 0 : Math.max(0, snap?.secondaryTaxRate ?? 0);
+  const primaryRate = isTaxExempt ? 0 : effectiveTaxRate;
+  const totalInclusiveRatePct = primaryRate + secondaryRate;
+
   const sourceNetSubtotalMu = Math.max(0, sourceQuote.subtotalMu - sourceQuote.discountTotalMu);
-  const sourceTaxableMu = Math.min(sourceNetSubtotalMu, Math.max(0, sourceQuote.taxableSubtotalMu));
+  let rawSourceTaxableGrossMu = Math.max(0, sourceQuote.taxableSubtotalMu);
+  if (isInclusive && rawSourceTaxableGrossMu > 0) {
+    if (secondaryRate > 0 && primaryRate > 0) {
+      const combinedTaxMu = Math.round(
+        Math.max(0, sourceQuote.taxTotalMu) * (totalInclusiveRatePct / primaryRate)
+      );
+      rawSourceTaxableGrossMu = sourceQuote.taxableSubtotalMu + combinedTaxMu;
+    } else if (secondaryRate > 0) {
+      rawSourceTaxableGrossMu = Math.round(
+        sourceQuote.taxableSubtotalMu * (1 + secondaryRate / 100)
+      );
+    } else {
+      rawSourceTaxableGrossMu = sourceQuote.taxableSubtotalMu + Math.max(0, sourceQuote.taxTotalMu);
+    }
+  }
+  const sourceTaxableMu = Math.min(sourceNetSubtotalMu, rawSourceTaxableGrossMu);
   const sourceNonTaxableMu = Math.max(0, sourceNetSubtotalMu - sourceTaxableMu);
   const sourceShippingMu = Math.max(0, sourceQuote.shippingFeeMu);
 
@@ -172,13 +209,26 @@ export function computeProgressDrawLineItems(params: {
   let drawShippingMu: number;
 
   if (isFinalDraw) {
-    const priorTaxableMu = priorDraws.reduce(
-      (s, d) => s + Math.min(Math.max(0, d.subtotalMu - d.discountTotalMu), Math.max(0, d.taxableSubtotalMu)),
-      0
-    );
+    const getPriorTaxableGrossMu = (d: PriorDrawAmounts) => {
+      const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
+      let taxableGross = Math.max(0, d.taxableSubtotalMu);
+      if (isInclusive && taxableGross > 0) {
+        if (typeof d.taxTotalMu === 'number' && Number.isFinite(d.taxTotalMu)) {
+          const combined =
+            secondaryRate > 0 && primaryRate > 0
+              ? Math.round(Math.max(0, d.taxTotalMu) * (totalInclusiveRatePct / primaryRate))
+              : Math.max(0, d.taxTotalMu);
+          taxableGross += combined;
+        } else if (totalInclusiveRatePct > 0) {
+          taxableGross = Math.round(taxableGross * (1 + totalInclusiveRatePct / 100));
+        }
+      }
+      return Math.min(net, taxableGross);
+    };
+    const priorTaxableMu = priorDraws.reduce((s, d) => s + getPriorTaxableGrossMu(d), 0);
     const priorNonTaxableMu = priorDraws.reduce((s, d) => {
       const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
-      const tax = Math.min(net, Math.max(0, d.taxableSubtotalMu));
+      const tax = getPriorTaxableGrossMu(d);
       return s + Math.max(0, net - tax);
     }, 0);
     const priorShippingMu = priorDraws.reduce((s, d) => s + Math.max(0, d.shippingFeeMu), 0);
@@ -231,17 +281,6 @@ export function computeProgressDrawLineItems(params: {
     });
   }
 
-  const effectiveTaxRatePpm =
-    typeof sourceQuote.taxRatePpm === 'number' &&
-    Number.isSafeInteger(sourceQuote.taxRatePpm) &&
-    sourceQuote.taxRatePpm >= 0
-      ? sourceQuote.taxRatePpm
-      : sourceQuote.taxRateBps * 100;
-  const effectiveTaxRate = resolveEffectiveTaxRatePercent(
-    sourceQuote.taxRateBps,
-    sourceQuote.taxRatePpm
-  );
-  const snap = sourceQuote.issuerSnapshot;
   const totals = calculateInvoiceTotals(
     lineItems,
     'flat',
@@ -255,7 +294,7 @@ export function computeProgressDrawLineItems(params: {
       reverseCharge: snap?.reverseCharge,
       smallBusinessExempt: snap?.smallBusinessExempt,
       secondaryTaxRate: snap?.secondaryTaxRate,
-      taxInclusive: sourceQuote.taxMode === 'inclusive',
+      taxInclusive: isInclusive,
       withholdingTaxRate: bpsToPercent(sourceQuote.withholdingRateBps ?? 0),
       ratePpm: effectiveTaxRatePpm,
     }

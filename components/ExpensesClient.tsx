@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
@@ -16,7 +16,9 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatCurrency } from '../lib/calculations';
+import { getEntitlements, type Plan } from '../lib/entitlements';
 import { CURRENCIES } from '../lib/types';
 import { useAuthBridge } from './AuthBridgeProvider';
 
@@ -78,10 +80,12 @@ export function ExpensesClient() {
 
   const [loading, setLoading] = useState(true);
   const [planLocked, setPlanLocked] = useState(false);
+  const [entitledChecked, setEntitledChecked] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [summaryByCurrency, setSummaryByCurrency] = useState<Record<string, ExpenseSummary>>({});
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rebilling, setRebilling] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -102,23 +106,22 @@ export function ExpensesClient() {
   const [formClientId, setFormClientId] = useState('');
   const [formReceiptFile, setFormReceiptFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const modalDialogRef = useRef<HTMLDivElement>(null);
+  const closeModal = useCallback(() => setModalOpen(false), []);
+
+  useDialogA11y(modalOpen, closeModal, modalDialogRef);
 
   useEffect(() => {
     if (!modalOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModalOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
     };
   }, [modalOpen]);
 
   const loadData = useCallback(async () => {
-    if (!authData?.user) return;
+    if (!authData?.user || planLocked) return;
     setLoading(true);
     setError(null);
     setPlanLocked(false);
@@ -156,21 +159,47 @@ export function ExpensesClient() {
     } finally {
       setLoading(false);
     }
-  }, [authData?.user, taxYear, categoryFilter, billableOnly, search]);
+  }, [authData?.user, planLocked, taxYear, categoryFilter, billableOnly, search]);
 
   useEffect(() => {
     if (authPending || !authData?.user) return;
     let active = true;
-    const qs = new URLSearchParams({ taxYear: String(taxYear), regime: 'calendar' });
-    if (categoryFilter !== 'all') qs.set('category', categoryFilter);
-    if (billableOnly) qs.set('billableOnly', 'true');
-    if (search.trim()) qs.set('q', search.trim());
 
-    Promise.all([
-      fetch(`/api/v1/expenses?${qs.toString()}`, { cache: 'no-store', credentials: 'same-origin' }),
-      fetch('/api/v1/clients', { cache: 'no-store', credentials: 'same-origin' }),
-    ])
-      .then(async ([expRes, cliRes]) => {
+    (async () => {
+      try {
+        if (!entitledChecked) {
+          const wsRes = await fetch('/api/v1/workspace', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          });
+          if (!active) return;
+          if (wsRes.ok) {
+            const wsJson = (await wsRes.json()) as { effectivePlan?: Plan };
+            if (!active) return;
+            setEntitledChecked(true);
+            if (wsJson.effectivePlan && !getEntitlements(wsJson.effectivePlan).expenses) {
+              setPlanLocked(true);
+              setLoading(false);
+              return;
+            }
+          } else {
+            setEntitledChecked(true);
+          }
+        }
+        if (planLocked) {
+          setLoading(false);
+          return;
+        }
+
+        const qs = new URLSearchParams({ taxYear: String(taxYear), regime: 'calendar' });
+        if (categoryFilter !== 'all') qs.set('category', categoryFilter);
+        if (billableOnly) qs.set('billableOnly', 'true');
+        if (search.trim()) qs.set('q', search.trim());
+
+        const [expRes, cliRes] = await Promise.all([
+          fetch(`/api/v1/expenses?${qs.toString()}`, { cache: 'no-store', credentials: 'same-origin' }),
+          fetch('/api/v1/clients', { cache: 'no-store', credentials: 'same-origin' }),
+        ]);
         if (!active) return;
         if (expRes.status === 403) {
           setPlanLocked(true);
@@ -193,18 +222,17 @@ export function ExpensesClient() {
           const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
           if (active) setClients(cJson.clients ?? []);
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Could not load expenses.');
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    })();
 
     return () => {
       active = false;
     };
-  }, [authPending, authData?.user, taxYear, categoryFilter, billableOnly, search]);
+  }, [authPending, authData?.user, entitledChecked, planLocked, taxYear, categoryFilter, billableOnly, search]);
 
   const primarySummary = useMemo(() => {
     const entries = Object.values(summaryByCurrency);
@@ -226,7 +254,7 @@ export function ExpensesClient() {
     setFormBillable(false);
     setFormClientId('');
     setFormReceiptFile(null);
-    setError(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -242,17 +270,21 @@ export function ExpensesClient() {
     setFormBillable(exp.isBillable);
     setFormClientId(exp.clientId || '');
     setFormReceiptFile(null);
-    setError(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setModalError(null);
     const amountNum = Number(formAmount);
     const taxNum = Number(formTax || '0');
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      setError('Enter a valid expense amount greater than 0.');
+      setModalError('Enter a valid expense amount greater than 0.');
+      return;
+    }
+    if (Number.isFinite(taxNum) && taxNum > amountNum) {
+      setModalError('Tax paid cannot exceed total expense amount.');
       return;
     }
     setSaving(true);
@@ -268,6 +300,7 @@ export function ExpensesClient() {
         isBillable: formBillable,
         clientId: formBillable && formClientId ? formClientId : null,
       };
+      const isCreate = !editing;
       const url = editing ? `/api/v1/expenses/${encodeURIComponent(editing.id)}` : '/api/v1/expenses';
       const res = await fetch(url, {
         method: editing ? 'PATCH' : 'POST',
@@ -278,6 +311,11 @@ export function ExpensesClient() {
       const json = (await res.json().catch(() => ({}))) as { expense?: ExpenseItem; message?: string };
       if (!res.ok || !json.expense) {
         throw new Error(json.message || 'Could not save expense.');
+      }
+
+      if (isCreate) {
+        setEditing(json.expense);
+        await loadData();
       }
 
       if (formReceiptFile) {
@@ -297,7 +335,7 @@ export function ExpensesClient() {
       setModalOpen(false);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save expense.');
+      setModalError(err instanceof Error ? err.message : 'Could not save expense.');
     } finally {
       setSaving(false);
     }
@@ -637,6 +675,25 @@ export function ExpensesClient() {
                     >
                       Edit
                     </button>
+                    {confirmDeleteId === exp.id ? (
+                      <button
+                        type="button"
+                        disabled={deletingId === exp.id}
+                        onClick={() => void handleDelete(exp.id)}
+                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {deletingId === exp.id ? 'Deleting...' : 'Confirm'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${exp.vendor}`}
+                        onClick={() => setConfirmDeleteId(exp.id)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -737,7 +794,7 @@ export function ExpensesClient() {
                               type="button"
                               aria-label={`Delete ${exp.vendor}`}
                               onClick={() => setConfirmDeleteId(exp.id)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -756,6 +813,7 @@ export function ExpensesClient() {
       {/* Add / Edit Expense Modal */}
       {modalOpen && (
         <div
+          ref={modalDialogRef}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#112A1F]/40 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
@@ -779,6 +837,11 @@ export function ExpensesClient() {
               </button>
             </div>
             <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-3.5 text-xs">
+              {modalError && (
+                <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                  {modalError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label htmlFor="exp-date" className="block font-semibold text-[#0D1912]">Date</label>

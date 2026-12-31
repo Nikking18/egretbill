@@ -166,9 +166,10 @@ export async function extractAndComputeDraft(input: {
   }
 
   const parsed = parseSmartPasteText(input.rawText);
-  const statedMatch = /\btotal\s*[:=]?\s*[$€£]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i.exec(
-    input.rawText
-  );
+  const statedMatch =
+    /\btotal\s*[:=]?\s*(?:CA\$|AU\$|NZ\$|C\$|A\$|JP¥|USD|CAD|AUD|NZD|GBP|EUR|INR|JPY|[$£€₹¥])?\s*([0-9]+(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)/i.exec(
+      input.rawText
+    );
   const fallbackExtracted: ExtractedInvoiceDraft = {
     clientName: parsed.clientName ?? null,
     clientEmail: parsed.clientEmail ?? null,

@@ -115,6 +115,18 @@ export async function GET(req: Request) {
     });
     const invoiceIds = filteredRows.map((i) => i.id);
 
+    const payConditions = [eq(schema.payments.organizationId, ctx.organization.id)];
+    if (period.startDate) {
+      payConditions.push(
+        gte(schema.payments.paidAt, new Date(`${period.startDate}T00:00:00.000Z`))
+      );
+    }
+    if (period.endDate) {
+      payConditions.push(
+        lte(schema.payments.paidAt, new Date(`${period.endDate}T23:59:59.999Z`))
+      );
+    }
+
     const [lineRows, attachmentRows, paymentRows, creditRows] = await Promise.all([
       invoiceIds.length > 0
         ? db
@@ -140,18 +152,11 @@ export async function GET(req: Request) {
             )
             .orderBy(asc(schema.invoiceAttachments.createdAt))
         : Promise.resolve([]),
-      invoiceIds.length > 0
-        ? db
-            .select()
-            .from(schema.payments)
-            .where(
-              and(
-                eq(schema.payments.organizationId, ctx.organization.id),
-                inArray(schema.payments.invoiceId, invoiceIds)
-              )
-            )
-            .orderBy(asc(schema.payments.paidAt))
-        : Promise.resolve([]),
+      db
+        .select()
+        .from(schema.payments)
+        .where(and(...payConditions))
+        .orderBy(asc(schema.payments.paidAt)),
       invoiceIds.length > 0
         ? db
             .select()
@@ -322,10 +327,41 @@ export async function GET(req: Request) {
       data: invoicesCsv,
     });
 
+    const missingPayInvIds = Array.from(
+      new Set(
+        paymentRows
+          .map((p) => p.invoiceId)
+          .filter((id): id is string => Boolean(id))
+          .filter((id) => !invMetaById.has(id))
+      )
+    );
+    const payInvMetaById = new Map(invMetaById);
+    if (missingPayInvIds.length > 0) {
+      const extraPayInvs = await db
+        .select({
+          id: schema.invoices.id,
+          invoiceNumber: schema.invoices.invoiceNumber,
+          clientSnapshot: schema.invoices.clientSnapshot,
+        })
+        .from(schema.invoices)
+        .where(
+          and(
+            eq(schema.invoices.organizationId, ctx.organization.id),
+            inArray(schema.invoices.id, missingPayInvIds)
+          )
+        );
+      for (const inv of extraPayInvs) {
+        payInvMetaById.set(inv.id, {
+          invoiceNumber: inv.invoiceNumber,
+          clientName: inv.clientSnapshot?.name || '',
+        });
+      }
+    }
+
     const paymentsCsv = serializePaymentsToCsv(
       paymentRows.map((p) => {
         const sp = serializePayment(p);
-        const meta = p.invoiceId ? invMetaById.get(p.invoiceId) : undefined;
+        const meta = p.invoiceId ? payInvMetaById.get(p.invoiceId) : undefined;
         return {
           ...sp,
           invoiceNumber: meta?.invoiceNumber || '',

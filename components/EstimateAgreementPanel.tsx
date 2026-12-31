@@ -68,6 +68,16 @@ export function EstimateAgreementPanel({
       return;
     }
 
+    const existingMatch = saved.some(
+      (t) => t.name.toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (saved.length >= 10 && !existingMatch) {
+      setError(
+        'You can save up to 10 custom agreement templates. Reuse an existing template name to overwrite it.'
+      );
+      return;
+    }
+
     const nextTemplates = [
       ...saved.filter((t) => t.name.toLowerCase() !== trimmedName.toLowerCase()),
       {

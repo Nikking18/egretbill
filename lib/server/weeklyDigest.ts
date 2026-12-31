@@ -1,7 +1,8 @@
 import { and, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { getCurrencyFractionDigits } from '../csvExport';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
-import { getResendClient, withResendTimeout } from './email';
+import { getResendClient, sanitizeEmailHeaderValue, withResendTimeout } from './email';
 import { fromMinorUnits } from './money';
 import {
   buildWorkspaceTaxSummary,
@@ -158,17 +159,21 @@ export async function sendWeeklyCashDigestEmail(params: {
   dashboardUrl?: string;
 }): Promise<{ id: string | null; delivered: boolean; simulated?: boolean }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  const safeBiz = params.businessName.replace(/[\r\n<>]/g, ' ').trim() || 'Your Workspace';
-  const subject = `Weekly Cash Digest — ${safeBiz} (${params.digest.isoWeekKey})`;
+  const safeBiz =
+    sanitizeEmailHeaderValue(params.businessName.replace(/[<>]/g, ' '), 100) || 'Your Workspace';
+  const subject = sanitizeEmailHeaderValue(
+    `Weekly Cash Digest — ${safeBiz} (${params.digest.isoWeekKey})`,
+    220
+  );
   const dashboardUrl = params.dashboardUrl || 'https://www.egretbill.com/autopilot';
 
   const collectedStr =
     Object.entries(params.digest.collectedLast7dByCurrency)
-      .map(([cc, amt]) => `${cc} ${amt.toFixed(2)}`)
+      .map(([cc, amt]) => `${cc} ${amt.toFixed(getCurrencyFractionDigits(cc))}`)
       .join(' · ') || 'No payments recorded';
   const overdueStr =
     Object.entries(params.digest.openOverdueTotalByCurrency)
-      .map(([cc, amt]) => `${cc} ${amt.toFixed(2)}`)
+      .map(([cc, amt]) => `${cc} ${amt.toFixed(getCurrencyFractionDigits(cc))}`)
       .join(' · ') || 'None';
 
   if (!apiKey) {

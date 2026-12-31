@@ -351,19 +351,28 @@ function LoginPageContent() {
     return () => clearTimeout(id);
   }, [resendCooldown]);
 
-  const fetchDevMagicLink = async (targetEmail: string) => {
-    try {
-      const res = await fetch(
-        `/api/auth/dev-magic-link?email=${encodeURIComponent(targetEmail)}`,
-        { cache: 'no-store', credentials: 'same-origin' }
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { url?: string };
-        if (data.url) setDevMagicLinkUrl(data.url);
+  const fetchDevMagicLink = async (targetEmail: string): Promise<string | null> => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const res = await fetch(
+          `/api/auth/dev-magic-link?email=${encodeURIComponent(targetEmail)}`,
+          { cache: 'no-store', credentials: 'same-origin' }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { url?: string };
+          if (data.url) {
+            setDevMagicLinkUrl(data.url);
+            return data.url;
+          }
+        }
+      } catch {
+        // Dev-only convenience
       }
-    } catch {
-      // Dev-only convenience
+      if (attempt < 4) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
     }
+    return null;
   };
 
   const handleMagicLinkSubmit = async (e: React.FormEvent) => {
@@ -394,13 +403,13 @@ function LoginPageContent() {
         return;
       }
 
-      setSentToEmail(cleaned);
-      setResendCooldown(60);
-      setIsSendingLink(false);
-
       if (providers.devMagicLink) {
         await fetchDevMagicLink(cleaned);
       }
+
+      setSentToEmail(cleaned);
+      setResendCooldown(60);
+      setIsSendingLink(false);
     } catch {
       setErrorMsg('Could not send sign-in link right now. Please check your connection and try again.');
       setIsSendingLink(false);

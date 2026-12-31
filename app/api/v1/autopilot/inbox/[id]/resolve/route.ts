@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../../lib/server/db';
@@ -77,23 +77,44 @@ export async function POST(
         .update(schema.arInboxThreads)
         .set({
           status: input.status,
-          autoRemindersPaused: input.resumeReminders ? false : thread.autoRemindersPaused,
-          pauseReason: input.resumeReminders ? null : thread.pauseReason,
+          ...(input.resumeReminders
+            ? {
+                snoozedUntil: null,
+                autoRemindersPaused: false,
+                pauseReason: null,
+              }
+            : {}),
           updatedAt: now,
         })
         .where(eq(schema.arInboxThreads.id, thread.id))
         .returning();
 
-      if (input.resumeReminders && thread.invoiceId) {
-        await tx
-          .update(schema.invoices)
-          .set({ reminderEnabled: true, updatedAt: now })
-          .where(
-            and(
-              eq(schema.invoices.organizationId, ctx.organization.id),
-              eq(schema.invoices.id, thread.invoiceId)
-            )
-          );
+      if (input.resumeReminders) {
+        if (thread.invoiceId) {
+          await tx
+            .update(schema.invoices)
+            .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
+            .where(
+              and(
+                eq(schema.invoices.organizationId, ctx.organization.id),
+                eq(schema.invoices.id, thread.invoiceId)
+              )
+            );
+        }
+        if (thread.pauseReason === 'client_hub_message' && thread.clientId) {
+          await tx
+            .update(schema.invoices)
+            .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
+            .where(
+              and(
+                eq(schema.invoices.organizationId, ctx.organization.id),
+                eq(schema.invoices.clientId, thread.clientId),
+                isNull(schema.invoices.voidedAt),
+                ne(schema.invoices.status, 'Paid'),
+                ne(schema.invoices.status, 'Cancelled')
+              )
+            );
+        }
       }
 
       if (input.replyAction !== 'none' && input.messageId) {
@@ -109,13 +130,19 @@ export async function POST(
           );
       }
 
+      const auditAction = input.resumeReminders
+        ? 'ar.thread_resolved_resumed'
+        : input.status === 'open'
+          ? 'ar.thread_reopened'
+          : 'ar.thread_resolved';
+
       await writeAuditLog(
         {
           organizationId: ctx.organization.id,
           actorUserId: ctx.user.id,
           actorType: 'user',
           actorRole: ctx.role,
-          action: input.resumeReminders ? 'ar.thread_resolved_resumed' : 'ar.thread_resolved',
+          action: auditAction,
           entityType: 'ar_inbox_thread',
           entityId: thread.id,
           diff: {

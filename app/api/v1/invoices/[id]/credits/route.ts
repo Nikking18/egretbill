@@ -17,6 +17,7 @@ import {
   computeNetPayableMu,
   computeNextCreditNoteNumber,
   ensureLegacyPaymentBackfill,
+  getActiveLateFeeAmountMu,
   recomputeInvoiceSettlement,
   serializeCreditNote,
   sumInvoiceSettledAmounts,
@@ -84,7 +85,11 @@ export async function POST(req: Request, context: RouteContext) {
       await ensureLegacyPaymentBackfill(tx, inv);
 
       const settledBefore = await sumInvoiceSettledAmounts(tx, ctx.organization.id, validId);
-      const netPayableMu = computeNetPayableMu(inv.grandTotalMu, inv.withholdingRateBps);
+      const netPayableMu = computeNetPayableMu(
+        inv.grandTotalMu,
+        inv.withholdingRateBps,
+        getActiveLateFeeAmountMu(inv.issuerSnapshot)
+      );
       const remainingBeforeMu = Math.max(0, netPayableMu - settledBefore.totalSettledMu);
       if (amountMu > remainingBeforeMu) {
         throw new ApiError(

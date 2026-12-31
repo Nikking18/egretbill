@@ -1,18 +1,32 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
-import { formatCurrency } from '../calculations';
+import { calculateInvoiceTotals, formatCurrency } from '../calculations';
 import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
+import type { LineItem } from '../types';
+import { getLatestInvoiceApprovals } from './approvals';
 import { writeAuditLog } from './audit';
 import { claimNextAutopilotJobs, executeAutopilotJob } from './autopilotJobs';
-import { ensureDbReady, type DbOrTx } from './db';
+import { ensureDbReady, type AppDb, type DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
+import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from './dualApproval';
+import { getResendClient, withResendTimeout } from './email';
 import { buildOrgInboundAddress } from './inboundRouting';
 import { applyLateFeeToInvoice } from './lateFees';
 import { loadOrgLogoDataUri } from './logo';
-import { fromMinorUnits } from './money';
+import {
+  bpsToPercent,
+  fromMinorUnits,
+  milliToQuantity,
+  resolveEffectiveTaxRatePercent,
+  toMinorUnits,
+} from './money';
 import { utcMonth } from './monthlyQuota';
 import { computeNetPayableMu } from './payments';
 import {
@@ -124,12 +138,23 @@ function formatUtcDate(dt: Date): string {
   return utcIsoDate(dt);
 }
 
-function addMonthsClamped(isoDate: string, monthsToAdd: number): string {
+function addMonthsClamped(
+  isoDate: string,
+  monthsToAdd: number,
+  anchorDay?: number | null
+): string {
   const match = ISO_DATE_RE.exec(isoDate);
   if (!match) throw new RangeError(`Invalid ISO date: ${isoDate}`);
   const year = Number(match[1]);
   const monthIndex = Number(match[2]) - 1;
-  const day = Number(match[3]);
+  const parsedDay = Number(match[3]);
+  const day =
+    typeof anchorDay === 'number' &&
+    Number.isSafeInteger(anchorDay) &&
+    anchorDay >= 1 &&
+    anchorDay <= 31
+      ? anchorDay
+      : parsedDay;
 
   const totalMonths = year * 12 + monthIndex + monthsToAdd;
   const targetYear = Math.floor(totalMonths / 12);
@@ -148,7 +173,8 @@ function addDaysIso(isoDate: string, days: number): string {
 
 export function advanceRecurringDate(
   isoDate: string,
-  frequency: RecurringFrequency
+  frequency: RecurringFrequency,
+  anchorDay?: number | null
 ): string {
   switch (frequency) {
     case 'weekly':
@@ -156,11 +182,11 @@ export function advanceRecurringDate(
     case 'biweekly':
       return addDaysIso(isoDate, 14);
     case 'monthly':
-      return addMonthsClamped(isoDate, 1);
+      return addMonthsClamped(isoDate, 1, anchorDay);
     case 'quarterly':
-      return addMonthsClamped(isoDate, 3);
+      return addMonthsClamped(isoDate, 3, anchorDay);
     case 'yearly':
-      return addMonthsClamped(isoDate, 12);
+      return addMonthsClamped(isoDate, 12, anchorDay);
   }
 }
 
@@ -250,6 +276,85 @@ async function incrementUsageEmailsSent(
         updatedAt: now,
       },
     });
+}
+
+function extractScheduleIdFromDedupeKey(dedupeKey: string): string | null {
+  if (!dedupeKey.startsWith('rec:')) return null;
+  const parts = dedupeKey.split(':');
+  return parts[1] && parts[1].length >= 8 ? parts[1] : null;
+}
+
+async function sendOwnerRecurringFailureAlert(params: {
+  db: AppDb;
+  org: typeof schema.organization.$inferSelect;
+  scheduleId: string;
+  dedupeKey: string;
+  reason: string;
+  invoiceNumber?: string | null;
+  now: Date;
+}): Promise<void> {
+  const { db, org, scheduleId, dedupeKey, reason, invoiceNumber, now } = params;
+  const [ownerMember] = await db
+    .select({ email: schema.user.email })
+    .from(schema.member)
+    .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+    .where(
+      and(
+        eq(schema.member.organizationId, org.id),
+        eq(schema.member.role, 'owner')
+      )
+    )
+    .limit(1);
+
+  const recipient = ownerMember?.email?.trim().toLowerCase() || '';
+  const [alertNotif] = await db
+    .insert(schema.notifications)
+    .values({
+      organizationId: org.id,
+      invoiceId: null,
+      channel: 'in_app',
+      eventType: 'recurring.failure_alert',
+      recipient,
+      status: 'sent',
+      dedupeKey,
+      attempts: 1,
+      lastError: reason.slice(0, 300),
+      scheduledFor: now,
+      sentAt: now,
+    })
+    .onConflictDoNothing({ target: schema.notifications.dedupeKey })
+    .returning({ id: schema.notifications.id });
+
+  if (!alertNotif) return;
+
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey || !recipient || !recipient.includes('@') || org.emailSendingPaused) {
+    return;
+  }
+
+  try {
+    const resend = getResendClient(apiKey);
+    const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
+    const from =
+      process.env.RESEND_FROM_EMAIL?.trim() || `EgretBill <notifications@${fromDomain}>`;
+    const label = invoiceNumber
+      ? `recurring schedule (${invoiceNumber})`
+      : `recurring schedule ${scheduleId}`;
+    await withResendTimeout(
+      resend.emails.send({
+        from,
+        to: recipient,
+        subject: `Action needed: ${label} failed`,
+        text: `Your ${label} failed to run: ${reason}\n\nOpen your workspace dashboard to review and resolve the issue.`,
+      }),
+      'recurring.failure_alert'
+    );
+  } catch (emailErr) {
+    console.error(
+      '[ar-automation] owner failure alert email failed:',
+      sanitizeErrorForLog(emailErr)
+    );
+  }
 }
 
 /**
@@ -592,9 +697,16 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       type TxOutcome =
         | { kind: 'skipped' }
         | { kind: 'skipped_duplicate' }
-        | { kind: 'failed' }
+        | {
+            kind: 'failed';
+            scheduleId: string;
+            org: typeof schema.organization.$inferSelect;
+            reason: string;
+            alertDedupeKey: string;
+          }
         | {
             kind: 'generated';
+            scheduleId: string;
             shouldAutoSend: boolean;
             notifId: string;
             clonedInvoice: typeof schema.invoices.$inferSelect;
@@ -685,7 +797,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         if (!source) {
           await tx
             .update(schema.recurringSchedules)
-            .set({ active: false, updatedAt: now })
+            .set({
+              active: false,
+              lastRunAt: now,
+              lastRunStatus: 'failed',
+              lastRunError: 'Source invoice not found.',
+              updatedAt: now,
+            })
             .where(eq(schema.recurringSchedules.id, sched.id));
           await tx
             .update(schema.notifications)
@@ -695,7 +813,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               lastError: 'source_invoice_not_found',
             })
             .where(eq(schema.notifications.id, notif.id));
-          return { kind: 'failed' };
+          return {
+            kind: 'failed',
+            scheduleId: sched.id,
+            org,
+            reason: 'Source invoice not found.',
+            alertDedupeKey: `rec_alert:${sched.id}:${dueRunDate}:missing_source`,
+          };
         }
 
         const sourceDocType = source.invoice.issuerSnapshot?.documentType ?? 'invoice';
@@ -747,6 +871,86 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           clonedDueDate = addDaysIso(dueRunDate, offsetDays);
         }
 
+        // V07-04: Strip any applied/waived late fee line item & metadata from recurring clones
+        const lateFeeLineId = source.invoice.issuerSnapshot?.lateFeeLineItemId;
+        const filteredSourceLines = lateFeeLineId
+          ? source.lineItems.filter((line) => line.id !== lateFeeLineId)
+          : source.lineItems;
+
+        let clonedIssuerSnapshot = source.invoice.issuerSnapshot;
+        if (clonedIssuerSnapshot) {
+          clonedIssuerSnapshot = { ...clonedIssuerSnapshot };
+          delete clonedIssuerSnapshot.lateFeeAppliedAt;
+          delete clonedIssuerSnapshot.lateFeeLineItemId;
+          delete clonedIssuerSnapshot.lateFeeAmountMu;
+          delete clonedIssuerSnapshot.lateFeeWaivedAt;
+        }
+
+        let clonedSubtotalMu = source.invoice.subtotalMu;
+        let clonedDiscountTotalMu = source.invoice.discountTotalMu;
+        let clonedTaxableSubtotalMu = source.invoice.taxableSubtotalMu;
+        let clonedTaxTotalMu = source.invoice.taxTotalMu;
+        let clonedGrandTotalMu = source.invoice.grandTotalMu;
+
+        const removedLateFeeLine = filteredSourceLines.length !== source.lineItems.length;
+        if (removedLateFeeLine && filteredSourceLines.length > 0) {
+          const currencyCode = source.invoice.currencyCode.trim() || 'USD';
+          const effectiveTaxRatePpm =
+            typeof source.invoice.taxRatePpm === 'number' &&
+            Number.isSafeInteger(source.invoice.taxRatePpm) &&
+            source.invoice.taxRatePpm >= 0
+              ? source.invoice.taxRatePpm
+              : source.invoice.taxRateBps * 100;
+          const effectiveTaxRate = resolveEffectiveTaxRatePercent(
+            source.invoice.taxRateBps,
+            source.invoice.taxRatePpm
+          );
+          const discountValueMajor =
+            source.invoice.discountType === 'percent'
+              ? bpsToPercent(source.invoice.discountValue)
+              : fromMinorUnits(source.invoice.discountValue, currencyCode);
+          const lineItemsForCalc: LineItem[] = filteredSourceLines.map((line) => ({
+            id: line.id,
+            description: line.description,
+            quantity: milliToQuantity(line.quantityMilli),
+            unitType: line.unitType,
+            unitPrice: fromMinorUnits(line.unitPriceMu, currencyCode),
+            discount: fromMinorUnits(line.discountMu, currencyCode),
+            taxable: line.taxable,
+          }));
+          const totals = calculateInvoiceTotals(
+            lineItemsForCalc,
+            source.invoice.discountType,
+            discountValueMajor,
+            effectiveTaxRate,
+            fromMinorUnits(source.invoice.shippingFeeMu, currencyCode),
+            0,
+            'Draft',
+            currencyCode,
+            {
+              reverseCharge: clonedIssuerSnapshot?.reverseCharge,
+              smallBusinessExempt: clonedIssuerSnapshot?.smallBusinessExempt,
+              secondaryTaxRate: clonedIssuerSnapshot?.secondaryTaxRate,
+              taxInclusive: source.invoice.taxMode === 'inclusive',
+              withholdingTaxRate: bpsToPercent(source.invoice.withholdingRateBps ?? 0),
+              ratePpm: effectiveTaxRatePpm,
+            }
+          );
+          clonedSubtotalMu = toMinorUnits(totals.subtotal, currencyCode);
+          clonedDiscountTotalMu = toMinorUnits(totals.discountTotal, currencyCode);
+          clonedTaxableSubtotalMu = toMinorUnits(totals.taxableSubtotal, currencyCode);
+          clonedTaxTotalMu = toMinorUnits(totals.taxTotal, currencyCode);
+          clonedGrandTotalMu = toMinorUnits(totals.grandTotal, currencyCode);
+        } else if (
+          source.invoice.issuerSnapshot?.lateFeeAppliedAt &&
+          !source.invoice.issuerSnapshot?.lateFeeWaivedAt &&
+          (source.invoice.issuerSnapshot.lateFeeAmountMu ?? 0) > 0
+        ) {
+          const feeMu = Math.max(0, Math.round(source.invoice.issuerSnapshot.lateFeeAmountMu ?? 0));
+          clonedSubtotalMu = Math.max(0, clonedSubtotalMu - feeMu);
+          clonedGrandTotalMu = Math.max(0, clonedGrandTotalMu - feeMu);
+        }
+
         const [clonedInvoice] = await tx
           .insert(schema.invoices)
           .values({
@@ -767,7 +971,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             templateStyle: source.invoice.templateStyle,
             invoiceLanguage: source.invoice.invoiceLanguage,
             clientSnapshot: source.invoice.clientSnapshot,
-            issuerSnapshot: source.invoice.issuerSnapshot,
+            issuerSnapshot: clonedIssuerSnapshot,
             projectTitle: source.invoice.projectTitle,
             poNumber: source.invoice.poNumber,
             discountType: source.invoice.discountType,
@@ -775,14 +979,14 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             taxRateBps: source.invoice.taxRateBps,
             taxRatePpm: source.invoice.taxRatePpm,
             shippingFeeMu: source.invoice.shippingFeeMu,
-            subtotalMu: source.invoice.subtotalMu,
-            discountTotalMu: source.invoice.discountTotalMu,
-            taxableSubtotalMu: source.invoice.taxableSubtotalMu,
-            taxTotalMu: source.invoice.taxTotalMu,
-            grandTotalMu: source.invoice.grandTotalMu,
+            subtotalMu: clonedSubtotalMu,
+            discountTotalMu: clonedDiscountTotalMu,
+            taxableSubtotalMu: clonedTaxableSubtotalMu,
+            taxTotalMu: clonedTaxTotalMu,
+            grandTotalMu: clonedGrandTotalMu,
             amountPaidMu: 0,
             balanceDueMu: computeNetPayableMu(
-              source.invoice.grandTotalMu,
+              clonedGrandTotalMu,
               source.invoice.withholdingRateBps
             ),
             notes: source.invoice.notes,
@@ -808,14 +1012,14 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           .returning();
 
         let clonedLines: Array<typeof schema.invoiceLineItems.$inferSelect> = [];
-        if (source.lineItems.length > 0) {
+        if (filteredSourceLines.length > 0) {
           clonedLines = await tx
             .insert(schema.invoiceLineItems)
             .values(
-              source.lineItems.map((line) => ({
+              filteredSourceLines.map((line, idx) => ({
                 invoiceId: clonedInvoice.id,
                 organizationId: org.id,
-                position: line.position,
+                position: idx,
                 description: line.description,
                 quantityMilli: line.quantityMilli,
                 unitType: line.unitType,
@@ -827,7 +1031,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             .returning();
         }
 
-        const nextRunDate = advanceRecurringDate(dueRunDate, sched.frequency);
+        const effectiveAnchorDay =
+          sched.anchorDay ?? Number(dueRunDate.slice(8, 10));
+        const nextRunDate = advanceRecurringDate(
+          dueRunDate,
+          sched.frequency,
+          effectiveAnchorDay
+        );
         const nextRunCount = sched.runCount + 1;
         const reachedMaxRuns =
           sched.maxRuns !== null &&
@@ -839,17 +1049,36 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         await tx
           .update(schema.recurringSchedules)
           .set({
+            anchorDay: sched.anchorDay ?? effectiveAnchorDay,
             nextRunDate,
             runCount: nextRunCount,
             active: keepActive,
             lastRunAt: now,
+            lastRunStatus: 'ok',
+            lastRunError: null,
             updatedAt: now,
           })
           .where(eq(schema.recurringSchedules.id, sched.id));
 
+        const defaultProfileForCurrency = await scoped.getDefaultProfile();
+        const defaultCurrencyCode =
+          defaultProfileForCurrency?.defaultCurrency?.trim().toUpperCase() || 'USD';
+        const dualPolicy = parseDualApprovalPolicy(org.metadata);
+        const needsDualApproval = Boolean(
+          sched.autoSend &&
+            requiresDualApproval(
+              dualPolicy,
+              clonedInvoice.grandTotalMu,
+              clonedInvoice.issuerSnapshot?.documentType ?? 'invoice',
+              clonedInvoice.currencyCode,
+              defaultCurrencyCode
+            )
+        );
+
         const recipient = (source.invoice.clientSnapshot?.email || '').trim().toLowerCase();
         const shouldAutoSend = Boolean(
           sched.autoSend &&
+            !needsDualApproval &&
             getEntitlements(effectivePlan).email &&
             recipient &&
             recipient.includes('@') &&
@@ -862,10 +1091,36 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             invoiceId: clonedInvoice.id,
             recipient,
             channel: shouldAutoSend ? 'email' : 'in_app',
-            status: shouldAutoSend ? 'queued' : 'sent',
-            sentAt: shouldAutoSend ? null : now,
+            status: needsDualApproval
+              ? 'suppressed'
+              : shouldAutoSend
+                ? 'queued'
+                : 'sent',
+            lastError: needsDualApproval ? 'dual_approval_required' : null,
+            sentAt: needsDualApproval || shouldAutoSend ? null : now,
           })
           .where(eq(schema.notifications.id, notif.id));
+
+        if (needsDualApproval) {
+          await writeAuditLog(
+            {
+              organizationId: org.id,
+              actorUserId: null,
+              actorType: 'system',
+              actorRole: 'system',
+              action: 'recurring.auto_send_blocked_dual_approval',
+              entityType: 'invoice',
+              entityId: clonedInvoice.id,
+              diff: {
+                scheduleId: sched.id,
+                invoiceNumber: clonedInvoice.invoiceNumber,
+                grandTotalMu: clonedInvoice.grandTotalMu,
+                thresholdMu: dualPolicy.thresholdMu,
+              },
+            },
+            tx
+          );
+        }
 
         await writeAuditLog(
           {
@@ -884,6 +1139,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               nextRunDate,
               frequency: sched.frequency,
               autoSend: shouldAutoSend,
+              ...(needsDualApproval ? { heldForDualApproval: true } : {}),
             },
           },
           tx
@@ -891,6 +1147,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
 
         return {
           kind: 'generated',
+          scheduleId: sched.id,
           shouldAutoSend,
           notifId: notif.id,
           clonedInvoice,
@@ -906,6 +1163,14 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       }
       if (outcome.kind === 'failed') {
         emptyResult.recurring.failed += 1;
+        await sendOwnerRecurringFailureAlert({
+          db,
+          org: outcome.org,
+          scheduleId: outcome.scheduleId,
+          dedupeKey: outcome.alertDedupeKey,
+          reason: outcome.reason,
+          now,
+        });
         continue;
       }
       if (outcome.kind !== 'generated') {
@@ -915,6 +1180,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       emptyResult.recurring.generated += 1;
 
       const deliverRecurringNotice = async (params: {
+        scheduleId: string;
         notifId: string;
         attemptCount: number;
         clonedInvoice: typeof schema.invoices.$inferSelect;
@@ -1021,6 +1287,15 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               })
               .where(eq(schema.notifications.id, params.notifId));
 
+            await tx
+              .update(schema.recurringSchedules)
+              .set({
+                lastRunStatus: 'ok',
+                lastRunError: null,
+                updatedAt: now,
+              })
+              .where(eq(schema.recurringSchedules.id, params.scheduleId));
+
             await tx.insert(schema.invoiceDeliveries).values({
               organizationId: params.org.id,
               invoiceId: params.clonedInvoice.id,
@@ -1041,6 +1316,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           emptyResult.recurring.sent += 1;
         } catch (err) {
           newlyFailedRecurringNotifIds.add(params.notifId);
+          const cleanErr = sanitizeErrorForLog(err);
           await db
             .update(schema.notifications)
             .set({
@@ -1049,12 +1325,21 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               lastError: buildErrorMessage(err),
             })
             .where(eq(schema.notifications.id, params.notifId));
+          await db
+            .update(schema.recurringSchedules)
+            .set({
+              lastRunStatus: 'failed',
+              lastRunError: cleanErr,
+              updatedAt: now,
+            })
+            .where(eq(schema.recurringSchedules.id, params.scheduleId));
           emptyResult.recurring.failed += 1;
         }
       };
 
       if (outcome.shouldAutoSend) {
         await deliverRecurringNotice({
+          scheduleId: outcome.scheduleId,
           notifId: outcome.notifId,
           attemptCount: 1,
           clonedInvoice: outcome.clonedInvoice,
@@ -1064,11 +1349,37 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         });
       }
     } catch (err) {
+      const cleanErr = sanitizeErrorForLog(err);
       console.error(
         '[ar-automation] recurring schedule processing failed:',
         candidate.id,
-        sanitizeErrorForLog(err)
+        cleanErr
       );
+      await db
+        .update(schema.recurringSchedules)
+        .set({
+          lastRunAt: now,
+          lastRunStatus: 'failed',
+          lastRunError: cleanErr,
+          updatedAt: now,
+        })
+        .where(eq(schema.recurringSchedules.id, candidate.id))
+        .catch(() => {});
+      const [orgForAlert] = await db
+        .select()
+        .from(schema.organization)
+        .where(eq(schema.organization.id, candidate.organizationId))
+        .limit(1);
+      if (orgForAlert) {
+        await sendOwnerRecurringFailureAlert({
+          db,
+          org: orgForAlert,
+          scheduleId: candidate.id,
+          dedupeKey: `rec_alert:${candidate.id}:${todayIso}:gen_err`,
+          reason: cleanErr,
+          now,
+        });
+      }
       emptyResult.recurring.failed += 1;
     }
   }
@@ -1080,6 +1391,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       organizationId: schema.notifications.organizationId,
       invoiceId: schema.notifications.invoiceId,
       recipient: schema.notifications.recipient,
+      dedupeKey: schema.notifications.dedupeKey,
     })
     .from(schema.notifications)
     .where(
@@ -1114,6 +1426,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       .returning();
     if (!reclaimed) continue;
 
+    const scheduleId = extractScheduleIdFromDedupeKey(candidate.dedupeKey);
     const [orgRow] = await db
       .select()
       .from(schema.organization)
@@ -1139,6 +1452,39 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         .set({
           status: 'suppressed',
           lastError: 'retry_ineligible',
+        })
+        .where(eq(schema.notifications.id, reclaimed.id));
+      continue;
+    }
+
+    // V14-02: Enforce Dual Approval check on retry before sending
+    const dualPolicy = parseDualApprovalPolicy(orgRow.metadata);
+    const [retryProfile] = await db
+      .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
+      .from(schema.businessProfiles)
+      .where(
+        and(
+          eq(schema.businessProfiles.organizationId, orgRow.id),
+          eq(schema.businessProfiles.isDefault, true)
+        )
+      )
+      .limit(1);
+    const latestApprovals = await getLatestInvoiceApprovals(db, orgRow.id, [
+      invWithItems.invoice.id,
+    ]);
+    const dualCheck = checkDualApprovalForSend({
+      policy: dualPolicy,
+      invoice: invWithItems.invoice,
+      defaultCurrencyCode: retryProfile?.defaultCurrency?.trim().toUpperCase() || 'USD',
+      lineItems: invWithItems.lineItems,
+      latestApproval: latestApprovals.get(invWithItems.invoice.id),
+    });
+    if (!dualCheck.ok) {
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'suppressed',
+          lastError: 'dual_approval_required',
         })
         .where(eq(schema.notifications.id, reclaimed.id));
       continue;
@@ -1236,6 +1582,17 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           })
           .where(eq(schema.notifications.id, reclaimed.id));
 
+        if (scheduleId) {
+          await tx
+            .update(schema.recurringSchedules)
+            .set({
+              lastRunStatus: 'ok',
+              lastRunError: null,
+              updatedAt: now,
+            })
+            .where(eq(schema.recurringSchedules.id, scheduleId));
+        }
+
         await tx.insert(schema.invoiceDeliveries).values({
           organizationId: orgRow.id,
           invoiceId: invWithItems.invoice.id,
@@ -1255,6 +1612,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       sentTodayCache.set(orgRow.id, sentToday + 1);
       emptyResult.recurring.sent += 1;
     } catch (err) {
+      const cleanErr = sanitizeErrorForLog(err);
       await db
         .update(schema.notifications)
         .set({
@@ -1263,6 +1621,27 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           lastError: buildErrorMessage(err),
         })
         .where(eq(schema.notifications.id, reclaimed.id));
+      if (scheduleId) {
+        await db
+          .update(schema.recurringSchedules)
+          .set({
+            lastRunStatus: 'failed',
+            lastRunError: cleanErr,
+            updatedAt: now,
+          })
+          .where(eq(schema.recurringSchedules.id, scheduleId));
+      }
+      if (reclaimed.attempts >= 3) {
+        await sendOwnerRecurringFailureAlert({
+          db,
+          org: orgRow,
+          scheduleId: scheduleId ?? candidate.id,
+          dedupeKey: `rec_alert:${scheduleId ?? candidate.id}:${reclaimed.id}`,
+          reason: cleanErr,
+          invoiceNumber: invWithItems.invoice.invoiceNumber,
+          now,
+        });
+      }
       emptyResult.recurring.failed += 1;
     }
   }

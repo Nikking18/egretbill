@@ -445,8 +445,21 @@ export function encodeExpenseAmounts(
   currencyCode: string
 ): { amountMu: number; taxMu: number } {
   const cc = currencyCode.trim().toUpperCase() || 'USD';
-  return {
-    amountMu: toMinorUnits(amount, cc),
-    taxMu: toMinorUnits(tax, cc),
-  };
+  const amountMu = toMinorUnits(amount, cc);
+  const taxMu = toMinorUnits(tax, cc);
+  if (amountMu <= 0) {
+    throw new ApiError(
+      400,
+      'validation_error',
+      `Amount must be at least 1 minor unit in ${cc}.`
+    );
+  }
+  if (taxMu > amountMu) {
+    throw new ApiError(
+      400,
+      'validation_error',
+      'Tax paid cannot exceed total expense amount.'
+    );
+  }
+  return { amountMu, taxMu };
 }

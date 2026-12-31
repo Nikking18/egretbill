@@ -12,6 +12,7 @@ import {
   PAYMENT_TERMS_OPTIONS,
   PdfTemplateStyle,
   ReusableItem,
+  SAFE_PNG_DATA_URI_RE,
 } from './types';
 import { calculateInvoiceTotals, localToday, parseLocalDate, toLocalISODate } from './calculations';
 import type { ImportBackupInput } from './repo/types';
@@ -271,6 +272,12 @@ function safeIsoTimestamp(val: unknown, fallbackIso: string): string {
   if (typeof val !== 'string' || !val.trim()) return fallbackIso;
   const d = new Date(val);
   return Number.isNaN(d.getTime()) ? fallbackIso : d.toISOString();
+}
+
+function safeOptionalIsoTimestamp(val: unknown): string | undefined {
+  if (typeof val !== 'string' || !val.trim()) return undefined;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
 function sanitizeClientSafeUrl(
@@ -606,6 +613,34 @@ export function sanitizeBackupPayload(raw: unknown): BackupSanitizationResult {
               : undefined;
         const reminderEnabled =
           typeof entry.reminderEnabled === 'boolean' ? entry.reminderEnabled : true;
+        const lateFeeOptOut = entry.lateFeeOptOut === true ? true : undefined;
+        const agreementTitle = safeStr(entry.agreementTitle, 160).trim() || undefined;
+        const agreementBody = safeStr(entry.agreementBody, 8000).trim() || undefined;
+        const agreementAcceptedAt = agreementBody
+          ? safeOptionalIsoTimestamp(entry.agreementAcceptedAt)
+          : undefined;
+        const estimateApprovedAt = safeOptionalIsoTimestamp(entry.estimateApprovedAt);
+        const estimateApprovedBy = safeStr(entry.estimateApprovedBy, 120).trim() || undefined;
+        const rawSigType =
+          entry.estimateSignatureType === 'drawn' || entry.estimateSignatureType === 'typed'
+            ? entry.estimateSignatureType
+            : undefined;
+        let estimateSignatureType: 'typed' | 'drawn' | undefined = rawSigType;
+        let estimateSignatureData: string | undefined;
+        if (rawSigType === 'drawn') {
+          const rawSig = typeof entry.estimateSignatureData === 'string' ? entry.estimateSignatureData.trim() : '';
+          if (rawSig && rawSig.length <= 220_000 && SAFE_PNG_DATA_URI_RE.test(rawSig)) {
+            estimateSignatureData = rawSig;
+          } else {
+            estimateSignatureType = undefined;
+          }
+        } else if (typeof entry.estimateSignatureData === 'string') {
+          const rawTyped = entry.estimateSignatureData.trim();
+          if (rawTyped && !/^data:/i.test(rawTyped)) {
+            estimateSignatureData = rawTyped.slice(0, 120);
+          }
+        }
+        const estimateSignerTitle = safeStr(entry.estimateSignerTitle, 120).trim() || undefined;
 
         const totals = calculateInvoiceTotals(
           cappedLines,
@@ -661,6 +696,15 @@ export function sanitizeBackupPayload(raw: unknown): BackupSanitizationResult {
           withholdingRateBps,
           ...(depositRequired !== undefined ? { depositRequired } : {}),
           reminderEnabled,
+          ...(lateFeeOptOut ? { lateFeeOptOut: true } : {}),
+          ...(agreementTitle ? { agreementTitle } : {}),
+          ...(agreementBody ? { agreementBody } : {}),
+          ...(agreementAcceptedAt ? { agreementAcceptedAt } : {}),
+          ...(estimateApprovedAt ? { estimateApprovedAt } : {}),
+          ...(estimateApprovedBy ? { estimateApprovedBy } : {}),
+          ...(estimateSignatureType ? { estimateSignatureType } : {}),
+          ...(estimateSignatureData ? { estimateSignatureData } : {}),
+          ...(estimateSignerTitle ? { estimateSignerTitle } : {}),
           notes: safeStr(entry.notes, 3000),
           paymentInstructions: safeStr(entry.paymentInstructions, 3000),
           paymentLink: payLinkCheck.value,

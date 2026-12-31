@@ -35,8 +35,19 @@ export async function GET(
       );
     }
 
+    const isOpen =
+      bundle.invoice.status !== 'Paid' &&
+      bundle.invoice.status !== 'Cancelled' &&
+      !bundle.invoice.voidedAt;
+    const amountDue =
+      bundle.invoice.status === 'Paid' ? 0 : Math.max(0, bundle.invoice.balanceDue);
+    const renderInvoice =
+      !isOpen || amountDue <= 0
+        ? { ...bundle.invoice, paymentLink: '' }
+        : bundle.invoice;
+
     const pdfBuffer = await renderInvoicePdf(
-      bundle.invoice,
+      renderInvoice,
       bundle.profile,
       policyFor(bundle.effectivePlan)
     );

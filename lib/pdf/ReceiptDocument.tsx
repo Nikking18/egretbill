@@ -6,7 +6,7 @@ import {
   View,
   renderToBuffer,
 } from '@react-pdf/renderer';
-import { registerPdfFonts } from './fonts';
+import { PDF_FONT_SANS, registerPdfFonts } from './fonts';
 
 export interface ReceiptDocumentProps {
   businessName: string;
@@ -25,7 +25,7 @@ export interface ReceiptDocumentProps {
 
 const s = StyleSheet.create({
   page: {
-    fontFamily: 'NotoSans',
+    fontFamily: PDF_FONT_SANS,
     fontSize: 10,
     color: '#0F172A',
     padding: 40,

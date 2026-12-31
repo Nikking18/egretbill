@@ -263,7 +263,7 @@ describe('R2b Milestone 4: Payable Client Statements, Attachments & Estimate E-S
     expect(getStmt.openBalanceByCurrency.USD.balanceDueMu).toBe(25000);
     expect(getStmt.openBalanceByCurrency.CAD.balanceDueMu).toBe(30000);
 
-    // Public statement page HTML renders currency cards and Pay buttons
+    // Public statement page HTML renders currency cards, per-invoice links, and BYO payment link (without retired multi-invoice Pay Full Balance buttons)
     const pageHtml = renderToStaticMarkup(
       await PublicStatementPage({ params: Promise.resolve({ token: tok1 }) })
     );
@@ -274,8 +274,12 @@ describe('R2b Milestone 4: Payable Client Statements, Attachments & Estimate E-S
     expect(pageHtml).not.toContain('INV-DRAFT-SKIP');
     expect(pageHtml).not.toContain('INV-VOID-SKIP');
     expect(pageHtml).not.toContain('EST-SKIP');
-    expect(pageHtml).toContain('Pay Full USD Balance');
-    expect(pageHtml).toContain('Pay Full CAD Balance');
+    expect(pageHtml).not.toContain('Pay Full USD Balance');
+    expect(pageHtml).not.toContain('Pay Full CAD Balance');
+    expect(pageHtml).toContain('/i/tok_stmt_1_abcdefghij');
+    expect(pageHtml).toContain('/i/tok_stmt_2_abcdefghij');
+    expect(pageHtml).toContain('/i/tok_stmt_cad_abcdefgh');
+    expect(pageHtml).toContain('https://pay.example.com/cad');
 
     // Public statement PDF returns valid %PDF- bytes
     const pdfRes = await STATEMENT_PDF_GET(

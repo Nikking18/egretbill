@@ -680,7 +680,9 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
       {!isCloud && seoOverview}
 
       {isCloud ? (
-        <WorkspaceMiniFooter />
+        <div className={activeTab === 'builder' ? 'pb-24 lg:pb-0' : undefined}>
+          <WorkspaceMiniFooter />
+        </div>
       ) : (
         <div className={activeTab === 'builder' ? 'pb-24 lg:pb-0 bg-white' : undefined}>
           <SiteFooter onShowPrivacy={() => setShowPrivacyModal(true)} />

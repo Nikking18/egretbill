@@ -33,14 +33,24 @@ const METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
   other: 'Other',
 };
 
+export function getActiveLateFeeAmountMu(
+  snap: schema.IssuerSnapshot | null | undefined
+): number {
+  if (!snap?.lateFeeAppliedAt || snap.lateFeeWaivedAt) return 0;
+  return Math.max(0, Math.round(snap.lateFeeAmountMu ?? 0));
+}
+
 export function computeNetPayableMu(
   grandTotalMu: number,
-  withholdingRateBps = 0
+  withholdingRateBps = 0,
+  excludedLateFeeMu = 0
 ): number {
   const safeGrand = Math.max(0, Math.round(grandTotalMu || 0));
+  const safeFee = Math.min(safeGrand, Math.max(0, Math.round(excludedLateFeeMu || 0)));
+  const safeBase = safeGrand - safeFee;
   const safeBps = Math.min(10_000, Math.max(0, Math.round(withholdingRateBps || 0)));
   const withholdingMu =
-    safeBps === 0 ? 0 : Math.round((safeGrand * safeBps) / 10_000);
+    safeBps === 0 ? 0 : Math.round((safeBase * safeBps) / 10_000);
   return Math.max(0, safeGrand - withholdingMu);
 }
 
@@ -245,7 +255,12 @@ export async function recomputeInvoiceSettlement(
     invoiceId
   );
 
-  const netPayableMu = computeNetPayableMu(inv.grandTotalMu, inv.withholdingRateBps);
+  const activeLateFeeMu = getActiveLateFeeAmountMu(inv.issuerSnapshot);
+  const netPayableMu = computeNetPayableMu(
+    inv.grandTotalMu,
+    inv.withholdingRateBps,
+    activeLateFeeMu
+  );
   const balanceDueMu = Math.max(0, netPayableMu - totalSettledMu);
   let nextStatus = inv.status;
   if (balanceDueMu === 0 && (netPayableMu > 0 || inv.grandTotalMu > 0 || totalSettledMu > 0)) {

@@ -1,12 +1,13 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../calculations';
-import { getEffectivePlan } from '../entitlements';
+import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
 import { getLatestInvoiceApprovals } from './approvals';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
+import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
 import {
   checkDualApprovalForSend,
   parseDualApprovalPolicy,
@@ -289,6 +290,107 @@ export async function executeAutopilotJob(
         return { status: 'skipped' };
       }
 
+      const effectivePlan = getEffectivePlan(org, now);
+      const entitlements = getEntitlements(effectivePlan);
+      if (!entitlements.email) {
+        await db.transaction(async (tx) => {
+          await tx
+            .update(schema.autopilotJobs)
+            .set({
+              status: 'cancelled',
+              leaseExpiresAt: null,
+              lastError: 'Plan no longer includes direct invoice emailing.',
+              completedAt: now,
+              updatedAt: now,
+            })
+            .where(eq(schema.autopilotJobs.id, job.id));
+          await tx
+            .update(schema.agentActions)
+            .set({ status: 'cancelled' })
+            .where(
+              and(
+                eq(schema.agentActions.organizationId, org.id),
+                eq(schema.agentActions.entityId, job.id)
+              )
+            );
+          await writeAuditLog(
+            {
+              organizationId: org.id,
+              actorType: 'system',
+              actorRole: 'system',
+              action: 'autopilot.delayed_send_blocked_plan_required',
+              entityType: 'invoice',
+              entityId: record.invoice.id,
+              diff: { jobId: job.id, effectivePlan },
+            },
+            tx
+          );
+        });
+        return { status: 'skipped' };
+      }
+
+      const businessEmail = (profileRow?.email || '').trim().toLowerCase();
+      let replyToVerified = !businessEmail || Boolean(profileRow?.emailVerified);
+      if (!replyToVerified && businessEmail) {
+        if (record.invoice.createdByUserId) {
+          const [creator] = await db
+            .select({ email: schema.user.email, emailVerified: schema.user.emailVerified })
+            .from(schema.user)
+            .where(eq(schema.user.id, record.invoice.createdByUserId))
+            .limit(1);
+          if (creator?.emailVerified && creator.email.trim().toLowerCase() === businessEmail) {
+            replyToVerified = true;
+          }
+        }
+        if (!replyToVerified) {
+          const [ownerRow] = await db
+            .select({ email: schema.user.email, emailVerified: schema.user.emailVerified })
+            .from(schema.member)
+            .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+            .where(and(eq(schema.member.organizationId, org.id), eq(schema.member.role, 'owner')))
+            .limit(1);
+          if (ownerRow?.emailVerified && ownerRow.email.trim().toLowerCase() === businessEmail) {
+            replyToVerified = true;
+          }
+        }
+      }
+      if (!replyToVerified) {
+        await db.transaction(async (tx) => {
+          await tx
+            .update(schema.autopilotJobs)
+            .set({
+              status: 'cancelled',
+              leaseExpiresAt: null,
+              lastError: `Business Reply-To email (${businessEmail}) is not verified.`,
+              completedAt: now,
+              updatedAt: now,
+            })
+            .where(eq(schema.autopilotJobs.id, job.id));
+          await tx
+            .update(schema.agentActions)
+            .set({ status: 'cancelled' })
+            .where(
+              and(
+                eq(schema.agentActions.organizationId, org.id),
+                eq(schema.agentActions.entityId, job.id)
+              )
+            );
+          await writeAuditLog(
+            {
+              organizationId: org.id,
+              actorType: 'system',
+              actorRole: 'system',
+              action: 'autopilot.delayed_send_blocked_unverified_reply_to',
+              entityType: 'invoice',
+              entityId: record.invoice.id,
+              diff: { jobId: job.id, email: businessEmail },
+            },
+            tx
+          );
+        });
+        return { status: 'skipped' };
+      }
+
       const dualPolicy = parseDualApprovalPolicy(org.metadata);
       const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
       if (
@@ -353,41 +455,118 @@ export async function executeAutopilotJob(
         serializeProfile(profileRow),
         record.invoice.issuerSnapshot
       );
-      profile.logoBase64 = await loadOrgLogoDataUri(profileRow?.logoStorageKey);
+      profile.logoBase64 = entitlements.logoOnExport
+        ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
+        : '';
       const pdfBuffer = await renderInvoicePdf(
         invoice,
         profile,
-        policyFor(getEffectivePlan(org, now))
+        policyFor(effectivePlan)
       );
       const { code, symbol } = getInvoiceCurrency(invoice, profile);
       const hostedUrl = `${appOrigin}/i/${record.invoice.publicToken}`;
 
-      const sent = await sendInvoiceEmail({
-        to: recipient,
-        replyTo: profile.email || 'support@egretbill.com',
-        businessName: profile.name || org.name || 'EgretBill User',
-        invoiceNumber: invoice.invoiceNumber,
-        amountFormatted: formatCurrency(Math.max(0, invoice.balanceDue), code, symbol),
-        dueDateFormatted: invoice.dueDate ? formatDate(invoice.dueDate) : '',
-        hostedUrl,
-        publicToken: record.invoice.publicToken,
-        paymentLink: invoice.paymentLink || undefined,
-        pdfFilename: safeFileName(invoice.invoiceNumber),
-        pdfBuffer,
+      const dailyLimit = getDailyEmailLimit(org.createdAt, now);
+      const reservation = await db.transaction(async (tx) => {
+        const lockedOrg = await withOrgScope(org.id, tx).lockOrgForUpdate();
+        if (!lockedOrg || lockedOrg.emailSendingPaused) {
+          return { blockedReason: 'Organization email sending is paused.' as const };
+        }
+        const sentToday = await countEmailsSentToday(org.id, now, tx);
+        if (sentToday >= dailyLimit) {
+          return {
+            blockedReason: `Daily email sending limit reached (${dailyLimit}/day).` as const,
+            dailyLimit,
+            sentToday,
+          };
+        }
+        const [insertedDelivery] = await tx
+          .insert(schema.invoiceDeliveries)
+          .values({
+            organizationId: org.id,
+            invoiceId: record.invoice.id,
+            channel: 'email',
+            recipient,
+            providerMessageId: null,
+            status: 'sent',
+            note: 'Autopilot delayed send (after 10-minute cancel window)',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
+        return { delivery: insertedDelivery };
       });
 
-      await db.transaction(async (tx) => {
-        await tx.insert(schema.invoiceDeliveries).values({
-          organizationId: org.id,
-          invoiceId: record.invoice.id,
-          channel: 'email',
-          recipient,
-          providerMessageId: sent.id,
-          status: 'sent',
-          note: 'Autopilot delayed send (after 10-minute cancel window)',
-          createdAt: now,
-          updatedAt: now,
+      if ('blockedReason' in reservation) {
+        await db.transaction(async (tx) => {
+          await tx
+            .update(schema.autopilotJobs)
+            .set({
+              status: 'cancelled',
+              leaseExpiresAt: null,
+              lastError: reservation.blockedReason,
+              completedAt: now,
+              updatedAt: now,
+            })
+            .where(eq(schema.autopilotJobs.id, job.id));
+          await tx
+            .update(schema.agentActions)
+            .set({ status: 'cancelled' })
+            .where(
+              and(
+                eq(schema.agentActions.organizationId, org.id),
+                eq(schema.agentActions.entityId, job.id)
+              )
+            );
+          await writeAuditLog(
+            {
+              organizationId: org.id,
+              actorType: 'system',
+              actorRole: 'system',
+              action: 'autopilot.delayed_send_blocked_daily_limit',
+              entityType: 'invoice',
+              entityId: record.invoice.id,
+              diff: { jobId: job.id, reason: reservation.blockedReason },
+            },
+            tx
+          );
         });
+        return { status: 'skipped' };
+      }
+
+      let sent: { id: string | null };
+      try {
+        sent = await sendInvoiceEmail({
+          to: recipient,
+          replyTo: profile.email || 'support@egretbill.com',
+          businessName: profile.name || org.name || 'EgretBill User',
+          invoiceNumber: invoice.invoiceNumber,
+          amountFormatted: formatCurrency(Math.max(0, invoice.balanceDue), code, symbol),
+          dueDateFormatted: invoice.dueDate ? formatDate(invoice.dueDate) : '',
+          hostedUrl,
+          publicToken: record.invoice.publicToken,
+          paymentLink: invoice.paymentLink || undefined,
+          pdfFilename: safeFileName(invoice.invoiceNumber),
+          pdfBuffer,
+        });
+      } catch (sendErr) {
+        await db
+          .delete(schema.invoiceDeliveries)
+          .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
+          .catch((cleanupErr) => {
+            console.error('[autopilot-jobs] failed to refund reserved delivery row:', cleanupErr);
+          });
+        throw sendErr;
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.invoiceDeliveries)
+          .set({
+            providerMessageId: sent.id,
+            updatedAt: now,
+          })
+          .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id));
         await tx
           .update(schema.invoices)
           .set({ status: 'Sent', sentAt: now, updatedAt: now })

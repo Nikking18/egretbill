@@ -90,6 +90,7 @@ export interface IssuerSnapshot {
   lateFeeLineItemId?: string;
   lateFeeAmountMu?: number;
   lateFeeWaivedAt?: string;
+  isChangeOrder?: boolean;
   agreementTitle?: string;
   agreementBody?: string;
   agreementAcceptedAt?: string;
@@ -804,11 +805,14 @@ export const recurringSchedules = pgTable(
       enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'],
     }).notNull(),
     nextRunDate: date('next_run_date', { mode: 'string' }).notNull(),
+    anchorDay: integer('anchor_day'),
     endDate: date('end_date', { mode: 'string' }),
     maxRuns: integer('max_runs'),
     autoSend: boolean('auto_send').notNull().default(false),
     active: boolean('active').notNull().default(true),
     lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+    lastRunStatus: text('last_run_status'),
+    lastRunError: text('last_run_error'),
     runCount: integer('run_count').notNull().default(0),
     createdByUserId: text('created_by_user_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1192,5 +1196,8 @@ export const timeEntries = pgTable(
     index('time_entries_org_date_idx').on(t.organizationId, t.entryDate),
     index('time_entries_org_client_idx').on(t.organizationId, t.clientId),
     index('time_entries_running_idx').on(t.organizationId, t.createdByUserId, t.endedAt),
+    uniqueIndex('time_entries_running_uidx')
+      .on(t.organizationId, t.createdByUserId)
+      .where(sql`${t.startedAt} IS NOT NULL AND ${t.endedAt} IS NULL`),
   ]
 );

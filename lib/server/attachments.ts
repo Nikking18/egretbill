@@ -181,7 +181,8 @@ export function makeAttachmentStorageKey(
 
 export function buildAttachmentDownloadHeaders(
   fileName: string,
-  contentType: string
+  contentType: string,
+  options?: { disposition?: 'inline' | 'attachment' }
 ): Record<string, string> {
   const safeName = sanitizeAttachmentFileName(fileName);
   const asciiName =
@@ -209,9 +210,11 @@ export function buildAttachmentDownloadHeaders(
       ? contentType
       : 'application/octet-stream';
 
+  const disposition = options?.disposition === 'inline' ? 'inline' : 'attachment';
+
   return {
     'Content-Type': safeMime,
-    'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`,
+    'Content-Disposition': `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`,
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cache-Control': 'no-store',

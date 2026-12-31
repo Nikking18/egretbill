@@ -138,7 +138,7 @@ export function PaymentFeeCalculator() {
                     }`}
                   >
                     <span className="block font-bold">{preset.shortLabel}</span>
-                    <span className="block text-[11px] text-slate-500 mt-0.5">
+                    <span className="block text-[11px] text-slate-700 mt-0.5">
                       {preset.label.split(' (')[0]}
                     </span>
                   </button>

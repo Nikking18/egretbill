@@ -1,10 +1,16 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../../../lib/entitlements';
+import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import * as schema from '../../../../../../lib/server/db/schema';
 import { sanitizePlainTextNote } from '../../../../../../lib/server/delivery';
+import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  requiresDualApproval,
+} from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
   assertSameOrigin,
@@ -58,31 +64,49 @@ export async function POST(
     const input = await parseJsonBody(req, ShareEventSchema, 8_000);
 
     const db = getDb();
-    const [inv] = await db
-      .select({
-        id: schema.invoices.id,
-        invoiceNumber: schema.invoices.invoiceNumber,
-        status: schema.invoices.status,
-        voidedAt: schema.invoices.voidedAt,
-      })
-      .from(schema.invoices)
-      .where(
-        and(
-          eq(schema.invoices.id, invoiceId),
-          eq(schema.invoices.organizationId, ctx.organization.id)
-        )
-      )
-      .limit(1);
+    const [record, profileRow] = await Promise.all([
+      ctx.scoped.getInvoiceWithItems(invoiceId),
+      ctx.scoped.getDefaultProfile(),
+    ]);
 
-    if (!inv) {
+    if (!record) {
       throw new ApiError(404, 'not_found', 'Invoice not found.');
     }
+    const inv = record.invoice;
     if (inv.voidedAt) {
       throw new ApiError(
         409,
         'already_voided',
         'Voided invoices cannot be shared with clients.'
       );
+    }
+
+    const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
+    const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
+    if (
+      requiresDualApproval(
+        dualPolicy,
+        inv.grandTotalMu,
+        inv.issuerSnapshot?.documentType,
+        inv.currencyCode,
+        defaultCurrencyCode
+      )
+    ) {
+      const latestApprovals = await getLatestInvoiceApprovals(
+        db,
+        ctx.organization.id,
+        [inv.id]
+      );
+      const approvalCheck = checkDualApprovalForSend({
+        policy: dualPolicy,
+        invoice: inv,
+        defaultCurrencyCode,
+        lineItems: record.lineItems,
+        latestApproval: latestApprovals.get(inv.id),
+      });
+      if (!approvalCheck.ok) {
+        throw new ApiError(403, 'forbidden', approvalCheck.reason);
+      }
     }
 
     const now = new Date();

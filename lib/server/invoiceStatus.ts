@@ -25,6 +25,7 @@ export interface ValidateInvoiceStatusAndPaymentInput {
   requestedStatus?: InvoiceStatus;
   grandTotalMu: number;
   withholdingRateBps?: number;
+  activeLateFeeMu?: number;
   currentAmountPaidMu: number;
   requestedAmountPaidMu?: number;
   allowVoidEndpoint?: boolean;
@@ -55,12 +56,17 @@ export function validateInvoiceStatusAndPayment(
     requestedStatus,
     grandTotalMu,
     withholdingRateBps = 0,
+    activeLateFeeMu = 0,
     currentAmountPaidMu,
     requestedAmountPaidMu,
     allowVoidEndpoint = false,
   } = input;
 
-  const payableTotalMu = computeNetPayableMu(grandTotalMu, withholdingRateBps);
+  const payableTotalMu = computeNetPayableMu(
+    grandTotalMu,
+    withholdingRateBps,
+    activeLateFeeMu
+  );
   const hasExplicitStatus = requestedStatus !== undefined;
   const hasExplicitAmountPaid = requestedAmountPaidMu !== undefined;
 

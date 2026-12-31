@@ -13,6 +13,7 @@ import {
   CANCEL_BEFORE_SEND_DELAY_SECONDS,
   evaluateAutopilotGates,
 } from './trustDial';
+import { CURRENCIES } from '../types';
 
 export type InboundAliasKind = 'bill' | 'ar';
 export type SenderAuthStatus = 'pass' | 'fail' | 'unknown';
@@ -947,6 +948,13 @@ export async function handleBillInboundEmail(
         const taxRateBps = Math.round(preview.taxRatePercent * 100);
         const taxRatePpm = Math.round(preview.taxRatePercent * 10_000);
 
+        const previewCurrency = (preview.currencyCode || 'USD').trim().toUpperCase();
+        const profileDefaultCurrency = (profile?.defaultCurrency || 'USD').trim().toUpperCase();
+        const previewSymbol =
+          previewCurrency === profileDefaultCurrency && profile?.defaultCurrencySymbol
+            ? profile.defaultCurrencySymbol
+            : CURRENCIES.find((c) => c.code === previewCurrency)?.symbol || previewCurrency;
+
         const [createdInv] = await tx
           .insert(schema.invoices)
           .values({
@@ -960,8 +968,8 @@ export async function handleBillInboundEmail(
             dueDate: preview.extracted.dueDate || null,
             paymentTerms:
               preview.extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
-            currencyCode: preview.currencyCode,
-            currencySymbol: profile?.defaultCurrencySymbol || preview.currencyCode,
+            currencyCode: previewCurrency,
+            currencySymbol: previewSymbol,
             clientSnapshot: {
               name: preview.extracted.clientName || 'Client',
               company: preview.extracted.clientCompany || undefined,

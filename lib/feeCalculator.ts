@@ -29,7 +29,7 @@ export interface FeeSavingsResult {
   annualFeeLeak: number;
   fiveYearFeeLeak: number;
   egretBillPlatformFee: 0;
-  proAnnualCostUsd: 96;
+  proAnnualCostUsd: 144;
   proYearsCovered: number;
   netAnnualSavingsVsPro: number;
 }
@@ -106,7 +106,7 @@ export function calculateFeeSavings(input: FeeSavingsInput): FeeSavingsResult {
       : 0;
 
   const fiveYearFeeLeak = roundMoney(annualFeeLeak * 5);
-  const proAnnualCostUsd = 96;
+  const proAnnualCostUsd = 144;
   const proYearsCovered =
     annualFeeLeak > 0 ? Math.round((annualFeeLeak / proAnnualCostUsd) * 10) / 10 : 0;
   const netAnnualSavingsVsPro = roundMoney(Math.max(0, annualFeeLeak - proAnnualCostUsd));

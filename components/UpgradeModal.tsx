@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   ArrowRight,
   Check,
@@ -104,15 +105,9 @@ export function UpgradeModal({
     getActivePromoServerSnapshot
   );
   const activePromo = normalizePromoCode(activePromoCode);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useDialogA11y(open, onClose, dialogRef);
 
   if (!open) return null;
 
@@ -210,7 +205,9 @@ export function UpgradeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upgrade-modal-title"
@@ -474,7 +471,10 @@ export function UpgradeModal({
           </div>
 
           {errorMsg && (
-            <p className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            <p
+              role="alert"
+              className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
+            >
               {errorMsg}
             </p>
           )}

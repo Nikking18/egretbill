@@ -51,6 +51,14 @@ export async function POST(req: Request) {
       throw new ApiError(503, 'billing_unavailable', 'Billing service is currently unavailable.');
     }
 
+    if (ctx.organization.billingProvider !== provider.providerName) {
+      throw new ApiError(
+        400,
+        'no_active_subscription',
+        'No active Dodo Payments subscription found to update.'
+      );
+    }
+
     const cancelAtPeriodEnd = input.action === 'cancel';
     const snapshot = await provider.cancelSubscriptionAtPeriodEnd({
       subscriptionId,

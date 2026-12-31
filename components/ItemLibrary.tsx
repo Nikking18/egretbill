@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { ReusableItem, UNIT_TYPES } from '../lib/types';
 import { FREE_CLOUD_LIMITS } from '../lib/entitlements';
 import { isReadOnlyRole } from '../lib/roles';
@@ -56,17 +57,13 @@ export function ItemLibrary({
   const [isSaving, setIsSaving] = useState(false);
   const [isRestoringPresets, setIsRestoringPresets] = useState(false);
 
-  useEffect(() => {
-    if (!isModalOpen && !deleteConfirmId) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsModalOpen(false);
-        setDeleteConfirmId(null);
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [isModalOpen, deleteConfirmId]);
+  const editDialogRef = useRef<HTMLDivElement>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+  const closeEditModal = useCallback(() => setIsModalOpen(false), []);
+  const closeDeleteModal = useCallback(() => setDeleteConfirmId(null), []);
+
+  useDialogA11y(Boolean(isModalOpen && editingItem), closeEditModal, editDialogRef);
+  useDialogA11y(Boolean(deleteConfirmId), closeDeleteModal, deleteDialogRef);
 
   const filteredItems = items.filter(
     (i) =>
@@ -422,7 +419,7 @@ export function ItemLibrary({
                       <button
                         type="button"
                         onClick={() => setDeleteConfirmId(item.id)}
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                        className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                         aria-label={`Delete ${item.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
@@ -439,10 +436,12 @@ export function ItemLibrary({
       {/* Add / Edit Modal */}
       {isModalOpen && editingItem && (
         <div
+          ref={editDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="item-modal-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsModalOpen(false);
           }}
@@ -472,7 +471,10 @@ export function ItemLibrary({
             )}
 
             {modalError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2">
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2"
+              >
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{modalError}</span>
               </div>
@@ -481,7 +483,7 @@ export function ItemLibrary({
             <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
               <div>
                 <label htmlFor="item-modal-name" className={LABEL_CLS}>
-                  Item / Service Name <span className="text-rose-500">*</span>
+                  Item / Service Name <span className="text-rose-700">*</span>
                 </label>
                 <input
                   id="item-modal-name"
@@ -593,10 +595,12 @@ export function ItemLibrary({
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
         <div
+          ref={deleteDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-item-title"
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50 focus:outline-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDeleteConfirmId(null);
           }}

@@ -65,6 +65,17 @@ export async function PATCH(req: Request, context: RouteContext) {
       if (existing.billedInvoiceId) {
         throw new ApiError(409, 'conflict', 'Cannot edit a time entry that has already been billed.');
       }
+      if (
+        existing.startedAt &&
+        !existing.endedAt &&
+        (input.duration !== undefined || input.entryDate !== undefined)
+      ) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Stop the running timer before editing its duration or date.'
+        );
+      }
 
       const nextCur = input.currencyCode ?? (existing.currencyCode.trim().toUpperCase() || 'USD');
       const nextDuration =

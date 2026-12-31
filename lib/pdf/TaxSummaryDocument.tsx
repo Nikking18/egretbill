@@ -7,6 +7,7 @@ import type {
   TaxReadinessCheck,
   TaxSummaryPeriod,
 } from '../server/taxSummary';
+import { PDF_FONT_SANS, PDF_FONT_SERIF } from './fonts';
 
 export type TaxFilingProfile = 'us' | 'ca';
 
@@ -22,7 +23,7 @@ export interface TaxSummaryDocumentProps {
 
 const s = StyleSheet.create({
   page: {
-    fontFamily: 'NotoSans',
+    fontFamily: PDF_FONT_SANS,
     fontSize: 8.5,
     color: '#0D1912',
     paddingTop: 32,
@@ -47,7 +48,7 @@ const s = StyleSheet.create({
     marginBottom: 2,
   },
   title: {
-    fontFamily: 'NotoSerif',
+    fontFamily: PDF_FONT_SERIF,
     fontSize: 17,
     fontWeight: 700,
     color: '#112A1F',

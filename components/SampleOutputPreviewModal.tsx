@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   Archive,
   ArrowRight,
@@ -49,30 +50,26 @@ function SampleOutputPreviewDialog({
 }) {
   const [activeTab, setActiveTab] = useState<SamplePreviewTab>(initialTab);
   const [hubPromptOpen, setHubPromptOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y(true, onClose, dialogRef);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-
     return () => {
       document.body.style.overflow = prevOverflow;
-      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="sample-output-preview-title"
-      className="fixed inset-0 z-50 bg-[#0B1F16]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 bg-[#0B1F16]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto focus:outline-none"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -562,7 +562,11 @@ export function AutopilotClient() {
     }
   };
 
-  const handleResolveThread = async (threadId: string, resumeReminders: boolean) => {
+  const handleResolveThread = async (
+    threadId: string,
+    resumeReminders: boolean,
+    status: 'resolved' | 'open' = 'resolved'
+  ) => {
     setBusyKey(`thread:${threadId}`);
     setError(null);
     setNotice(null);
@@ -570,12 +574,16 @@ export function AutopilotClient() {
       const res = await fetch(`/api/v1/autopilot/inbox/${threadId}/resolve`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: 'resolved', resumeReminders }),
+        body: JSON.stringify({ status, resumeReminders }),
       });
       const body = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) throw new Error(body.message || 'Could not resolve thread.');
+      if (!res.ok) throw new Error(body.message || 'Could not update thread.');
       setNotice(
-        resumeReminders ? 'Thread resolved and reminders resumed.' : 'Thread marked resolved.'
+        status === 'open'
+          ? 'Thread reopened.'
+          : resumeReminders
+            ? 'Thread resolved and reminders resumed.'
+            : 'Thread marked resolved.'
       );
       triggerRefresh();
     } catch (err) {
@@ -1202,23 +1210,36 @@ export function AutopilotClient() {
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={busyKey === `thread:${t.id}`}
-                          onClick={() => void handleResolveThread(t.id, false)}
-                          className="rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50 transition-colors"
-                        >
-                          Resolve
-                        </button>
-                        {t.autoRemindersPaused && (
+                        {t.status === 'resolved' ? (
                           <button
                             type="button"
                             disabled={busyKey === `thread:${t.id}`}
-                            onClick={() => void handleResolveThread(t.id, true)}
-                            className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                            onClick={() => void handleResolveThread(t.id, false, 'open')}
+                            className="rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50 transition-colors"
                           >
-                            Resolve &amp; Resume Reminders
+                            Reopen
                           </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyKey === `thread:${t.id}`}
+                              onClick={() => void handleResolveThread(t.id, false, 'resolved')}
+                              className="rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50 transition-colors"
+                            >
+                              Resolve
+                            </button>
+                            {t.autoRemindersPaused && (
+                              <button
+                                type="button"
+                                disabled={busyKey === `thread:${t.id}`}
+                                onClick={() => void handleResolveThread(t.id, true, 'resolved')}
+                                className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                              >
+                                Resolve &amp; Resume Reminders
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

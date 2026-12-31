@@ -18,6 +18,7 @@ import { validateInvoiceStatusAndPayment } from '../../../../../lib/server/invoi
 import { toMinorUnits } from '../../../../../lib/server/money';
 import {
   computeNetPayableMu,
+  getActiveLateFeeAmountMu,
   recomputeInvoiceSettlement,
   sumInvoiceSettledAmounts,
 } from '../../../../../lib/server/payments';
@@ -161,9 +162,47 @@ export async function PUT(req: Request, context: RouteContext) {
 
       const verifiedClientId = await scoped.assertClientBelongsToOrg(input.clientId);
       const defaultProfile = await scoped.getDefaultProfile();
-      const encoded = encodeInvoiceWrite(input, {
+      const prevSnap = existing.invoice.issuerSnapshot;
+      const trackedLateFeeLineId =
+        prevSnap?.lateFeeAppliedAt && !prevSnap?.lateFeeWaivedAt && prevSnap?.lateFeeLineItemId
+          ? prevSnap.lateFeeLineItemId
+          : null;
+      const existingLateFeeLine = trackedLateFeeLineId
+        ? existing.lineItems.find((li) => li.id === trackedLateFeeLineId) ?? null
+        : null;
+      const previewCurrency = (input.currencyCode || existingCurrency).toUpperCase();
+
+      let matchedLateFeeIndex = -1;
+      if (trackedLateFeeLineId) {
+        matchedLateFeeIndex = input.lineItems.findIndex(
+          (li) => Boolean(li.id) && li.id === trackedLateFeeLineId
+        );
+        if (matchedLateFeeIndex === -1 && existingLateFeeLine) {
+          matchedLateFeeIndex = input.lineItems.findIndex(
+            (li) =>
+              !li.id &&
+              li.description === existingLateFeeLine.description &&
+              toMinorUnits(li.unitPrice, previewCurrency) === existingLateFeeLine.unitPriceMu &&
+              Boolean(li.taxable) === existingLateFeeLine.taxable
+          );
+        }
+      }
+      const lateFeeStillPresent = trackedLateFeeLineId !== null && matchedLateFeeIndex !== -1;
+      const lateFeeDeletedByUser = trackedLateFeeLineId !== null && !lateFeeStillPresent;
+      const normalizedInput =
+        lateFeeStillPresent && !input.lineItems[matchedLateFeeIndex]?.id
+          ? {
+              ...input,
+              lineItems: input.lineItems.map((li, idx) =>
+                idx === matchedLateFeeIndex ? { ...li, id: trackedLateFeeLineId! } : li
+              ),
+            }
+          : input;
+
+      const encoded = encodeInvoiceWrite(normalizedInput, {
         defaultProfile,
         verifiedClientId,
+        activeLateFeeLineItemId: lateFeeStillPresent ? trackedLateFeeLineId : null,
       });
 
       const targetCurrency =
@@ -171,7 +210,23 @@ export async function PUT(req: Request, context: RouteContext) {
       const requestedAmountPaidMu = toMinorUnits(input.amountPaid, targetCurrency);
       const nextGrandTotalMu = encoded.invoiceValues.grandTotalMu ?? 0;
       const nextWithholdingBps = encoded.invoiceValues.withholdingRateBps ?? 0;
-      const nextNetPayableMu = computeNetPayableMu(nextGrandTotalMu, nextWithholdingBps);
+      const activeLateFeeMu =
+        lateFeeStillPresent && matchedLateFeeIndex !== -1
+          ? (() => {
+              const li = encoded.lineItemValues[matchedLateFeeIndex];
+              if (!li) return 0;
+              return Math.max(
+                0,
+                Math.round(((li.quantityMilli ?? 1000) * (li.unitPriceMu ?? 0)) / 1000) -
+                  (li.discountMu ?? 0)
+              );
+            })()
+          : 0;
+      const nextNetPayableMu = computeNetPayableMu(
+        nextGrandTotalMu,
+        nextWithholdingBps,
+        activeLateFeeMu
+      );
       const ledgerExists = await hasLedgerRows(tx, ctx.organization.id, validId);
 
       let targetStatus = input.status;
@@ -185,6 +240,7 @@ export async function PUT(req: Request, context: RouteContext) {
           requestedStatus: input.status,
           grandTotalMu: nextGrandTotalMu,
           withholdingRateBps: nextWithholdingBps,
+          activeLateFeeMu,
           currentAmountPaidMu: existing.invoice.amountPaidMu,
           requestedAmountPaidMu,
         });
@@ -228,6 +284,7 @@ export async function PUT(req: Request, context: RouteContext) {
           requestedStatus: input.status,
           grandTotalMu: nextGrandTotalMu,
           withholdingRateBps: nextWithholdingBps,
+          activeLateFeeMu,
           currentAmountPaidMu: settledBeforeMu,
           requestedAmountPaidMu: bypassSettledRejection ? 0 : undefined,
         });
@@ -236,21 +293,55 @@ export async function PUT(req: Request, context: RouteContext) {
         targetBalanceDueMu = Math.max(0, nextNetPayableMu - settledBeforeMu);
       }
 
+      const approvalInvalidated =
+        existing.invoice.estimateApprovedAt != null &&
+        (haveLineItemsChanged(existing.lineItems, encoded.lineItemValues) ||
+          (encoded.invoiceValues.grandTotalMu ?? 0) !== existing.invoice.grandTotalMu ||
+          (encoded.invoiceValues.taxRateBps ?? 0) !== existing.invoice.taxRateBps ||
+          (encoded.invoiceValues.taxRatePpm ?? (encoded.invoiceValues.taxRateBps ?? 0) * 100) !==
+            (existing.invoice.taxRatePpm ?? existing.invoice.taxRateBps * 100) ||
+          (encoded.invoiceValues.discountType ?? 'flat') !== existing.invoice.discountType ||
+          (encoded.invoiceValues.discountValue ?? 0) !== existing.invoice.discountValue ||
+          (encoded.invoiceValues.shippingFeeMu ?? 0) !== existing.invoice.shippingFeeMu ||
+          (encoded.invoiceValues.withholdingRateBps ?? 0) !==
+            (existing.invoice.withholdingRateBps ?? 0) ||
+          (encoded.invoiceValues.depositRequiredMu ?? null) !==
+            (existing.invoice.depositRequiredMu ?? null) ||
+          targetCurrency !== existingCurrency ||
+          (encoded.invoiceValues.terms ?? '') !== (existing.invoice.terms ?? '') ||
+          (encoded.invoiceValues.notes ?? '') !== (existing.invoice.notes ?? '') ||
+          (encoded.invoiceValues.paymentLink ?? '') !== (existing.invoice.paymentLink ?? '') ||
+          (encoded.invoiceValues.issuerSnapshot?.documentType ?? 'invoice') !==
+            (existing.invoice.issuerSnapshot?.documentType ?? 'invoice') ||
+          (encoded.invoiceValues.issuerSnapshot?.agreementTitle ?? '') !==
+            (existing.invoice.issuerSnapshot?.agreementTitle ?? '') ||
+          (encoded.invoiceValues.issuerSnapshot?.agreementBody ?? '') !==
+            (existing.invoice.issuerSnapshot?.agreementBody ?? ''));
+
       // Preserve frozen issuer identity fields on already-issued invoices, and ALWAYS
       // preserve server-managed JSONB metadata so Builder edits never wipe them.
-      const prevSnap = existing.invoice.issuerSnapshot;
+      // If an approved estimate was invalidated, clear agreementAcceptedAt; if the user
+      // deleted an active late-fee line item, clear active late-fee applied metadata.
       const nextSnap = encoded.invoiceValues.issuerSnapshot;
       const serverManagedSnap = prevSnap
         ? {
             ...(prevSnap.progressDraw ? { progressDraw: prevSnap.progressDraw } : {}),
             ...(prevSnap.lateFeeRule ? { lateFeeRule: prevSnap.lateFeeRule } : {}),
-            ...(prevSnap.lateFeeAppliedAt ? { lateFeeAppliedAt: prevSnap.lateFeeAppliedAt } : {}),
-            ...(prevSnap.lateFeeLineItemId ? { lateFeeLineItemId: prevSnap.lateFeeLineItemId } : {}),
-            ...(typeof prevSnap.lateFeeAmountMu === 'number'
-              ? { lateFeeAmountMu: prevSnap.lateFeeAmountMu }
+            ...(!lateFeeDeletedByUser && prevSnap.lateFeeAppliedAt
+              ? { lateFeeAppliedAt: prevSnap.lateFeeAppliedAt }
+              : {}),
+            ...(!lateFeeDeletedByUser && prevSnap.lateFeeLineItemId
+              ? { lateFeeLineItemId: prevSnap.lateFeeLineItemId }
+              : {}),
+            ...(!lateFeeDeletedByUser &&
+            (activeLateFeeMu > 0 || typeof prevSnap.lateFeeAmountMu === 'number')
+              ? {
+                  lateFeeAmountMu:
+                    activeLateFeeMu > 0 ? activeLateFeeMu : prevSnap.lateFeeAmountMu,
+                }
               : {}),
             ...(prevSnap.lateFeeWaivedAt ? { lateFeeWaivedAt: prevSnap.lateFeeWaivedAt } : {}),
-            ...(prevSnap.agreementAcceptedAt
+            ...(!approvalInvalidated && prevSnap.agreementAcceptedAt
               ? { agreementAcceptedAt: prevSnap.agreementAcceptedAt }
               : {}),
           }
@@ -282,27 +373,6 @@ export async function PUT(req: Request, context: RouteContext) {
                 ...serverManagedSnap,
               }
             : nextSnap;
-
-      const approvalInvalidated =
-        existing.invoice.estimateApprovedAt != null &&
-        (haveLineItemsChanged(existing.lineItems, encoded.lineItemValues) ||
-          (encoded.invoiceValues.grandTotalMu ?? 0) !== existing.invoice.grandTotalMu ||
-          (encoded.invoiceValues.taxRateBps ?? 0) !== existing.invoice.taxRateBps ||
-          (encoded.invoiceValues.taxRatePpm ?? (encoded.invoiceValues.taxRateBps ?? 0) * 100) !==
-            (existing.invoice.taxRatePpm ?? existing.invoice.taxRateBps * 100) ||
-          (encoded.invoiceValues.discountType ?? 'flat') !== existing.invoice.discountType ||
-          (encoded.invoiceValues.discountValue ?? 0) !== existing.invoice.discountValue ||
-          (encoded.invoiceValues.shippingFeeMu ?? 0) !== existing.invoice.shippingFeeMu ||
-          (encoded.invoiceValues.withholdingRateBps ?? 0) !==
-            (existing.invoice.withholdingRateBps ?? 0) ||
-          (encoded.invoiceValues.depositRequiredMu ?? null) !==
-            (existing.invoice.depositRequiredMu ?? null) ||
-          targetCurrency !== existingCurrency ||
-          (encoded.invoiceValues.terms ?? '') !== (existing.invoice.terms ?? '') ||
-          (encoded.invoiceValues.notes ?? '') !== (existing.invoice.notes ?? '') ||
-          (encoded.invoiceValues.paymentLink ?? '') !== (existing.invoice.paymentLink ?? '') ||
-          (encoded.invoiceValues.issuerSnapshot?.documentType ?? 'invoice') !==
-            (existing.invoice.issuerSnapshot?.documentType ?? 'invoice'));
 
       const [updatedInv] = await tx
         .update(schema.invoices)
@@ -382,8 +452,11 @@ export async function PUT(req: Request, context: RouteContext) {
         newLines = await tx
           .insert(schema.invoiceLineItems)
           .values(
-            encoded.lineItemValues.map((li) => ({
+            encoded.lineItemValues.map((li, idx) => ({
               ...li,
+              ...(lateFeeStillPresent && idx === matchedLateFeeIndex && trackedLateFeeLineId
+                ? { id: trackedLateFeeLineId }
+                : {}),
               invoiceId: validId,
               organizationId: ctx.organization.id,
             }))
@@ -562,6 +635,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       }
 
       const currencyCode = existing.currencyCode.trim() || 'USD';
+      const activeLateFeeMu = getActiveLateFeeAmountMu(existing.issuerSnapshot);
       const ledgerExists = await hasLedgerRows(tx, ctx.organization.id, validId);
       let row: typeof schema.invoices.$inferSelect | undefined;
 
@@ -571,6 +645,7 @@ export async function PATCH(req: Request, context: RouteContext) {
           requestedStatus: input.status,
           grandTotalMu: existing.grandTotalMu,
           withholdingRateBps: existing.withholdingRateBps,
+          activeLateFeeMu,
           currentAmountPaidMu: existing.amountPaidMu,
           requestedAmountPaidMu:
             input.amountPaid !== undefined
@@ -609,7 +684,8 @@ export async function PATCH(req: Request, context: RouteContext) {
 
         const netPayableMu = computeNetPayableMu(
           existing.grandTotalMu,
-          existing.withholdingRateBps
+          existing.withholdingRateBps,
+          activeLateFeeMu
         );
         const settled = await sumInvoiceSettledAmounts(tx, ctx.organization.id, validId);
         if (input.status === 'Paid' && input.amountPaid !== undefined) {
@@ -627,6 +703,7 @@ export async function PATCH(req: Request, context: RouteContext) {
           requestedStatus: input.status,
           grandTotalMu: existing.grandTotalMu,
           withholdingRateBps: existing.withholdingRateBps,
+          activeLateFeeMu,
           currentAmountPaidMu: settled.totalSettledMu,
           requestedAmountPaidMu: undefined,
         });
@@ -785,6 +862,14 @@ export async function DELETE(req: Request, context: RouteContext) {
           403,
           'forbidden',
           'Members can only delete Draft invoices they created.'
+        );
+      }
+
+      if (await hasLedgerRows(tx, ctx.organization.id, validId)) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Draft invoices with recorded payments or credit notes cannot be deleted. Void the invoice instead to preserve your ledger.'
         );
       }
 

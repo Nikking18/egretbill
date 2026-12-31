@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { getEntitlements } from '../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../lib/server/db';
@@ -61,7 +61,15 @@ export async function GET(req: Request) {
       conds.push(lte(schema.timeEntries.entryDate, to));
     }
 
-    const [rows, allUnbilled, clients, invRows] = await Promise.all([
+    const nowDate = new Date();
+    const monthYear = nowDate.getUTCFullYear();
+    const monthNum = nowDate.getUTCMonth() + 1;
+    const monthStart = `${monthYear}-${String(monthNum).padStart(2, '0')}-01`;
+    const nextMonthYear = monthNum === 12 ? monthYear + 1 : monthYear;
+    const nextMonthNum = monthNum === 12 ? 1 : monthNum + 1;
+    const nextMonthStart = `${nextMonthYear}-${String(nextMonthNum).padStart(2, '0')}-01`;
+
+    const [rows, allUnbilled, clients, invRows, billedMonthRows] = await Promise.all([
       db
         .select()
         .from(schema.timeEntries)
@@ -86,6 +94,19 @@ export async function GET(req: Request) {
         .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
         .from(schema.invoices)
         .where(eq(schema.invoices.organizationId, ctx.organization.id)),
+      db
+        .select({
+          total: sql<number>`coalesce(sum(${schema.timeEntries.durationMinutes}), 0)::int`,
+        })
+        .from(schema.timeEntries)
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            isNotNull(schema.timeEntries.billedInvoiceId),
+            gte(schema.timeEntries.entryDate, monthStart),
+            lt(schema.timeEntries.entryDate, nextMonthStart)
+          )
+        ),
     ]);
 
     const clientMap = new Map(clients.map((c) => [c.id, c.name]));
@@ -121,9 +142,12 @@ export async function GET(req: Request) {
         entryIds: string[];
       }
     >();
+    const currencyMap = new Map<
+      string,
+      { currencyCode: string; minutes: number; amountMu: number }
+    >();
     const lastRateByClient: Record<string, { hourlyRate: number; currencyCode: string }> = {};
     let unbilledMinutes = 0;
-    let unbilledValueMu = 0;
 
     for (const r of allUnbilled) {
       const cc = r.currencyCode.trim().toUpperCase() || 'USD';
@@ -136,7 +160,14 @@ export async function GET(req: Request) {
       if (!r.isBillable || (r.startedAt && !r.endedAt) || r.durationMinutes <= 0) continue;
       const amtMu = computeTimeEntryAmountMu(r.durationMinutes, r.hourlyRateMu);
       unbilledMinutes += r.durationMinutes;
-      unbilledValueMu += amtMu;
+      const curBucket = currencyMap.get(cc) ?? {
+        currencyCode: cc,
+        minutes: 0,
+        amountMu: 0,
+      };
+      curBucket.minutes += r.durationMinutes;
+      curBucket.amountMu += amtMu;
+      currencyMap.set(cc, curBucket);
       if (r.clientId) {
         const key = `${r.clientId}::${cc}`;
         const bucket = groupMap.get(key) ?? {
@@ -159,26 +190,34 @@ export async function GET(req: Request) {
       amount: fromMinorUnits(b.amountMu, b.currencyCode),
     }));
 
-    const monthPrefix = new Date().toISOString().slice(0, 7);
-    let billedThisMonthMinutes = 0;
-    for (const r of rows) {
-      if (r.billedInvoiceId && r.entryDate.startsWith(monthPrefix)) {
-        billedThisMonthMinutes += r.durationMinutes;
-      }
-    }
+    const unbilledByCurrency = Array.from(currencyMap.values()).map((c) => ({
+      currencyCode: c.currencyCode,
+      minutes: c.minutes,
+      amountMu: c.amountMu,
+      amount: fromMinorUnits(c.amountMu, c.currencyCode),
+    }));
 
-    const primaryCurrency = unbilledByClient[0]?.currencyCode || serialized[0]?.currencyCode || 'USD';
+    const billedThisMonthMinutes = Number(billedMonthRows[0]?.total ?? 0);
+
+    const primaryCurrency =
+      unbilledByCurrency[0]?.currencyCode ||
+      unbilledByClient[0]?.currencyCode ||
+      serialized[0]?.currencyCode ||
+      'USD';
+    const primaryUnbilledValueMu = currencyMap.get(primaryCurrency)?.amountMu ?? 0;
 
     return jsonNoStore({
       entries: serialized,
       runningTimer,
       unbilledByClient,
+      unbilledByCurrency,
       lastRateByClient,
       summary: {
         unbilledMinutes,
-        unbilledValue: fromMinorUnits(unbilledValueMu, primaryCurrency),
+        unbilledValue: fromMinorUnits(primaryUnbilledValueMu, primaryCurrency),
         currencyCode: primaryCurrency,
         billedThisMonthMinutes,
+        unbilledByCurrency,
       },
     });
   } catch (err) {
