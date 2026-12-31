@@ -652,7 +652,7 @@ export async function sendTeamInviteEmail({
       from,
       to: email,
       subject: `${inviterName} invited you to ${organizationName} on EgretBill`,
-      text: `${inviterName} invited you to join "${organizationName}" on EgretBill as a ${role}.\n\nAccept your invitation (expires in 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can ignore this email.`,
+      text: `${inviterName} invited you to join "${organizationName}" on EgretBill as ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${role}.\n\nAccept your invitation (expires in 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can ignore this email.`,
       html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; color: #111827;">
         <h2 style="margin: 0 0 12px; font-size: 20px;">You&apos;re invited to ${safeOrg}</h2>

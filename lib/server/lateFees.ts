@@ -147,7 +147,7 @@ export function formatLateFeeTermsNotice(
   }
   const cc = normalizeCurrencyCode(rule.currencyCode) || fallbackCurrencyCode.trim().toUpperCase() || 'USD';
   const sym = CURRENCIES.find((c) => c.code === cc)?.symbol || '$';
-  const formatted = formatCurrency(fromMinorUnits(Math.max(0, Math.round(rule.value || 0)), cc), sym, cc);
+  const formatted = formatCurrency(fromMinorUnits(Math.max(0, Math.round(rule.value || 0)), cc), cc, sym);
   return `${label}: ${formatted} applies to unpaid balances ${days}+ days past due.`;
 }
 

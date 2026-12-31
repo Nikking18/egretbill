@@ -3837,7 +3837,7 @@ export function InvoiceBuilder({
       )}
 
       {/* Sticky Mobile Bottom Action Bar (< lg) */}
-      <div className="lg:hidden no-print fixed bottom-0 inset-x-0 z-30 bg-[#112A1F]/95 backdrop-blur border-t border-[rgba(203,224,210,0.16)] px-3 py-2 shadow-lg">
+      <div className="lg:hidden no-print fixed bottom-0 inset-x-0 z-30 bg-[#112A1F] border-t border-[rgba(203,224,210,0.16)] px-3 py-2 shadow-lg">
         {isGuestMode && (
           <p className="max-w-7xl mx-auto text-center font-mono text-[10px] leading-tight text-[#8EB29C] mb-1.5 truncate">
             <span className="sm:hidden">Guest PDF has watermark · Free account is clean</span>
