@@ -42,7 +42,6 @@ import {
   LocalDevObjectStorage,
   setObjectStorageForTests,
 } from '../server/storage';
-import { setStripeFetchForTests } from '../server/stripeConnect';
 import { DEFAULT_BUSINESS_PROFILE } from '../storage';
 import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
 
@@ -77,14 +76,9 @@ function uploadReq(
 describe('R2b Milestone 4: Payable Client Statements, Attachments & Estimate E-Signatures', () => {
   let dbHandle: TestDbHandle | null = null;
   const tempDirs: string[] = [];
-  const origStripeKey = process.env.STRIPE_SECRET_KEY;
-  const origStripeWebhook = process.env.STRIPE_WEBHOOK_SECRET;
 
   beforeEach(async () => {
     resetRateLimitStoreForTests();
-    setStripeFetchForTests(null);
-    delete process.env.STRIPE_SECRET_KEY;
-    delete process.env.STRIPE_WEBHOOK_SECRET;
     const dir = await mkdtemp(path.join(os.tmpdir(), 'fig-r2b-test-'));
     tempDirs.push(dir);
     setObjectStorageForTests(new LocalDevObjectStorage(dir));
@@ -92,13 +86,8 @@ describe('R2b Milestone 4: Payable Client Statements, Attachments & Estimate E-S
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    setStripeFetchForTests(null);
     setObjectStorageForTests(null);
     resetRateLimitStoreForTests();
-    if (origStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
-    else process.env.STRIPE_SECRET_KEY = origStripeKey;
-    if (origStripeWebhook === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
-    else process.env.STRIPE_WEBHOOK_SECRET = origStripeWebhook;
     if (dbHandle) {
       await dbHandle.close();
       dbHandle = null;
@@ -299,34 +288,32 @@ describe('R2b Milestone 4: Payable Client Statements, Attachments & Estimate E-S
     const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
     expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
 
-    // Statement checkout creates multi-invoice Stripe Connect Checkout Session (0% fee, no application_fee_amount)
-    const capturedBodies: string[] = [];
-    setStripeFetchForTests(async (_url, init) => {
-      const body = typeof init?.body === 'string' ? init.body : '';
-      capturedBodies.push(body);
-      return new Response(
-        JSON.stringify({ id: 'cs_stmt_usd', url: 'https://checkout.stripe.com/c/pay/cs_stmt_usd' }),
-        { status: 200 }
-      );
-    });
-    const chkRes = await STATEMENT_CHECKOUT_POST(
-      jsonReq(`http://localhost:3000/api/s/${tok1}/checkout`, 'POST', { currencyCode: 'USD' }),
+    // Direct Stripe Connect checkout is retired (410) while byo_link (0% fee) continues working
+    const retiredRes = await STATEMENT_CHECKOUT_POST(
+      jsonReq(`http://localhost:3000/api/s/${tok1}/checkout`, 'POST', {
+        currencyCode: 'USD',
+        provider: 'stripe_connect',
+      }),
       { params: Promise.resolve({ token: tok1 }) }
     );
-    expect(chkRes.status).toBe(200);
-    expect(await chkRes.json()).toMatchObject({
-      provider: 'stripe_connect',
-      feePercent: 0,
-      sessionId: 'cs_stmt_usd',
-    });
-    const chkParams = new URLSearchParams(capturedBodies[0]);
-    expect(chkParams.get('line_items[0][price_data][unit_amount]')).toBe('25000');
-    expect(chkParams.get('metadata[invoiceIdsCsv]')?.split(',').sort()).toEqual(
-      [usdOpen.id, usdPartial.id].sort()
-    );
-    expect(capturedBodies[0]).not.toContain('application_fee_amount');
+    expect(retiredRes.status).toBe(410);
+    expect((await retiredRes.json()).error).toBe('payment_method_retired');
 
-    // BYO fallback when provider='byo_link' for single invoice with paymentLink
+    // Default single-invoice statement checkout with paymentLink uses byo_link at 0% fee
+    const defaultByoRes = await STATEMENT_CHECKOUT_POST(
+      jsonReq(`http://localhost:3000/api/s/${tok1}/checkout`, 'POST', {
+        invoiceId: cadOpen.id,
+      }),
+      { params: Promise.resolve({ token: tok1 }) }
+    );
+    expect(defaultByoRes.status).toBe(200);
+    expect(await defaultByoRes.json()).toMatchObject({
+      provider: 'byo_link',
+      url: 'https://pay.example.com/cad',
+      feePercent: 0,
+    });
+
+    // Explicit BYO fallback when provider='byo_link' for single invoice with paymentLink
     const byoStmtRes = await STATEMENT_CHECKOUT_POST(
       jsonReq(`http://localhost:3000/api/s/${tok1}/checkout`, 'POST', {
         invoiceId: cadOpen.id,

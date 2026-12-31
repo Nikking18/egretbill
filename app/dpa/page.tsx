@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/dpa' },
 };
 
-const VERSION_LABEL = 'v2.0 — December 28, 2026';
+const VERSION_LABEL = 'v2.1 — December 31, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
 const SIGNED_DPA_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Signed%20DPA%20Request`;
 const ATTORNEY_NOTICE =
@@ -34,7 +34,7 @@ const SUB_PROCESSORS = [
   {
     name: 'Neon / Postgres',
     purpose: 'Managed relational database for optional signed-in cloud workspaces.',
-    data: 'Workspace profiles, invoices, line items, clients, invoice_attachments metadata, drawn/typed estimate e-signatures (estimateSignatureData), payments, credit_notes, recurring_schedules, delivery timestamps, audit_logs, and 6 RBAC roles (owner, admin, member, viewer, accountant, approver).',
+    data: 'Workspace profiles, invoices, line items, clients, invoice_attachments metadata, drawn/typed estimate e-signatures (estimateSignatureData), payments, credit_notes, recurring_schedules, expenses, time_entries, autopilot_policies, autopilot_jobs, inbound_drafts, ar_inbox_threads, ar_thread_messages, delivery timestamps, audit_logs, and 6 RBAC roles (owner, admin, member, viewer, accountant, approver).',
     location: 'United States / EU-compatible cloud region',
   },
   {
@@ -45,8 +45,8 @@ const SUB_PROCESSORS = [
   },
   {
     name: 'Vercel Blob / Cloudflare R2',
-    purpose: 'Private object storage for optional sanitized business logos, invoice_attachments, and cached PDF assets.',
-    data: 'Re-encoded, EXIF-stripped logo images, private invoice file attachments, and workspace-scoped private objects.',
+    purpose: 'Private object storage for optional sanitized business logos, invoice_attachments, private expense receipts, and cached PDF assets.',
+    data: 'Re-encoded, EXIF-stripped logo images, private invoice file attachments, private expense receipt uploads (magic-byte validated, 5 MB cap), and workspace-scoped private objects.',
     location: 'Global cloud storage',
   },
   {
@@ -56,10 +56,16 @@ const SUB_PROCESSORS = [
     location: 'United States / Global',
   },
   {
-    name: 'Upstash Redis',
-    purpose: 'Ephemeral rate limits, webhook replay deduplication, and daily guest download counters.',
-    data: 'Daily-rotating keyed HMAC-SHA256 IP hashes and short-lived TTL counters (no raw IPs).',
+    name: 'Upstash (Redis & QStash)',
+    purpose: 'Ephemeral rate limits, webhook replay deduplication, daily guest counters, and signed 10-minute Autopilot delayed-send queue.',
+    data: 'Daily-rotating keyed HMAC-SHA256 IP hashes, short-lived TTL counters (no raw IPs), and signed Autopilot job IDs.',
     location: 'Global cloud region',
+  },
+  {
+    name: 'Cloudflare Workers AI',
+    purpose: 'Optional Smart Paste and inbound email draft extraction triggered by signed-in users.',
+    data: 'Transient text submitted for extraction; Zero Data Retention / never used to train AI models.',
+    location: 'Global edge',
   },
   {
     name: 'Cloudflare Turnstile',
@@ -226,7 +232,9 @@ export default function DpaSecurityPage() {
             <p>
               We <strong>do not</strong> use customer invoices, line items, pricing, business profiles, logos, or client
               records to train, fine-tune, or evaluate any AI or machine-learning model, and we do not sell or share
-              invoice contents with third-party data brokers, advertisers, or analytics platforms.
+              invoice contents with third-party data brokers, advertisers, or analytics platforms. Optional Autopilot
+              Smart Paste and inbound email draft extraction triggered by signed-in users runs on Cloudflare Workers AI
+              configured for Zero Data Retention and zero model training.
             </p>
           </Section>
 

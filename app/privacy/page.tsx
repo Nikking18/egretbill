@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.egretbill.com/privacy' },
 };
 
-const VERSION_LABEL = 'v2.0 — December 28, 2026';
+const VERSION_LABEL = 'v2.1 — December 31, 2026';
 const SUPPORT_EMAIL = 'support@egretbill.com';
 const ATTORNEY_NOTICE =
   'Draft template prepared for operational clarity — have a qualified attorney review before relying on it for regulated markets (including German §5 DDG Impressum before Germany-targeted marketing).';
@@ -155,6 +155,13 @@ export default function PrivacyPolicyPage() {
                 payment records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">payments</code>),
                 credit notes (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">credit_notes</code>),
                 recurring schedules (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">recurring_schedules</code>),
+                expenses (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">expenses</code>),
+                optional time entries (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">time_entries</code>),
+                Autopilot records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">autopilot_policies</code>,{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">autopilot_jobs</code>,{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">inbound_drafts</code>,{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">ar_inbox_threads</code>, and{' '}
+                <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">ar_thread_messages</code>),
                 workspace <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">audit_logs</code>, and 6 RBAC roles).
               </li>
               <li>
@@ -162,15 +169,21 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 <strong>Vercel Blob / Cloudflare R2:</strong> private object storage for sanitized, EXIF-stripped business
-                logo images and invoice file attachments (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">invoice_attachments</code>).
+                logo images, invoice file attachments (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">invoice_attachments</code>),
+                and private uploaded expense receipt files (magic-byte validated, 5 MB cap, workspace-scoped).
               </li>
               <li>
                 <strong>Resend:</strong> transactional email delivery for direct client invoice emails and team
                 invitations.
               </li>
               <li>
-                <strong>Upstash:</strong> short-lived counters for daily guest download limits (daily-rotating anonymous
-                HMAC-SHA256 fingerprints only).
+                <strong>Upstash:</strong> both <strong>Upstash Redis</strong> (short-lived daily-rotating anonymous
+                HMAC-SHA256 guest download counters and rate limits) and <strong>Upstash QStash</strong> (signed
+                scheduling queue powering Autopilot&apos;s 10-minute cancel-before-send window).
+              </li>
+              <li>
+                <strong>Cloudflare Workers AI:</strong> used only when a signed-in user runs optional Smart Paste or
+                email-to-invoice draft extraction; configured for Zero Data Retention and never used to train AI models.
               </li>
               <li>
                 <strong>Cloudflare Turnstile:</strong> bot protection for guest PDF exports and sign-in requests.
@@ -247,6 +260,8 @@ export default function PrivacyPolicyPage() {
                 payment records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">payments</code>),
                 credit notes (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">credit_notes</code>),
                 recurring billing schedules (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">recurring_schedules</code>),
+                saved expenses, private uploaded expense receipts, optional time entries, Autopilot drafts and client
+                reply threads,
                 delivery/view status timestamps, workspace <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">audit_logs</code>,
                 6 RBAC team roles (Owner, Admin, Member, Viewer, Accountant, Approver), and monthly PDF usage counter.
               </li>
@@ -385,8 +400,11 @@ export default function PrivacyPolicyPage() {
               your client and invoice records and relies on vetted sub-processors including{' '}
               <strong>Clerk</strong> (authentication), <strong>Dodo Payments</strong> (Merchant of Record billing and
               global tax compliance), <strong>Neon</strong> (cloud Postgres), <strong>Vercel</strong> (hosting and
-              ephemeral PDF rendering), <strong>Vercel Blob / Cloudflare R2</strong> (sanitized logo storage),{' '}
-              <strong>Resend</strong> (transactional email), <strong>Upstash</strong> (short-lived HMAC counters), and{' '}
+              ephemeral PDF rendering), <strong>Vercel Blob / Cloudflare R2</strong> (sanitized logo, invoice attachment,
+              and expense receipt storage),{' '}
+              <strong>Resend</strong> (transactional email), <strong>Upstash Redis &amp; QStash</strong> (rate limits,
+              short-lived HMAC counters, and delayed Autopilot send queue), <strong>Cloudflare Workers AI</strong>{' '}
+              (optional Smart Paste and draft extraction with Zero Data Retention and zero model training), and{' '}
               <strong>Cloudflare Turnstile</strong> (bot protection). Private Guest Mode invoices remain in your
               browser, and ephemeral PDF rendering discards invoice payloads immediately after returning your file.
             </p>

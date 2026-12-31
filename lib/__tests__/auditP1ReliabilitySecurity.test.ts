@@ -31,13 +31,11 @@ import {
 import { GET as ITEMS_GET } from '../../app/api/v1/items/route';
 import { GET as ITEM_GET } from '../../app/api/v1/items/[id]/route';
 import { GET as LOGO_GET } from '../../app/api/v1/logo/route';
-import { POST as STRIPE_CONNECT_POST } from '../../app/api/v1/payments/connect/route';
 import { GET as PROFILE_GET } from '../../app/api/v1/profile/route';
 import { GET as TEAM_GET } from '../../app/api/v1/team/route';
 import { DELETE as INVITE_DELETE } from '../../app/api/v1/team/invitations/[id]/route';
 import { GET as WORKSPACE_GET } from '../../app/api/v1/workspace/route';
 import { POST as RESEND_WEBHOOK_POST } from '../../app/api/webhooks/resend/route';
-import { POST as STRIPE_WEBHOOK_POST } from '../../app/api/webhooks/stripe-connect/route';
 import { setBillingProviderForTests } from '../billing/dodo';
 import type { BillingProvider } from '../billing/provider';
 import {
@@ -1013,7 +1011,7 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       expect(MAX_RENDER_BODY_BYTES).toBe(3_500_000);
       expect(PDF_RENDER_TIMEOUT_MS).toBe(25_000);
 
-      // Oversized bodies rejected with 413 on approve (>260KB), checkout (>16KB), connect (>16KB)
+      // Oversized bodies rejected with 413 on approve (>260KB) and checkout (>16KB)
       const big20k = JSON.stringify({ provider: 'byo_link', pad: 'x'.repeat(20_000) });
       const big270k = JSON.stringify({ approverName: 'A', signatureType: 'typed', signatureData: 'x'.repeat(270_000) });
 
@@ -1056,12 +1054,6 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
         { params: Promise.resolve({ token: 'tok_cap_chk_12345678' }) }
       );
       expect(chkEmpty.status).toBe(200);
-
-      vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(ws);
-      const conn413 = await STRIPE_CONNECT_POST(
-        makeReq('http://localhost:3000/api/v1/payments/connect', 'POST', big20k)
-      );
-      expect(conn413.status).toBe(413);
     });
 
     it('enforces IP burst rate limits on webhook endpoints and explicit *:read permissions on GET routes', async () => {
@@ -1073,7 +1065,6 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       for (let i = 0; i < 300; i += 1) {
         await mem.increment(`rl:wh:dodo:${dailyIpHash('203.0.113.55')}`, 60);
         await mem.increment(`rl:wh:resend:${dailyIpHash('203.0.113.55')}`, 60);
-        await mem.increment(`rl:wh:stripe_connect:${dailyIpHash('203.0.113.55')}`, 60);
       }
 
       expect(
@@ -1087,16 +1078,6 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
         (
           await RESEND_WEBHOOK_POST(
             new Request('http://localhost:3000/api/webhooks/resend', { method: 'POST', headers })
-          )
-        ).status
-      ).toBe(429);
-      expect(
-        (
-          await STRIPE_WEBHOOK_POST(
-            new Request('http://localhost:3000/api/webhooks/stripe-connect', {
-              method: 'POST',
-              headers,
-            })
           )
         ).status
       ).toBe(429);
