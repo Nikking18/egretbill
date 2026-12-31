@@ -153,18 +153,27 @@ function isNegativeLineItem(line: string, rawTrimmed?: string): boolean {
   const lastOpenParen = line.lastIndexOf('(');
   if (
     lastOpenParen !== -1 &&
+    line.length - lastOpenParen <= 120 &&
     new RegExp(
       `\\(\\s*(?:${LEAD_SYM_PAT}\\s*\\d[\\d\\s\\u00A0\\u202F.,]*|\\d[\\d\\s\\u00A0\\u202F.,]*\\s*${TRAIL_CUR_PAT})\\s*\\)$`,
       'i'
-    ).test(line) &&
+    ).test(line.slice(lastOpenParen)) &&
     !/[x×@]/i.test(line.slice(lastOpenParen))
   ) {
     return true;
   }
-  // Refund/credit/discount line with dash separator before amount (e.g. "Credit - $75.00")
+  // Phrased refund/credit/discount/rebate/deduction/chargeback/reversal/credit-note lines with positive-looking amounts
+  // (preserves legitimate billable items like "Credit card processing fee: $25", "Discounted audit: $450", "Refundable deposit: $500")
+  if (
+    /^(?:(?:partial|full|service|downtime|goodwill|loyalty|volume|early[\s-]payment|promo(?:tional)?|billing|duplicate|account|store)\s+)*(?:refund|credit\s+(?:memo|note)|credit(?!\s+(?:card|check|report|score|monitoring|bureau|union|application|limit|repair)\b)|discount|rebate|deduction|chargeback|reversal|write[\s-]?off)\b/i.test(
+      line
+    )
+  ) {
+    return true;
+  }
   if (
     new RegExp(
-      `^(?:refund|credit|discount|rebate|deduction|chargeback|credit\\s+memo)\\s*[:\\-–—−]+\\s*(?:${LEAD_SYM_PAT}\\s*)?\\d`,
+      `\\b(?:refund|credit\\s+(?:memo|note)|rebate|deduction|chargeback|reversal|write[\\s-]?off)\\s*(?:\\([^)]{0,60}\\))?\\s*[:\\-–—−]+\\s*(?:${LEAD_SYM_PAT}\\s*)?\\d`,
       'i'
     ).test(line)
   ) {
@@ -182,6 +191,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
     '(\\d{1,2}(?:,\\d{2})*,\\d{3}(?:\\.\\d{1,2})?|\\d{1,3}(?:[\\s\\u00A0\\u202F]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
 
   for (const rawLine of lines) {
+    if (rawLine.length > 1000) continue;
     const rawTrimmed = rawLine.trim();
     if (!rawTrimmed) continue;
     // Strip bullet prefixes ("• ", "* ", "- ", "– ", "— ") ONLY when dash is followed by whitespace so "-2" / "-$150" stay intact
@@ -218,7 +228,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 1: "5 hrs @ $120/hr - Kitchen rewiring" or "5 hours at £95 - Consulting"
     const p1 = new RegExp(
-      `^${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?\\s*(?:[-–—:]\\s*(.+))?$`,
+      `^${qtyPat}(?:\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s*|\\s*)(?:@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit|mi|mile))?\\s*(?:[-–—:]\\s*(.+))?$`,
       'i'
     ).exec(line);
     if (p1) {
@@ -237,7 +247,7 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 
     // Pattern 2: "Logo design (3 x $150)" or "Consulting: 4 hours at $95/hr" or "Pipe repair, 2 hrs @ $110"
     const p2 = new RegExp(
-      `^(.{2,140}?)[,:(\\-–—]+\\s*${qtyPat}\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)?\\s*(?:x|×|@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit))?\\)?$`,
+      `^(.{2,140}?)[,:(\\-–—]+\\s*${qtyPat}(?:\\s*(hrs?|hours?|days?|units?|items?|sq\\.?\\s*ft|miles?|mi)\\s*|\\s*)(?:x|×|@|at)\\s*${moneySym}\\s*${amtPat}${trailSymOpt}(?:\\s*\\/\\s*(?:hr|hour|day|item|unit))?\\)?$`,
       'i'
     ).exec(line);
     if (p2) {
@@ -278,13 +288,15 @@ function parseLineItems(lines: string[]): SmartPasteLineItem[] {
 }
 
 export function parseSmartPasteText(rawText: string): SmartPasteResult {
-  const cleaned = stripControlChars(rawText.replace(/\r\n/g, '\n'));
+  const boundedRaw = rawText.length > 100_000 ? rawText.slice(0, 100_000) : rawText;
+  const cleaned = stripControlChars(boundedRaw.replace(/\r\n/g, '\n'));
   if (!cleaned) {
     return { lineItems: [], matchedFieldCount: 0 };
   }
 
   const lines = cleaned
     .split('\n')
+    .slice(0, 2500)
     .map((l) => l.trim())
     .filter(Boolean);
 
@@ -296,11 +308,26 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
   let taxRate: number | undefined;
   let paymentTerms: string | undefined;
 
-  // Email Header: "From: Sarah Chen <sarah@northstar.co>"
-  const fromAngleMatch = /^from\s*:\s*([^<\n]+?)\s*<\s*([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)\s*>/im.exec(cleaned);
-  if (fromAngleMatch) {
-    clientName = clampText(fromAngleMatch[1].replace(/^["']|["']$/g, ''), 120);
-    clientEmail = clampText(fromAngleMatch[2], 160);
+  // Email Header: "From: Sarah Chen <sarah@northstar.co>" (linear scan to avoid ReDoS on long whitespace)
+  for (const line of lines) {
+    const fromPrefix = /^from\s*:\s*/i.exec(line);
+    if (!fromPrefix) continue;
+    const rest = line.slice(fromPrefix[0].length);
+    const ltIdx = rest.indexOf('<');
+    if (ltIdx === -1) continue;
+    const gtIdx = rest.indexOf('>', ltIdx + 1);
+    if (gtIdx === -1) continue;
+    const rawName = rest.slice(0, ltIdx).trim();
+    const rawEmail = rest.slice(ltIdx + 1, gtIdx).trim();
+    if (
+      rawName &&
+      rawEmail.length <= 254 &&
+      /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(rawEmail)
+    ) {
+      clientName = clampText(rawName.replace(/^["']|["']$/g, ''), 120);
+      clientEmail = clampText(rawEmail, 160);
+      break;
+    }
   }
 
   // Explicit Client / Bill To label
@@ -333,7 +360,7 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
 
   // PO Number (preserves explicit "PO-" prefix like PO-4821 while keeping "PO #4821" as "4821")
   const poMatch =
-    /\b(?:(PO-[A-Za-z0-9\-/]*\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*[:\-]?|\s*:\s*|\s+-\s+|\s+)\s*([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i.exec(
+    /\b(?:(PO-[A-Za-z0-9\-/]*\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*(?:[:\-]\s*)?|\s*:\s*|\s+-\s+|\s+)([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i.exec(
       cleaned
     );
   if (poMatch) {
@@ -341,7 +368,7 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
   }
 
   // Tax Rate (supports 3-decimal rates and EU commas like 8.875%, 9.975%, 19,5%)
-  const taxMatch = /\b(?:sales\s*tax|tax|VAT|GST|HST|QST|PST)\s*[:@]?\s*(\d{1,2}(?:[.,]\d{1,3})?)\s*%/i.exec(cleaned);
+  const taxMatch = /\b(?:sales\s*tax|tax|VAT|GST|HST|QST|PST)\s*(?:[:@]\s*)?(\d{1,2}(?:[.,]\d{1,3})?)\s*%/i.exec(cleaned);
   if (taxMatch) {
     const parsedTax = Number(taxMatch[1].replace(',', '.'));
     if (Number.isFinite(parsedTax) && parsedTax >= 0 && parsedTax <= 100) {

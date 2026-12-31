@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
 import { getEntitlements, type Plan } from '../lib/entitlements';
+import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 import { useAuthBridge } from './AuthBridgeProvider';
 
@@ -443,6 +444,9 @@ export function TimeTrackerClient() {
     );
   }
 
+  const rateMinorDigits = currencyMinorDigits(formCurrency);
+  const rateStep = rateMinorDigits === 0 ? '1' : rateMinorDigits === 3 ? '0.001' : '0.01';
+
   return (
     <div className="space-y-6">
       <div>
@@ -650,7 +654,7 @@ export function TimeTrackerClient() {
                 <input
                   id="time-rate"
                   type="number"
-                  step="0.01"
+                  step={rateStep}
                   min="0"
                   value={formRate}
                   onChange={(e) => setFormRate(e.target.value)}
@@ -745,10 +749,10 @@ export function TimeTrackerClient() {
               return (
                 <div
                   key={key}
-                  className="bg-white border border-[#D4DFD7] rounded-xl p-4 flex items-center justify-between gap-3"
+                  className="bg-white border border-[#D4DFD7] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
                 >
-                  <div>
-                    <p className="text-sm font-bold text-[#0D1912]">{group.clientName}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[#0D1912] break-words">{group.clientName}</p>
                     <p className="text-xs font-mono text-[#4C6255] mt-0.5">
                       {fmtMinutes(group.totalMinutes)} ·{' '}
                       {formatCurrency(group.amount, group.currencyCode, symFor(group.currencyCode))}
@@ -758,7 +762,7 @@ export function TimeTrackerClient() {
                     type="button"
                     disabled={convertingKey === key}
                     onClick={() => void handleConvertGroup(group)}
-                    className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
                   >
                     <span>{convertingKey === key ? 'Creating...' : 'Turn into Invoice'}</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

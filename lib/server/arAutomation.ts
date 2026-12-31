@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
 import { calculateInvoiceTotals, formatCurrency } from '../calculations';
 import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { policyFor, renderInvoicePdf } from '../pdf/render';
@@ -414,6 +414,22 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
 
   const baseUrl = resolveAppBaseUrl();
   const sentTodayCache = new Map<string, number>();
+  const paidEffectivePlanCondition = and(
+    inArray(schema.organization.plan, ['pro', 'business']),
+    or(
+      eq(schema.organization.subscriptionStatus, 'active'),
+      and(
+        eq(schema.organization.subscriptionStatus, 'trialing'),
+        isNotNull(schema.organization.trialEndsAt),
+        gt(schema.organization.trialEndsAt, now)
+      ),
+      and(
+        eq(schema.organization.subscriptionStatus, 'past_due'),
+        isNotNull(schema.organization.gracePeriodEndsAt),
+        gt(schema.organization.gracePeriodEndsAt, now)
+      )
+    )!
+  )!;
 
   const getSentToday = async (orgId: string): Promise<number> => {
     const cached = sentTodayCache.get(orgId);
@@ -427,6 +443,8 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
   // =========================================================================
   // PART A — Automated Invoice Reminders (-3d, +1d, +7d, +14d)
   // =========================================================================
+  const minDueDateIso = addDaysIso(todayIso, -180);
+  const maxDueDateIso = addDaysIso(todayIso, 60);
   const reminderCandidates = await db
     .select({
       invoice: schema.invoices,
@@ -444,7 +462,14 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         gt(schema.invoices.balanceDueMu, 0),
         eq(schema.invoices.reminderEnabled, true),
         isNotNull(schema.invoices.dueDate),
+        gte(schema.invoices.dueDate, minDueDateIso),
+        lte(schema.invoices.dueDate, maxDueDateIso),
+        or(
+          isNull(schema.invoices.reminderSnoozedUntil),
+          lt(schema.invoices.reminderSnoozedUntil, todayIso)
+        ),
         eq(schema.organization.emailSendingPaused, false),
+        paidEffectivePlanCondition,
         sql`coalesce(trim(${schema.invoices.clientSnapshot}->>'email'), '') <> ''`,
         sql`coalesce(${schema.invoices.issuerSnapshot}->>'documentType', 'invoice') NOT IN ('quote', 'estimate')`
       )
@@ -714,16 +739,21 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
   // PART B — Recurring Invoices
   // =========================================================================
   const newlyFailedRecurringNotifIds = new Set<string>();
-  const dueSchedules = await db
+  const paidDueSchedules = await db
     .select({
       id: schema.recurringSchedules.id,
       organizationId: schema.recurringSchedules.organizationId,
     })
     .from(schema.recurringSchedules)
+    .innerJoin(
+      schema.organization,
+      eq(schema.recurringSchedules.organizationId, schema.organization.id)
+    )
     .where(
       and(
         eq(schema.recurringSchedules.active, true),
-        lte(schema.recurringSchedules.nextRunDate, todayIso)
+        lte(schema.recurringSchedules.nextRunDate, todayIso),
+        paidEffectivePlanCondition
       )
     )
     .orderBy(
@@ -731,6 +761,39 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       asc(schema.recurringSchedules.id)
     )
     .limit(MAX_AR_RECURRING_PER_RUN);
+
+  const remainingRecurringSlots = MAX_AR_RECURRING_PER_RUN - paidDueSchedules.length;
+  const freeDueSchedules =
+    remainingRecurringSlots > 0
+      ? await db
+          .select({
+            id: schema.recurringSchedules.id,
+            organizationId: schema.recurringSchedules.organizationId,
+          })
+          .from(schema.recurringSchedules)
+          .innerJoin(
+            schema.organization,
+            eq(schema.recurringSchedules.organizationId, schema.organization.id)
+          )
+          .where(
+            and(
+              eq(schema.recurringSchedules.active, true),
+              lte(schema.recurringSchedules.nextRunDate, todayIso),
+              not(paidEffectivePlanCondition),
+              sql`NOT EXISTS (
+                SELECT 1 FROM notifications n
+                WHERE n.dedupe_key = ('rec_plan_required:' || ${schema.recurringSchedules.id}::text || ':' || ${schema.recurringSchedules.nextRunDate}::text)
+              )`
+            )
+          )
+          .orderBy(
+            asc(schema.recurringSchedules.nextRunDate),
+            asc(schema.recurringSchedules.id)
+          )
+          .limit(remainingRecurringSlots)
+      : [];
+
+  const dueSchedules = [...paidDueSchedules, ...freeDueSchedules];
 
   for (const candidate of dueSchedules) {
     emptyResult.recurring.evaluated += 1;
@@ -814,6 +877,26 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         }
 
         const dueRunDate = sched.nextRunDate;
+        const effectivePlan = getEffectivePlan(org, now);
+        if (effectivePlan !== 'pro' && effectivePlan !== 'business') {
+          await tx
+            .insert(schema.notifications)
+            .values({
+              organizationId: org.id,
+              invoiceId: null,
+              channel: sched.autoSend ? 'email' : 'in_app',
+              eventType: 'recurring.invoice_generated',
+              recipient: '',
+              status: 'suppressed',
+              dedupeKey: `rec_plan_required:${sched.id}:${dueRunDate}`,
+              attempts: 1,
+              lastError: 'plan_required',
+              scheduledFor: now,
+            })
+            .onConflictDoNothing({ target: schema.notifications.dedupeKey });
+          return { kind: 'skipped' };
+        }
+
         const dedupeKey = `rec:${sched.id}:${dueRunDate}`;
 
         const [notif] = await tx
@@ -882,19 +965,6 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               status: 'suppressed',
               attempts: 1,
               lastError: 'invalid_source_invoice',
-            })
-            .where(eq(schema.notifications.id, notif.id));
-          return { kind: 'skipped' };
-        }
-
-        const effectivePlan = getEffectivePlan(org, now);
-        if (effectivePlan !== 'pro' && effectivePlan !== 'business') {
-          await tx
-            .update(schema.notifications)
-            .set({
-              status: 'suppressed',
-              attempts: 1,
-              lastError: 'plan_required',
             })
             .where(eq(schema.notifications.id, notif.id));
           return { kind: 'skipped' };
@@ -1539,6 +1609,17 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       continue;
     }
 
+    if (invWithItems.invoice.status !== 'Draft' || Boolean(invWithItems.invoice.sentAt)) {
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'suppressed',
+          lastError: 'already_sent_or_paid',
+        })
+        .where(eq(schema.notifications.id, reclaimed.id));
+      continue;
+    }
+
     // V14-02: Enforce Dual Approval check on retry before sending (Business plan only)
     if (getEffectivePlan(orgRow, now) === 'business') {
       const dualPolicy = parseDualApprovalPolicy(orgRow.metadata);
@@ -1678,7 +1759,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             sentAt: now,
             updatedAt: now,
           })
-          .where(eq(schema.invoices.id, invWithItems.invoice.id));
+          .where(
+            and(
+              eq(schema.invoices.id, invWithItems.invoice.id),
+              eq(schema.invoices.status, 'Draft'),
+              isNull(schema.invoices.sentAt)
+            )
+          );
 
         await tx
           .update(schema.notifications)

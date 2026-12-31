@@ -70,10 +70,29 @@ export function MigrationWizard({
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const dialogVisible = Boolean(isOpen && localData && localData.hasRealData);
-  const handleDialogClose = useCallback(() => {
-    if (step === 'importing' || step === 'success') return;
+  const [prevDialogVisible, setPrevDialogVisible] = useState(dialogVisible);
+  if (dialogVisible !== prevDialogVisible) {
+    setPrevDialogVisible(dialogVisible);
+    if (!dialogVisible && step === 'error') {
+      setStep('confirm');
+      setErrorMessage('');
+      setProgress(null);
+    }
+  }
+
+  const handleDismiss = useCallback(() => {
+    if (step === 'error') {
+      setStep('confirm');
+      setErrorMessage('');
+      setProgress(null);
+    }
     onDismiss();
   }, [step, onDismiss]);
+
+  const handleDialogClose = useCallback(() => {
+    if (step === 'importing' || step === 'success') return;
+    handleDismiss();
+  }, [step, handleDismiss]);
 
   useDialogA11y(dialogVisible, handleDialogClose, dialogRef);
 
@@ -198,7 +217,7 @@ export function MigrationWizard({
         {step !== 'importing' && step !== 'success' && (
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={handleDismiss}
             aria-label="Close"
             className="absolute top-4 right-4 text-slate-500 hover:text-slate-900 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
@@ -487,7 +506,7 @@ export function MigrationWizard({
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={onDismiss}
+                onClick={handleDismiss}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
               >
                 {t('btnCancel')}

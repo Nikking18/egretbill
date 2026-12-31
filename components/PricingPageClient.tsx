@@ -443,6 +443,7 @@ export function PricingPageClient() {
             >
               <button
                 type="button"
+                aria-pressed={interval === 'month'}
                 onClick={() => setInterval('month')}
                 className={`px-4 py-2 min-h-[44px] sm:min-h-[36px] rounded-lg transition-colors cursor-pointer ${
                   interval === 'month'
@@ -454,6 +455,7 @@ export function PricingPageClient() {
               </button>
               <button
                 type="button"
+                aria-pressed={interval === 'year'}
                 onClick={() => setInterval('year')}
                 className={`px-4 py-2 min-h-[44px] sm:min-h-[36px] rounded-lg transition-colors inline-flex items-center gap-2 cursor-pointer ${
                   interval === 'year'

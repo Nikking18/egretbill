@@ -91,11 +91,14 @@ export function ProgressDrawModal({
   const billedPct = summary ? summary.billedPercentBps / 100 : 0;
   const remainingPct = summary ? summary.remainingPercentBps / 100 : 100;
   const parsedPct = Number(percentInput);
+  const requestedBps = Math.round(parsedPct * 100);
   const validPct =
-    Number.isFinite(parsedPct) && parsedPct > 0 && parsedPct <= remainingPct;
+    Number.isFinite(parsedPct) && parsedPct >= 0.01 && requestedBps >= 1 && parsedPct <= remainingPct;
   const estimatedDrawMu =
     summary && validPct
-      ? Math.round((summary.quoteTotalMu * Math.round(parsedPct * 100)) / 10_000)
+      ? requestedBps === summary.remainingPercentBps
+        ? summary.remainingTotalMu
+        : Math.round((summary.quoteTotalMu * requestedBps) / 10_000)
       : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -147,8 +150,8 @@ export function ProgressDrawModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white border border-[#D4DFD7] rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E4ECE6] flex items-center justify-between gap-3">
+      <div className="bg-white border border-[#D4DFD7] rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="px-5 py-4 border-b border-[#E4ECE6] flex items-center justify-between gap-3 shrink-0">
           <div>
             <h2 id="progress-draw-title" className="text-base font-bold text-[#0D1912]">
               Create Progress Draw
@@ -168,7 +171,7 @@ export function ProgressDrawModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className="p-5 space-y-5 overflow-y-auto">
           {error && (
             <div
               role="alert"

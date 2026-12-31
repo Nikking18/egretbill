@@ -145,6 +145,59 @@ export async function claimNextAutopilotJobs(
   }));
 }
 
+async function cancelQueuedInboundDraft(
+  executor: Pick<AppDb, 'update'>,
+  params: {
+    organizationId: string;
+    job: typeof schema.autopilotJobs.$inferSelect;
+    now: Date;
+  }
+): Promise<void> {
+  if (params.job.jobType !== 'delayed_invoice_send') return;
+  const draftId =
+    typeof params.job.payloadJson.draftId === 'string'
+      ? params.job.payloadJson.draftId
+      : null;
+  if (!draftId) return;
+  await executor
+    .update(schema.inboundDrafts)
+    .set({ reviewStatus: 'cancelled', updatedAt: params.now })
+    .where(
+      and(
+        eq(schema.inboundDrafts.organizationId, params.organizationId),
+        eq(schema.inboundDrafts.id, draftId),
+        eq(schema.inboundDrafts.reviewStatus, 'auto_queued')
+      )
+    );
+}
+
+export type CancelAutopilotJobReason =
+  | 'cancelled'
+  | 'already_sent'
+  | 'in_progress'
+  | 'dead_letter'
+  | 'not_found';
+
+function mapNonQueuedStatusOutcome(
+  job: typeof schema.autopilotJobs.$inferSelect
+): {
+  cancelled: boolean;
+  alreadyExecuted: boolean;
+  reason: CancelAutopilotJobReason;
+  job: typeof schema.autopilotJobs.$inferSelect;
+} {
+  if (job.status === 'completed') {
+    return { cancelled: false, alreadyExecuted: true, reason: 'already_sent', job };
+  }
+  if (job.status === 'cancelled') {
+    return { cancelled: true, alreadyExecuted: false, reason: 'cancelled', job };
+  }
+  if (job.status === 'dead_letter') {
+    return { cancelled: false, alreadyExecuted: false, reason: 'dead_letter', job };
+  }
+  return { cancelled: false, alreadyExecuted: false, reason: 'in_progress', job };
+}
+
 export async function cancelQueuedAutopilotJob(
   db: AppDb,
   params: {
@@ -157,6 +210,7 @@ export async function cancelQueuedAutopilotJob(
 ): Promise<{
   cancelled: boolean;
   alreadyExecuted: boolean;
+  reason: CancelAutopilotJobReason;
   job: typeof schema.autopilotJobs.$inferSelect | null;
 }> {
   const now = params.now ?? new Date();
@@ -172,13 +226,10 @@ export async function cancelQueuedAutopilotJob(
     .limit(1);
 
   if (!existing) {
-    return { cancelled: false, alreadyExecuted: false, job: null };
+    return { cancelled: false, alreadyExecuted: false, reason: 'not_found', job: null };
   }
-  if (existing.status === 'completed') {
-    return { cancelled: false, alreadyExecuted: true, job: existing };
-  }
-  if (existing.status === 'cancelled') {
-    return { cancelled: true, alreadyExecuted: false, job: existing };
+  if (existing.status !== 'queued') {
+    return mapNonQueuedStatusOutcome(existing);
   }
 
   const [updated] = await db
@@ -198,7 +249,17 @@ export async function cancelQueuedAutopilotJob(
     .returning();
 
   if (!updated) {
-    return { cancelled: false, alreadyExecuted: true, job: existing };
+    const [latest] = await db
+      .select()
+      .from(schema.autopilotJobs)
+      .where(
+        and(
+          eq(schema.autopilotJobs.organizationId, params.organizationId),
+          eq(schema.autopilotJobs.id, params.jobId)
+        )
+      )
+      .limit(1);
+    return mapNonQueuedStatusOutcome(latest ?? existing);
   }
 
   if (updated.qstashMessageId) {
@@ -206,21 +267,11 @@ export async function cancelQueuedAutopilotJob(
   }
 
   await db.transaction(async (tx) => {
-    const draftId =
-      typeof updated.payloadJson.draftId === 'string'
-        ? updated.payloadJson.draftId
-        : null;
-    if (draftId) {
-      await tx
-        .update(schema.inboundDrafts)
-        .set({ reviewStatus: 'cancelled', updatedAt: now })
-        .where(
-          and(
-            eq(schema.inboundDrafts.organizationId, params.organizationId),
-            eq(schema.inboundDrafts.id, draftId)
-          )
-        );
-    }
+    await cancelQueuedInboundDraft(tx, {
+      organizationId: params.organizationId,
+      job: updated,
+      now,
+    });
 
     await tx
       .update(schema.agentActions)
@@ -248,7 +299,7 @@ export async function cancelQueuedAutopilotJob(
     );
   });
 
-  return { cancelled: true, alreadyExecuted: false, job: updated };
+  return { cancelled: true, alreadyExecuted: false, reason: 'cancelled', job: updated };
 }
 
 export async function executeAutopilotJob(
@@ -283,10 +334,32 @@ export async function executeAutopilotJob(
         scoped.getDefaultProfile(),
       ]);
       if (!record || record.invoice.voidedAt || record.invoice.status !== 'Draft') {
-        await db
-          .update(schema.autopilotJobs)
-          .set({ status: 'cancelled', completedAt: now, updatedAt: now })
-          .where(eq(schema.autopilotJobs.id, job.id));
+        await db.transaction(async (tx) => {
+          await tx
+            .update(schema.autopilotJobs)
+            .set({
+              status: 'cancelled',
+              leaseExpiresAt: null,
+              completedAt: now,
+              updatedAt: now,
+            })
+            .where(eq(schema.autopilotJobs.id, job.id));
+          await tx
+            .update(schema.agentActions)
+            .set({ status: 'cancelled' })
+            .where(
+              and(
+                eq(schema.agentActions.organizationId, org.id),
+                eq(schema.agentActions.entityId, job.id),
+                eq(schema.agentActions.status, 'queued')
+              )
+            );
+          await cancelQueuedInboundDraft(tx, {
+            organizationId: org.id,
+            job,
+            now,
+          });
+        });
         return { status: 'skipped' };
       }
 
@@ -313,6 +386,11 @@ export async function executeAutopilotJob(
                 eq(schema.agentActions.entityId, job.id)
               )
             );
+          await cancelQueuedInboundDraft(tx, {
+            organizationId: org.id,
+            job,
+            now,
+          });
           await writeAuditLog(
             {
               organizationId: org.id,
@@ -379,6 +457,11 @@ export async function executeAutopilotJob(
                 eq(schema.agentActions.entityId, job.id)
               )
             );
+          await cancelQueuedInboundDraft(tx, {
+            organizationId: org.id,
+            job,
+            now,
+          });
           await writeAuditLog(
             {
               organizationId: org.id,
@@ -438,6 +521,11 @@ export async function executeAutopilotJob(
                   eq(schema.agentActions.entityId, job.id)
                 )
               );
+            await cancelQueuedInboundDraft(tx, {
+              organizationId: org.id,
+              job,
+              now,
+            });
             await writeAuditLog(
               {
                 organizationId: org.id,
@@ -523,6 +611,11 @@ export async function executeAutopilotJob(
                 eq(schema.agentActions.entityId, job.id)
               )
             );
+          await cancelQueuedInboundDraft(tx, {
+            organizationId: org.id,
+            job,
+            now,
+          });
           await writeAuditLog(
             {
               organizationId: org.id,
@@ -633,15 +726,44 @@ export async function executeAutopilotJob(
   } catch (err) {
     const msg = err instanceof Error ? err.message.slice(0, 400) : String(err).slice(0, 400);
     const dead = job.attempts >= job.maxAttempts;
-    await db
-      .update(schema.autopilotJobs)
-      .set({
-        status: dead ? 'dead_letter' : 'queued',
-        leaseExpiresAt: null,
-        lastError: msg,
-        updatedAt: now,
-      })
-      .where(eq(schema.autopilotJobs.id, job.id));
+    if (dead) {
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.autopilotJobs)
+          .set({
+            status: 'dead_letter',
+            leaseExpiresAt: null,
+            lastError: msg,
+            updatedAt: now,
+          })
+          .where(eq(schema.autopilotJobs.id, job.id));
+        await tx
+          .update(schema.agentActions)
+          .set({ status: 'failed' })
+          .where(
+            and(
+              eq(schema.agentActions.organizationId, job.organizationId),
+              eq(schema.agentActions.entityId, job.id),
+              eq(schema.agentActions.status, 'queued')
+            )
+          );
+        await cancelQueuedInboundDraft(tx, {
+          organizationId: job.organizationId,
+          job,
+          now,
+        });
+      });
+    } else {
+      await db
+        .update(schema.autopilotJobs)
+        .set({
+          status: 'queued',
+          leaseExpiresAt: null,
+          lastError: msg,
+          updatedAt: now,
+        })
+        .where(eq(schema.autopilotJobs.id, job.id));
+    }
     return { status: dead ? 'dead_letter' : 'requeued' };
   }
 }

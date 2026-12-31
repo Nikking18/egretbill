@@ -983,6 +983,14 @@ export function InvoiceBuilder({
     if (!sanitizedClient) {
       errors.push('Client name is required.');
     }
+    if (
+      invoice.clientEmail &&
+      (/[\r\n\t\u0000-\u001F\u007F]/.test(invoice.clientEmail) ||
+        (invoice.clientEmail.trim() &&
+          !/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(invoice.clientEmail.trim())))
+    ) {
+      errors.push('Client email must be a single valid email address.');
+    }
     if (invoice.lineItems.length === 0) {
       errors.push('At least one line item is required.');
     }

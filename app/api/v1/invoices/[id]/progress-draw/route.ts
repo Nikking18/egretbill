@@ -36,7 +36,11 @@ export const dynamic = 'force-dynamic';
 type RouteContext = { params: Promise<{ id: string }> };
 
 const CreateProgressDrawSchema = z.object({
-  percent: z.number().finite().positive('Draw percentage must be greater than 0.').max(100),
+  percent: z
+    .number()
+    .finite()
+    .min(0.01, 'Draw percentage must be at least 0.01%.')
+    .max(100, 'Draw percentage cannot exceed 100%.'),
   label: z.string().trim().max(120).optional().default(''),
   dueDate: z
     .string()
@@ -193,6 +197,14 @@ export async function POST(req: Request, context: RouteContext) {
         drawIndex,
         label: input.label || undefined,
       });
+
+      if (source.grandTotalMu > 0 && computed.grandTotalMu <= 0) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Progress draw percentage is too small and rounds to zero. Increase the percentage to bill a non-zero amount.'
+        );
+      }
 
       const currencyCode = source.currencyCode.trim() || 'USD';
       const nextInvoiceNumber = await scoped.computeNextInvoiceNumber();

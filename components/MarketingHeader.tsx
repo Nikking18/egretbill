@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import { useAuthBridge } from './AuthBridgeProvider';
@@ -20,8 +20,22 @@ const NAV_LINKS = [
 
 export function MarketingHeader({ active }: MarketingHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const { data: authData, isPending: authPending } = useAuthBridge();
   const isSignedIn = !authPending && Boolean(authData?.user);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+        mobileToggleRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   return (
     <header className="no-print sticky top-0 z-30 bg-[#112A1F]/95 backdrop-blur-xs border-b border-[rgba(203,224,210,0.14)]">
@@ -82,6 +96,7 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
             </>
           )}
           <button
+            ref={mobileToggleRef}
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}

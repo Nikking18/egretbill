@@ -83,6 +83,7 @@ export function RecurringScheduleModal({
   const [nextRunDate, setNextRunDate] = useState<string>(() =>
     computeDefaultNextRunDate('monthly')
   );
+  const [nextRunDateDirty, setNextRunDateDirty] = useState<boolean>(false);
   const [endDate, setEndDate] = useState<string>('');
   const [maxRuns, setMaxRuns] = useState<string>('');
   const [autoSend, setAutoSend] = useState<boolean>(false);
@@ -99,6 +100,7 @@ export function RecurringScheduleModal({
     if (open) {
       setFrequency('monthly');
       setNextRunDate(computeDefaultNextRunDate('monthly'));
+      setNextRunDateDirty(false);
       setEndDate('');
       setMaxRuns('');
       setAutoSend(false);
@@ -168,7 +170,7 @@ export function RecurringScheduleModal({
   return (
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="recurring-modal-title"
@@ -176,8 +178,8 @@ export function RecurringScheduleModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 inline-flex items-center justify-center shrink-0">
               <CalendarClock className="w-4 h-4" aria-hidden="true" />
@@ -201,7 +203,7 @@ export function RecurringScheduleModal({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4 text-xs">
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4 text-xs overflow-y-auto">
           {!canSchedulePaid && (
             <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-950 space-y-2">
               <p className="font-semibold flex items-center gap-1.5">
@@ -261,7 +263,9 @@ export function RecurringScheduleModal({
               onChange={(e) => {
                 const nextFreq = e.target.value as RecurringFrequencyOption;
                 setFrequency(nextFreq);
-                setNextRunDate(computeDefaultNextRunDate(nextFreq));
+                if (!nextRunDateDirty) {
+                  setNextRunDate(computeDefaultNextRunDate(nextFreq));
+                }
               }}
               className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-3 py-2 text-xs focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
             >
@@ -283,7 +287,10 @@ export function RecurringScheduleModal({
               type="date"
               required
               value={nextRunDate}
-              onChange={(e) => setNextRunDate(e.target.value)}
+              onChange={(e) => {
+                setNextRunDate(e.target.value);
+                setNextRunDateDirty(true);
+              }}
               className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-3 py-2 text-xs tabular-nums focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
             />
           </div>

@@ -40,6 +40,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const category = searchParams.get('category')?.trim();
     const clientId = searchParams.get('clientId')?.trim();
+    const currency = searchParams.get('currency')?.trim().toUpperCase();
     const billableOnly = searchParams.get('billableOnly') === 'true';
     const q = searchParams.get('q')?.trim();
 
@@ -64,6 +65,9 @@ export async function GET(req: Request) {
     if (clientId && clientId !== 'all') {
       conditions.push(eq(schema.expenses.clientId, clientId));
     }
+    if (currency && currency !== 'ALL' && /^[A-Z]{3}$/.test(currency)) {
+      conditions.push(eq(schema.expenses.currencyCode, currency));
+    }
     if (billableOnly) {
       conditions.push(eq(schema.expenses.isBillable, true));
     }
@@ -77,7 +81,7 @@ export async function GET(req: Request) {
       if (searchCond) conditions.push(searchCond);
     }
 
-    const [rows, clients, invRows] = await Promise.all([
+    const [rows, clients, invRows, profileRows, distinctCurrencyRows] = await Promise.all([
       db
         .select()
         .from(schema.expenses)
@@ -92,13 +96,33 @@ export async function GET(req: Request) {
         .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
         .from(schema.invoices)
         .where(eq(schema.invoices.organizationId, ctx.organization.id)),
+      db
+        .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
+        .from(schema.businessProfiles)
+        .where(eq(schema.businessProfiles.organizationId, ctx.organization.id))
+        .limit(1),
+      db
+        .selectDistinct({ currencyCode: schema.expenses.currencyCode })
+        .from(schema.expenses)
+        .where(eq(schema.expenses.organizationId, ctx.organization.id)),
     ]);
 
     const clientMap = new Map(clients.map((c) => [c.id, c.name]));
     const invMap = new Map(invRows.map((i) => [i.id, i.invoiceNumber]));
+    const defaultCurrency =
+      profileRows[0]?.defaultCurrency?.trim().toUpperCase() || 'USD';
+    const availableCurrencies = Array.from(
+      new Set(
+        distinctCurrencyRows
+          .map((r) => r.currencyCode.trim().toUpperCase())
+          .filter(Boolean)
+      )
+    ).sort();
 
     return jsonNoStore({
       period,
+      defaultCurrency,
+      availableCurrencies,
       expenses: rows.map((r) =>
         serializeExpense(
           r,

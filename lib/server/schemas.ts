@@ -12,9 +12,8 @@ function isValidIsoCalendarDate(raw: string): boolean {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SINGLE_EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
-const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
+export const SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@[^\s@,;<>"'\\()]+\.[^\s@,;<>"'\\()]+$/;
+export const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
 
 export function sanitizeSafeUrl(
   raw: string | undefined | null,
@@ -130,11 +129,18 @@ export const ProfileUpdateSchema = z.object({
   ownerName: str(200),
   email: z
     .string()
-    .trim()
     .max(320)
     .optional()
     .default('')
-    .refine((v) => v === '' || EMAIL_RE.test(v), 'Invalid email address'),
+    .refine(
+      (v) => !CONTROL_CHARS_RE.test(v),
+      'Email cannot contain line breaks or control characters.'
+    )
+    .transform((v) => v.trim())
+    .refine(
+      (v) => v === '' || (v.length <= 254 && SINGLE_EMAIL_RE.test(v)),
+      'Invalid email address'
+    ),
   phone: str(60),
   website: WebsiteSchema,
   address: str(1000),
@@ -177,11 +183,18 @@ export const ClientWriteSchema = z.object({
   company: str(200),
   email: z
     .string()
-    .trim()
     .max(320)
     .optional()
     .default('')
-    .refine((v) => v === '' || EMAIL_RE.test(v), 'Invalid email address'),
+    .refine(
+      (v) => !CONTROL_CHARS_RE.test(v),
+      'Email cannot contain line breaks or control characters.'
+    )
+    .transform((v) => v.trim())
+    .refine(
+      (v) => v === '' || (v.length <= 254 && SINGLE_EMAIL_RE.test(v)),
+      'Invalid email address'
+    ),
   phone: str(60),
   taxId: str(80),
   address: str(1000),
@@ -242,7 +255,7 @@ export const InvoiceWriteSchema = z
       )
       .transform((v) => v.trim())
       .refine(
-        (v) => v === '' || SINGLE_EMAIL_RE.test(v),
+        (v) => v === '' || (v.length <= 254 && SINGLE_EMAIL_RE.test(v)),
         'Client email must be a valid single email address.'
       ),
     clientPhone: str(60),
@@ -348,10 +361,17 @@ export const EstimateApproveSchema = z
     signerTitle: z.string().trim().max(120).optional(),
     signerEmail: z
       .string()
-      .trim()
       .max(320)
       .optional()
-      .refine((v) => !v || EMAIL_RE.test(v), 'Invalid signer email address'),
+      .refine(
+        (v) => v === undefined || !CONTROL_CHARS_RE.test(v),
+        'Signer email cannot contain line breaks or control characters.'
+      )
+      .transform((v) => (v === undefined ? undefined : v.trim()))
+      .refine(
+        (v) => !v || (v.length <= 254 && SINGLE_EMAIL_RE.test(v)),
+        'Invalid signer email address'
+      ),
     agreementAccepted: z.boolean().optional(),
     expectedUpdatedAt: z.string().trim().max(64).optional(),
   })
