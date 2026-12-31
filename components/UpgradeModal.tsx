@@ -260,6 +260,7 @@ export function UpgradeModal({
             >
               <button
                 type="button"
+                aria-pressed={interval === 'month'}
                 onClick={() => setInterval('month')}
                 className={`px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
                   interval === 'month'
@@ -271,6 +272,7 @@ export function UpgradeModal({
               </button>
               <button
                 type="button"
+                aria-pressed={interval === 'year'}
                 onClick={() => setInterval('year')}
                 className={`px-3.5 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                   interval === 'year'

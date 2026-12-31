@@ -1638,14 +1638,22 @@ export function ArDashboardPanel() {
                             {item.active ? 'Active' : 'Paused'}
                           </span>
                           {item.lastRunStatus === 'failed' && (
-                            <span
-                              role="status"
-                              title={item.lastRunError || 'Last automated run failed'}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 border border-rose-200 text-rose-800"
-                            >
-                              <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                              <span>Last run failed</span>
-                            </span>
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                role="status"
+                                aria-label={`Last run failed: ${item.lastRunError || 'Last automated run failed'}`}
+                                title={item.lastRunError || 'Last automated run failed'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 border border-rose-200 text-rose-800"
+                              >
+                                <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>Last run failed</span>
+                              </span>
+                              {item.lastRunError && (
+                                <p className="text-[11px] text-rose-800 whitespace-normal max-w-[220px] leading-snug">
+                                  {item.lastRunError}
+                                </p>
+                              )}
+                            </div>
                           )}
                         </div>
                       </td>

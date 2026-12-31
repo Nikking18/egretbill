@@ -88,6 +88,20 @@ export async function POST(
           )
         );
 
+      // Release any billable expenses linked to this invoice so they can be re-billed
+      await tx
+        .update(schema.expenses)
+        .set({
+          rebilledInvoiceId: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.rebilledInvoiceId, validId)
+          )
+        );
+
       await writeAuditLog(
         {
           organizationId: ctx.organization.id,

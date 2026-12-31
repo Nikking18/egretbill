@@ -19,6 +19,7 @@ import {
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatCurrency } from '../lib/calculations';
 import { getEntitlements, type Plan } from '../lib/entitlements';
+import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 import { useAuthBridge } from './AuthBridgeProvider';
 
@@ -75,6 +76,7 @@ export function ExpensesClient() {
   const { data: authData, isPending: authPending } = useAuthBridge();
   const [taxYear, setTaxYear] = useState<number>(() => new Date().getFullYear());
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [currencyFilter, setCurrencyFilter] = useState('all');
   const [billableOnly, setBillableOnly] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -83,6 +85,8 @@ export function ExpensesClient() {
   const [entitledChecked, setEntitledChecked] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [summaryByCurrency, setSummaryByCurrency] = useState<Record<string, ExpenseSummary>>({});
+  const [defaultCurrency, setDefaultCurrency] = useState('USD');
+  const [availableCurrencies, setAvailableCurrencies] = useState<string[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -128,6 +132,7 @@ export function ExpensesClient() {
     try {
       const qs = new URLSearchParams({ taxYear: String(taxYear), regime: 'calendar' });
       if (categoryFilter !== 'all') qs.set('category', categoryFilter);
+      if (currencyFilter !== 'all') qs.set('currency', currencyFilter);
       if (billableOnly) qs.set('billableOnly', 'true');
       if (search.trim()) qs.set('q', search.trim());
 
@@ -147,9 +152,17 @@ export function ExpensesClient() {
       const expJson = (await expRes.json()) as {
         expenses?: ExpenseItem[];
         summaryByCurrency?: Record<string, ExpenseSummary>;
+        defaultCurrency?: string;
+        availableCurrencies?: string[];
       };
       setExpenses(expJson.expenses ?? []);
       setSummaryByCurrency(expJson.summaryByCurrency ?? {});
+      if (expJson.defaultCurrency) setDefaultCurrency(expJson.defaultCurrency);
+      if (Array.isArray(expJson.availableCurrencies)) {
+        setAvailableCurrencies(expJson.availableCurrencies);
+      } else if (currencyFilter === 'all') {
+        setAvailableCurrencies(Object.keys(expJson.summaryByCurrency ?? {}).sort());
+      }
       if (cliRes.ok) {
         const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
         setClients(cJson.clients ?? []);
@@ -159,7 +172,7 @@ export function ExpensesClient() {
     } finally {
       setLoading(false);
     }
-  }, [authData?.user, planLocked, taxYear, categoryFilter, billableOnly, search]);
+  }, [authData?.user, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, search]);
 
   useEffect(() => {
     if (authPending || !authData?.user) return;
@@ -193,6 +206,7 @@ export function ExpensesClient() {
 
         const qs = new URLSearchParams({ taxYear: String(taxYear), regime: 'calendar' });
         if (categoryFilter !== 'all') qs.set('category', categoryFilter);
+        if (currencyFilter !== 'all') qs.set('currency', currencyFilter);
         if (billableOnly) qs.set('billableOnly', 'true');
         if (search.trim()) qs.set('q', search.trim());
 
@@ -212,12 +226,20 @@ export function ExpensesClient() {
         const expJson = (await expRes.json()) as {
           expenses?: ExpenseItem[];
           summaryByCurrency?: Record<string, ExpenseSummary>;
+          defaultCurrency?: string;
+          availableCurrencies?: string[];
         };
         if (!active) return;
         setPlanLocked(false);
         setError(null);
         setExpenses(expJson.expenses ?? []);
         setSummaryByCurrency(expJson.summaryByCurrency ?? {});
+        if (expJson.defaultCurrency) setDefaultCurrency(expJson.defaultCurrency);
+        if (Array.isArray(expJson.availableCurrencies)) {
+          setAvailableCurrencies(expJson.availableCurrencies);
+        } else if (currencyFilter === 'all') {
+          setAvailableCurrencies(Object.keys(expJson.summaryByCurrency ?? {}).sort());
+        }
         if (cliRes.ok) {
           const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
           if (active) setClients(cJson.clients ?? []);
@@ -232,15 +254,54 @@ export function ExpensesClient() {
     return () => {
       active = false;
     };
-  }, [authPending, authData?.user, entitledChecked, planLocked, taxYear, categoryFilter, billableOnly, search]);
+  }, [authPending, authData?.user, entitledChecked, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, search]);
+
+  const summaryEntries = useMemo(
+    () => Object.values(summaryByCurrency),
+    [summaryByCurrency]
+  );
 
   const primarySummary = useMemo(() => {
-    const entries = Object.values(summaryByCurrency);
-    if (entries.length === 0) {
-      return { currencyCode: 'USD', count: 0, total: 0, tax: 0, billableUnbilledCount: 0, billableUnbilled: 0, receiptCount: 0 };
+    if (summaryEntries.length === 0) {
+      return {
+        currencyCode: currencyFilter !== 'all' ? currencyFilter : defaultCurrency || 'USD',
+        count: 0,
+        total: 0,
+        tax: 0,
+        billableUnbilledCount: 0,
+        billableUnbilled: 0,
+        receiptCount: 0,
+      };
     }
-    return entries.sort((a, b) => b.total - a.total)[0];
-  }, [summaryByCurrency]);
+    if (currencyFilter !== 'all' && summaryByCurrency[currencyFilter]) {
+      return summaryByCurrency[currencyFilter];
+    }
+    if (summaryByCurrency[defaultCurrency]) {
+      return summaryByCurrency[defaultCurrency];
+    }
+    if (summaryByCurrency.USD) {
+      return summaryByCurrency.USD;
+    }
+    return [...summaryEntries].sort(
+      (a, b) => b.count - a.count || a.currencyCode.localeCompare(b.currencyCode)
+    )[0];
+  }, [summaryEntries, summaryByCurrency, currencyFilter, defaultCurrency]);
+
+  const secondarySummaries = useMemo(
+    () =>
+      summaryEntries
+        .filter((s) => s.currencyCode !== primarySummary.currencyCode)
+        .sort((a, b) => b.count - a.count || a.currencyCode.localeCompare(b.currencyCode)),
+    [summaryEntries, primarySummary.currencyCode]
+  );
+
+  const totalReceiptCount = useMemo(
+    () => summaryEntries.reduce((acc, s) => acc + s.receiptCount, 0),
+    [summaryEntries]
+  );
+
+  const formMinorDigits = currencyMinorDigits(formCurrency);
+  const formAmountStep = formMinorDigits === 0 ? '1' : formMinorDigits === 3 ? '0.001' : '0.01';
 
   const openAddModal = () => {
     setEditing(null);
@@ -498,6 +559,21 @@ export function ExpensesClient() {
           <p className="text-[11px] text-[#4A5D52] mt-0.5">
             {primarySummary.count} {primarySummary.count === 1 ? 'expense' : 'expenses'} logged
           </p>
+          {secondarySummaries.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {secondarySummaries.map((s) => (
+                <button
+                  key={s.currencyCode}
+                  type="button"
+                  onClick={() => setCurrencyFilter(s.currencyCode)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] text-[10.5px] font-mono font-semibold text-[#0D1912] cursor-pointer"
+                >
+                  <span>+ {formatCurrency(s.total, s.currencyCode, symFor(s.currencyCode))}</span>
+                  <span className="text-[#4A5D52]">({s.currencyCode})</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
@@ -513,15 +589,38 @@ export function ExpensesClient() {
           <p className="text-[11px] text-[#4A5D52] mt-0.5">
             {primarySummary.billableUnbilledCount} ready to invoice
           </p>
+          {secondarySummaries.some((s) => s.billableUnbilledCount > 0) && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {secondarySummaries
+                .filter((s) => s.billableUnbilledCount > 0)
+                .map((s) => (
+                  <button
+                    key={s.currencyCode}
+                    type="button"
+                    onClick={() => setCurrencyFilter(s.currencyCode)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E8F8DC] hover:bg-[#D5F2BF] border border-[#DCE6DF] text-[10.5px] font-mono font-semibold text-[#112A1F] cursor-pointer"
+                  >
+                    <span>
+                      + {formatCurrency(s.billableUnbilled, s.currencyCode, symFor(s.currencyCode))}
+                    </span>
+                    <span>({s.currencyCode})</span>
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
         <div className="bg-white border border-[#D4DFD7] rounded-2xl p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
             Receipts Attached
           </p>
           <p className="text-2xl font-bold font-mono tabular-nums text-[#0D1912] mt-1">
-            {primarySummary.receiptCount}
+            {totalReceiptCount}
           </p>
-          <p className="text-[11px] text-[#4A5D52] mt-0.5">PDF, PNG, JPG &amp; WebP</p>
+          <p className="text-[11px] text-[#4A5D52] mt-0.5">
+            {summaryEntries.length > 1
+              ? `Across ${summaryEntries.length} currencies · PDF, PNG, JPG & WebP`
+              : 'PDF, PNG, JPG & WebP'}
+          </p>
         </div>
       </div>
 
@@ -573,6 +672,28 @@ export function ExpensesClient() {
             </option>
           ))}
         </select>
+        {(availableCurrencies.length > 1 || currencyFilter !== 'all') && (
+          <select
+            aria-label="Filter by currency"
+            value={currencyFilter}
+            onChange={(e) => setCurrencyFilter(e.target.value)}
+            className="rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+          >
+            <option value="all">All Currencies</option>
+            {Array.from(
+              new Set([
+                ...availableCurrencies,
+                ...(currencyFilter !== 'all' ? [currencyFilter] : []),
+              ])
+            )
+              .sort()
+              .map((cc) => (
+                <option key={cc} value={cc}>
+                  {cc}
+                </option>
+              ))}
+          </select>
+        )}
         <label className="inline-flex items-center gap-2 px-2 py-1 font-semibold text-[#0D1912] cursor-pointer">
           <input
             type="checkbox"
@@ -822,8 +943,8 @@ export function ExpensesClient() {
             if (e.target === e.currentTarget) setModalOpen(false);
           }}
         >
-          <div className="w-full max-w-lg bg-white border border-[#DCE6DF] rounded-2xl shadow-xl overflow-hidden">
-            <div className="px-5 py-4 bg-[#F5F8F5] border-b border-[#DCE6DF] flex items-center justify-between">
+          <div className="w-full max-w-lg bg-white border border-[#DCE6DF] rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh]">
+            <div className="px-5 py-4 bg-[#F5F8F5] border-b border-[#DCE6DF] flex items-center justify-between shrink-0">
               <h2 id="expense-modal-title" className="text-sm font-bold text-[#112A1F]">
                 {editing ? 'Edit Expense' : 'Add Expense'}
               </h2>
@@ -836,7 +957,7 @@ export function ExpensesClient() {
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
-            <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-3.5 text-xs">
+            <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-3.5 text-xs overflow-y-auto">
               {modalError && (
                 <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                   {modalError}
@@ -875,8 +996,8 @@ export function ExpensesClient() {
                   <input
                     id="exp-amount"
                     type="number"
-                    step="0.01"
-                    min="0.01"
+                    step={formAmountStep}
+                    min={formAmountStep}
                     required
                     value={formAmount}
                     onChange={(e) => setFormAmount(e.target.value)}
@@ -888,7 +1009,7 @@ export function ExpensesClient() {
                   <input
                     id="exp-tax"
                     type="number"
-                    step="0.01"
+                    step={formAmountStep}
                     min="0"
                     value={formTax}
                     onChange={(e) => setFormTax(e.target.value)}

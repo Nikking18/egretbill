@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Cookie } from 'lucide-react';
 
@@ -41,6 +41,15 @@ function applyGtagConsent(choice: ConsentChoice) {
   }
 }
 
+function persistAndApplyConsent(choice: ConsentChoice) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, choice);
+  } catch {
+    // Ignore storage errors
+  }
+  applyGtagConsent(choice);
+}
+
 export function CookiePreferencesButton({
   label = 'Cookie preferences',
   className = '',
@@ -65,6 +74,10 @@ export function CookiePreferencesButton({
 
 export function ConsentBanner() {
   const [open, setOpen] = useState(false);
+  const bannerRef = useRef<HTMLElement>(null);
+  const declineBtnRef = useRef<HTMLButtonElement>(null);
+  const shouldFocusOnOpenRef = useRef(false);
+  const reopenOpenerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     try {
@@ -78,36 +91,64 @@ export function ConsentBanner() {
       // Ignore storage access errors in locked-down browsers
     }
 
-    const handleReopen = () => setOpen(true);
+    const handleReopen = () => {
+      reopenOpenerRef.current =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body &&
+        document.activeElement !== document.documentElement
+          ? document.activeElement
+          : null;
+      shouldFocusOnOpenRef.current = true;
+      setOpen(true);
+    };
     window.addEventListener('fi:open-cookie-consent', handleReopen);
     return () => window.removeEventListener('fi:open-cookie-consent', handleReopen);
   }, []);
 
   useEffect(() => {
     if (!open) return;
+    if (shouldFocusOnOpenRef.current) {
+      shouldFocusOnOpenRef.current = false;
+      declineBtnRef.current?.focus({ preventScroll: true });
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        handleChoice('denied');
+        persistAndApplyConsent('denied');
+        const opener = reopenOpenerRef.current;
+        reopenOpenerRef.current = null;
+        setOpen(false);
+        if (
+          opener &&
+          opener.isConnected &&
+          bannerRef.current?.contains(document.activeElement)
+        ) {
+          opener.focus({ preventScroll: true });
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [open]);
 
   function handleChoice(choice: ConsentChoice) {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, choice);
-    } catch {
-      // Ignore storage errors
-    }
-    applyGtagConsent(choice);
+    persistAndApplyConsent(choice);
+    const opener = reopenOpenerRef.current;
+    reopenOpenerRef.current = null;
     setOpen(false);
+    if (
+      opener &&
+      opener.isConnected &&
+      bannerRef.current?.contains(document.activeElement)
+    ) {
+      opener.focus({ preventScroll: true });
+    }
   }
 
   if (!open) return null;
 
   return (
     <aside
+      ref={bannerRef}
       role="dialog"
       aria-modal="false"
       aria-live="polite"
@@ -141,6 +182,7 @@ export function ConsentBanner() {
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button
+              ref={declineBtnRef}
               type="button"
               onClick={() => handleChoice('denied')}
               className="min-h-[38px] rounded-lg border border-slate-800 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 transition-colors cursor-pointer"

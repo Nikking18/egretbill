@@ -106,6 +106,8 @@ export function SavedInvoices({
   const [snoozingId, setSnoozingId] = useState<string | null>(null);
   const [waivingLateFeeId, setWaivingLateFeeId] = useState<string | null>(null);
   const [openMenuInvoiceId, setOpenMenuInvoiceId] = useState<string | null>(null);
+  const menuTriggerRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const returnFocusElRef = useRef<HTMLElement | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const deleteDialogRef = useRef<HTMLDivElement | null>(null);
   const closeDeleteConfirm = useCallback(() => setDeleteConfirmId(null), []);
@@ -114,6 +116,25 @@ export function SavedInvoices({
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
   const [recurringInvoiceId, setRecurringInvoiceId] = useState<string | null>(null);
   const [drawQuoteInvoice, setDrawQuoteInvoice] = useState<Invoice | null>(null);
+
+  const anyMenuModalOpen = Boolean(
+    deleteConfirmId || sendTargetInvoice || recurringInvoiceId || drawQuoteInvoice
+  );
+  const wasMenuModalOpenRef = useRef(false);
+  useEffect(() => {
+    if (anyMenuModalOpen) {
+      wasMenuModalOpenRef.current = true;
+      return;
+    }
+    if (wasMenuModalOpenRef.current) {
+      wasMenuModalOpenRef.current = false;
+      const target = returnFocusElRef.current;
+      returnFocusElRef.current = null;
+      if (target && target.isConnected) {
+        target.focus({ preventScroll: true });
+      }
+    }
+  }, [anyMenuModalOpen]);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [approvalOverrides, setApprovalOverrides] = useState<
@@ -370,7 +391,11 @@ export function SavedInvoices({
   useEffect(() => {
     if (!openMenuInvoiceId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenuInvoiceId(null);
+      if (e.key === 'Escape') {
+        const trigger = menuTriggerRefs.current.get(openMenuInvoiceId);
+        setOpenMenuInvoiceId(null);
+        trigger?.focus({ preventScroll: true });
+      }
     };
     const onClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1455,6 +1480,10 @@ export function SavedInvoices({
                           {!isReadOnlyViewer && (
                             <div className="relative" data-row-menu>
                               <button
+                                ref={(el) => {
+                                  if (el) menuTriggerRefs.current.set(inv.id, el);
+                                  else menuTriggerRefs.current.delete(inv.id);
+                                }}
                                 type="button"
                                 aria-haspopup="menu"
                                 aria-expanded={openMenuInvoiceId === inv.id}
@@ -1510,6 +1539,8 @@ export function SavedInvoices({
                                           type="button"
                                           role="menuitem"
                                           onClick={() => {
+                                            returnFocusElRef.current =
+                                              menuTriggerRefs.current.get(inv.id) ?? null;
                                             setOpenMenuInvoiceId(null);
                                             setDrawQuoteInvoice(inv);
                                           }}
@@ -1544,6 +1575,8 @@ export function SavedInvoices({
                                         type="button"
                                         role="menuitem"
                                         onClick={() => {
+                                          returnFocusElRef.current =
+                                            menuTriggerRefs.current.get(inv.id) ?? null;
                                           setOpenMenuInvoiceId(null);
                                           setRecurringInvoiceId(inv.id);
                                         }}
@@ -1603,6 +1636,8 @@ export function SavedInvoices({
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
+                                      returnFocusElRef.current =
+                                        menuTriggerRefs.current.get(inv.id) ?? null;
                                       setOpenMenuInvoiceId(null);
                                       setDeleteConfirmId(inv.id);
                                     }}

@@ -58,11 +58,12 @@ export function PublicEstimateApproveCard({
   const [signerEmail, setSignerEmail] = useState<string>('');
   const [mode, setMode] = useState<'typed' | 'drawn'>('typed');
   const [hasDrawn, setHasDrawn] = useState<boolean>(false);
-  const [isDrawing, setIsDrawing] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isDrawingRef = useRef<boolean>(false);
+  const submittingRef = useRef<boolean>(false);
 
   const label = documentType === 'quote' ? 'Quote' : 'Estimate';
 
@@ -133,18 +134,22 @@ export function PublicEstimateApproveCard({
     if (!ctx) return;
     canvas.setPointerCapture(e.pointerId);
     const { x, y } = getCanvasPoint(e);
+    ctx.fillStyle = '#112A1F';
     ctx.strokeStyle = '#112A1F';
     ctx.lineWidth = 2.2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
+    ctx.arc(x, y, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
     ctx.moveTo(x, y);
-    setIsDrawing(true);
+    isDrawingRef.current = true;
     setHasDrawn(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
+    if (!isDrawingRef.current) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -155,12 +160,19 @@ export function PublicEstimateApproveCard({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
+    if (!isDrawingRef.current) return;
     const canvas = canvasRef.current;
     if (canvas && canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
     }
-    setIsDrawing(false);
+    isDrawingRef.current = false;
+  };
+
+  const switchMode = (nextMode: 'typed' | 'drawn') => {
+    if (nextMode === mode) return;
+    isDrawingRef.current = false;
+    setHasDrawn(false);
+    setMode(nextMode);
   };
 
   const clearCanvas = () => {
@@ -169,11 +181,13 @@ export function PublicEstimateApproveCard({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    isDrawingRef.current = false;
     setHasDrawn(false);
   };
 
   const handleApprove = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const trimmedName = approverName.trim();
     if (!trimmedName) {
       setError('Please enter your full name to approve.');
@@ -195,6 +209,7 @@ export function PublicEstimateApproveCard({
       signatureDataPayload = trimmedName;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -234,6 +249,7 @@ export function PublicEstimateApproveCard({
         err instanceof Error ? err.message : `Unable to approve ${label.toLowerCase()} right now.`
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -265,7 +281,7 @@ export function PublicEstimateApproveCard({
             type="button"
             role="tab"
             aria-selected={mode === 'typed'}
-            onClick={() => setMode('typed')}
+            onClick={() => switchMode('typed')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
               mode === 'typed'
                 ? 'bg-white text-slate-900 shadow-2xs'
@@ -279,7 +295,7 @@ export function PublicEstimateApproveCard({
             type="button"
             role="tab"
             aria-selected={mode === 'drawn'}
-            onClick={() => setMode('drawn')}
+            onClick={() => switchMode('drawn')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
               mode === 'drawn'
                 ? 'bg-white text-slate-900 shadow-2xs'

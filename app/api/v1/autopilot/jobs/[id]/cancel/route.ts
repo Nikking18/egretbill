@@ -35,13 +35,25 @@ export async function POST(
     if (!res.job) {
       throw new ApiError(404, 'not_found', 'Scheduled autopilot job not found.');
     }
-    if (res.alreadyExecuted) {
+    if (!res.cancelled) {
+      const messageByReason = {
+        already_sent:
+          'This email was already sent after the 10-minute cancel window closed.',
+        in_progress:
+          'This scheduled email is currently being sent and can no longer be cancelled.',
+        dead_letter:
+          'This scheduled email failed to send and was not delivered.',
+        cancelled: 'Scheduled send cancelled before delivery.',
+        not_found: 'Scheduled autopilot job not found.',
+      } as const;
       return jsonNoStore(
         {
           cancelled: false,
-          alreadyExecuted: true,
+          alreadyExecuted: res.alreadyExecuted,
+          status: res.job.status,
+          reason: res.reason,
           job: res.job,
-          message: 'This email was already sent after the 10-minute cancel window closed.',
+          message: messageByReason[res.reason],
         },
         409
       );
@@ -50,6 +62,8 @@ export async function POST(
     return jsonNoStore({
       cancelled: true,
       alreadyExecuted: false,
+      status: res.job.status,
+      reason: res.reason,
       job: res.job,
       message: 'Scheduled send cancelled before delivery.',
     });

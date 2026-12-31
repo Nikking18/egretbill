@@ -15,12 +15,11 @@ import {
 import { clientIp, dailyIpHash } from '../../../../../lib/server/ip';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
+import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../lib/server/schemas';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: Request) {
   try {
@@ -43,12 +42,18 @@ export async function POST(req: Request) {
       );
     }
 
-    const targetEmail = (profile.email || '').trim().toLowerCase();
-    if (!targetEmail || !EMAIL_RE.test(targetEmail)) {
+    const rawEmail = profile.email || '';
+    const targetEmail = rawEmail.trim().toLowerCase();
+    if (
+      !targetEmail ||
+      CONTROL_CHARS_RE.test(rawEmail) ||
+      targetEmail.length > 254 ||
+      !SINGLE_EMAIL_RE.test(targetEmail)
+    ) {
       throw new ApiError(
         400,
         'validation_error',
-        'Please save a valid business email in Business Settings before verifying it.'
+        'Please save a valid single business email in Business Settings before verifying it.'
       );
     }
 

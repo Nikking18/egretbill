@@ -189,7 +189,7 @@ export function computeProgressDrawLineItems(params: {
   const sourceNetSubtotalMu = Math.max(0, sourceQuote.subtotalMu - sourceQuote.discountTotalMu);
   let rawSourceTaxableGrossMu = Math.max(0, sourceQuote.taxableSubtotalMu);
   if (isInclusive && rawSourceTaxableGrossMu > 0) {
-    if (secondaryRate > 0 && primaryRate > 0) {
+    if (secondaryRate > 0) {
       const combinedTaxMu = Math.round(
         sourceQuote.taxableSubtotalMu * (totalInclusiveRatePct / 100)
       );
@@ -203,10 +203,6 @@ export function computeProgressDrawLineItems(params: {
           rawSourceTaxableGrossMu = sourceNetSubtotalMu;
         }
       }
-    } else if (secondaryRate > 0) {
-      rawSourceTaxableGrossMu = Math.round(
-        sourceQuote.taxableSubtotalMu * (1 + secondaryRate / 100)
-      );
     } else {
       rawSourceTaxableGrossMu = sourceQuote.taxableSubtotalMu + Math.max(0, sourceQuote.taxTotalMu);
     }
@@ -225,7 +221,7 @@ export function computeProgressDrawLineItems(params: {
       const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
       let taxableGross = Math.max(0, d.taxableSubtotalMu);
       if (isInclusive && taxableGross > 0) {
-        if (secondaryRate > 0 && primaryRate > 0) {
+        if (secondaryRate > 0) {
           taxableGross += Math.round(taxableGross * (totalInclusiveRatePct / 100));
           if (net - taxableGross === 1) {
             const netIfAllTaxable =

@@ -60,6 +60,8 @@ interface BusinessSettingsProps {
 const INPUT_CLS =
   'w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-3 py-2 text-xs focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10';
 const LABEL_CLS = 'block text-[11px] font-semibold text-slate-600 mb-1.5';
+const SINGLE_EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const EMAIL_CONTROL_CHARS_RE = /[\r\n\t\u0000-\u001F\u007F]/;
 
 export function BusinessSettings({
   profile,
@@ -82,6 +84,9 @@ export function BusinessSettings({
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [reviewLinkUrl, setReviewLinkUrl] = useState<string>('');
   const [reviewLinkDirty, setReviewLinkDirty] = useState<boolean>(false);
+  const [verifyingEmail, setVerifyingEmail] = useState<boolean>(false);
+  const [verifyFeedback, setVerifyFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [verifiedEmailOverride, setVerifiedEmailOverride] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clearDialogRef = useRef<HTMLDivElement>(null);
   const closeClearConfirm = useCallback(() => setShowClearConfirm(false), []);
@@ -248,11 +253,13 @@ export function BusinessSettings({
     setNotification(null);
 
     if (formData.email?.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(formData.email.trim())) {
+      if (
+        EMAIL_CONTROL_CHARS_RE.test(formData.email) ||
+        !SINGLE_EMAIL_RE.test(formData.email.trim())
+      ) {
         setNotification({
           type: 'error',
-          message: 'Please enter a valid email address (e.g. hello@company.com).',
+          message: 'Please enter a valid single email address (e.g. hello@company.com).',
         });
         return;
       }
@@ -307,6 +314,75 @@ export function BusinessSettings({
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleVerifyReplyToEmail = async () => {
+    const rawEmail = formData.email || '';
+    const trimmedEmail = rawEmail.trim();
+    setVerifyFeedback(null);
+    if (!trimmedEmail || EMAIL_CONTROL_CHARS_RE.test(rawEmail) || !SINGLE_EMAIL_RE.test(trimmedEmail)) {
+      setVerifyFeedback({
+        kind: 'err',
+        text: 'Please enter a valid single email address before verifying.',
+      });
+      return;
+    }
+
+    setVerifyingEmail(true);
+    try {
+      if (trimmedEmail.toLowerCase() !== (profile.email || '').trim().toLowerCase()) {
+        if (!formData.name.trim()) {
+          setVerifyFeedback({
+            kind: 'err',
+            text: 'Please enter a Business Name and save settings before verifying your email.',
+          });
+          return;
+        }
+        await onSaveProfile(formData);
+      }
+
+      const res = await fetch('/api/v1/profile/verify-email', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        verified?: boolean;
+        email?: string;
+        message?: string;
+      };
+      if (!res.ok) {
+        setVerifyFeedback({
+          kind: 'err',
+          text: data.message || 'Could not send verification email.',
+        });
+        return;
+      }
+
+      if (data.verified) {
+        const verifiedAddr = (data.email || trimmedEmail).toLowerCase();
+        setVerifiedEmailOverride(verifiedAddr);
+        setFormData((prev) => ({ ...prev, emailVerified: true }));
+        setVerifyFeedback({
+          kind: 'ok',
+          text: 'Business Reply-To email verified!',
+        });
+      } else {
+        setVerifyFeedback({
+          kind: 'ok',
+          text: `Verification link sent to ${data.email || trimmedEmail}. Click the link in your inbox to verify.`,
+        });
+      }
+    } catch (err) {
+      setVerifyFeedback({
+        kind: 'err',
+        text:
+          err instanceof RepoError
+            ? err.userMessage
+            : 'Network error while requesting Reply-To verification. Please try again.',
+      });
+    } finally {
+      setVerifyingEmail(false);
     }
   };
 
@@ -625,24 +701,45 @@ export function BusinessSettings({
                   <label htmlFor="settings-business-email" className="text-[11px] font-semibold text-slate-600">
                     Email Address
                   </label>
-                  {mode === 'cloud' && formData.email && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                        profile.emailVerified
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-slate-100 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {profile.emailVerified ? (
-                        <>
-                          <Check className="w-2.5 h-2.5" />
-                          <span>Verified Reply-To</span>
-                        </>
-                      ) : (
-                        <span>Unverified</span>
-                      )}
-                    </span>
-                  )}
+                  {mode === 'cloud' && formData.email && (() => {
+                    const isVerified = Boolean(
+                      (profile.emailVerified &&
+                        formData.email.trim().toLowerCase() ===
+                          (profile.email || '').trim().toLowerCase()) ||
+                        (verifiedEmailOverride &&
+                          verifiedEmailOverride === formData.email.trim().toLowerCase())
+                    );
+                    return (
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            isVerified
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {isVerified ? (
+                            <>
+                              <Check className="w-2.5 h-2.5" />
+                              <span>Verified Reply-To</span>
+                            </>
+                          ) : (
+                            <span>Unverified</span>
+                          )}
+                        </span>
+                        {canEditOrgSettings && !isVerified && (
+                          <button
+                            type="button"
+                            disabled={verifyingEmail || isSaving}
+                            onClick={() => void handleVerifyReplyToEmail()}
+                            className="px-2 py-0.5 rounded-md bg-amber-900 hover:bg-amber-800 text-white text-[10px] font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                          >
+                            {verifyingEmail ? 'Sending...' : 'Verify Reply-To Email'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <input
                   id="settings-business-email"
@@ -650,10 +747,25 @@ export function BusinessSettings({
                   type="email"
                   autoComplete="email"
                   value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, email: e.target.value });
+                    setVerifyFeedback(null);
+                  }}
                   placeholder="hello@acme.example"
                   className={INPUT_CLS}
                 />
+                {verifyFeedback && (
+                  <p
+                    role={verifyFeedback.kind === 'err' ? 'alert' : 'status'}
+                    className={`mt-1.5 text-[11px] rounded-lg px-2.5 py-1.5 border ${
+                      verifyFeedback.kind === 'err'
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    {verifyFeedback.text}
+                  </p>
+                )}
               </div>
 
               <div>
