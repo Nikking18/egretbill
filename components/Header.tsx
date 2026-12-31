@@ -108,6 +108,17 @@ export function Header({
   }, []);
 
   useEffect(() => {
+    const container = tabsNavRef.current;
+    if (container) {
+      const activeEl = container.querySelector<HTMLElement>('[aria-current="page"]');
+      if (activeEl) {
+        activeEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+      }
+    }
+    updateTabsScrollState();
+  }, [activeTab, updateTabsScrollState]);
+
+  useEffect(() => {
     updateTabsScrollState();
     window.addEventListener('resize', updateTabsScrollState);
     const el = tabsNavRef.current;
@@ -364,7 +375,7 @@ export function Header({
           {canScrollRight && (
             <div
               aria-hidden="true"
-              className="pointer-events-none sm:hidden absolute right-0 top-0 bottom-0 w-6 flex items-center justify-end pr-0.5 z-10"
+              className="pointer-events-none sm:hidden absolute right-0 top-0 bottom-0 w-9 bg-gradient-to-l from-[#112A1F] via-[#112A1F]/90 to-transparent flex items-center justify-end pr-1 z-10"
             >
               <ChevronRight className="w-3.5 h-3.5 text-[#8EB29C]" />
             </div>

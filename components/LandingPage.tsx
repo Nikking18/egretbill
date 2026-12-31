@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Compass,
   CreditCard,
+  Eye,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -26,6 +27,7 @@ import { BrandMark } from './BrandMark';
 import { HeroLiveInvoiceSheet } from './HeroLiveInvoiceSheet';
 import { HOME_FAQS } from './HomeSeoOverview';
 import { MarketingHeader } from './MarketingHeader';
+import { SampleOutputPreviewModal } from './SampleOutputPreviewModal';
 import { SiteFooter } from './SiteFooter';
 import {
   getActivePromoCodeSnapshot,
@@ -155,6 +157,7 @@ function formatUsdWhole(val: number): string {
 
 export function LandingPage() {
   const [annualVolume, setAnnualVolume] = useState(60000);
+  const [showSamplePreview, setShowSamplePreview] = useState(false);
 
   const storedPromoCode = useSyncExternalStore(
     subscribePromoChange,
@@ -206,6 +209,14 @@ export function LandingPage() {
                   <Play className="w-3.5 h-3.5 text-[#9FE870] fill-[#9FE870]" aria-hidden="true" />
                   <span>Take 30s Tour</span>
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowSamplePreview(true)}
+                  className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 h-12 rounded-full bg-transparent hover:bg-white/5 text-[#CBE0D2] hover:text-white text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-[#9FE870]"
+                >
+                  <Eye className="w-4 h-4 text-[#9FE870]" aria-hidden="true" />
+                  <span>Preview Sample Output</span>
+                </button>
               </div>
               {activePromo && (
                 <p className="mt-3 font-mono text-[11px] text-[#9FE870]">
@@ -817,6 +828,10 @@ export function LandingPage() {
       </main>
 
       <SiteFooter />
+      <SampleOutputPreviewModal
+        open={showSamplePreview}
+        onClose={() => setShowSamplePreview(false)}
+      />
     </div>
   );
 }

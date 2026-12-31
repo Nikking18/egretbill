@@ -25,12 +25,16 @@ import { FeedbackWidget } from './FeedbackWidget';
 import { SiteFooter } from './SiteFooter';
 import { VoltAppSidebar, WorkspaceMiniFooter } from './VoltAppNav';
 import { useAutoBackupScheduler } from '../hooks/useAutoBackupScheduler';
-import { useRepository } from '../hooks/useRepository';
+import {
+  hasClientSessionHint as getClientSessionHintSnapshot,
+  useRepository,
+} from '../hooks/useRepository';
 import { useTranslation } from '../lib/i18n/LanguageContext';
 import {
   getTourSeenServerSnapshot,
   hasSeenProductTour,
   shouldAutoLaunchMandatoryTour,
+  shouldAutoLaunchTour,
   snoozeProductTour,
   startProductTour,
   subscribeTourSeen,
@@ -77,30 +81,6 @@ function persistPrivacyAck(): void {
 
 function subscribeClientSessionHint(): () => void {
   return () => {};
-}
-
-function getClientSessionHintSnapshot(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    for (let i = 0; i < window.sessionStorage.length; i += 1) {
-      const key = window.sessionStorage.key(i);
-      if (key && key.startsWith('egretbill_ws_meta_')) {
-        return true;
-      }
-    }
-  } catch {
-    /* sessionStorage blocked */
-  }
-  try {
-    const cookieMatch = /(?:^|;\s*)__client_uat=([^;]+)/.exec(document.cookie || '');
-    const rawUat = cookieMatch?.[1]?.trim();
-    if (rawUat && rawUat !== '0') {
-      return true;
-    }
-  } catch {
-    /* cookie read blocked */
-  }
-  return false;
 }
 
 function getClientSessionHintServerSnapshot(): boolean {
@@ -252,7 +232,7 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
     }
   }, [ws]);
 
-  // Auto-launch the guided tour for `/?tour=1` deep-links and every new user (desktop & mobile)
+  // Auto-launch the guided tour for `/?tour=1` deep-links, or for first-time desktop visitors on the builder tab
   useEffect(() => {
     if (hasAutoLaunchedTourRef.current || !hasCurrentInvoice || ws.workspaceError) return;
     const params = new URLSearchParams(window.location.search);
@@ -262,14 +242,28 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
       const nextSearch = params.toString();
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
       window.history.replaceState(null, '', nextUrl);
+      hasAutoLaunchedTourRef.current = true;
+      autoLaunchTimerRef.current = window.setTimeout(() => {
+        autoLaunchTimerRef.current = null;
+        handleStartTourRef.current();
+      }, 450);
+      return;
     }
-    if (!isDeepLinkTour && !shouldAutoLaunchMandatoryTour()) return;
+
+    const tabParam = params.get('tab')?.trim();
+    const isBuilderTab = (!tabParam || tabParam === 'builder') && activeTab === 'builder';
+    if (!isBuilderTab) return;
+    if (!shouldAutoLaunchTour(window.innerWidth)) return;
+    if (!shouldAutoLaunchMandatoryTour()) return;
+
     hasAutoLaunchedTourRef.current = true;
     autoLaunchTimerRef.current = window.setTimeout(() => {
       autoLaunchTimerRef.current = null;
+      const liveTab = new URLSearchParams(window.location.search).get('tab')?.trim();
+      if (liveTab && liveTab !== 'builder') return;
       handleStartTourRef.current();
     }, 450);
-  }, [hasCurrentInvoice, ws.workspaceError]);
+  }, [activeTab, hasCurrentInvoice, ws.workspaceError]);
 
   // Background auto-backup runs on every tab, not just the Backup tab
   useAutoBackupScheduler({
@@ -359,7 +353,7 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
   const isCloud = ws.mode === 'cloud' || (ws.isSessionPending && hasClientSessionHint);
   const showWorkspaceSkeleton =
     !ws.workspaceError &&
-    ((ws.isSessionPending || ws.isWorkspaceLoading) && !ws.currentInvoice);
+    ((ws.isWorkspaceLoading || (ws.isSessionPending && hasClientSessionHint)) && !ws.currentInvoice);
 
   const skeletonHeading =
     activeTab === 'saved'

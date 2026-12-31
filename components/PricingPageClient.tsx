@@ -43,6 +43,7 @@ import { useSession } from '../lib/auth-client';
 import { PRICING_FAQS, type PricingFaqItem } from '../lib/pricingFaqs';
 import type { WorkspaceApiResponse } from '../lib/repo/types';
 import { MarketingHeader } from './MarketingHeader';
+import { SampleOutputPreviewModal } from './SampleOutputPreviewModal';
 import { SiteFooter } from './SiteFooter';
 
 interface ComparisonRow {
@@ -238,6 +239,7 @@ export function PricingPageClient() {
   const [promoDraft, setPromoDraft] = useState<string>('');
   const [promoError, setPromoError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
+  const [showSamplePreview, setShowSamplePreview] = useState<boolean>(false);
   const termsCheckboxRef = React.useRef<HTMLInputElement>(null);
 
   const handleTermsToggle = (checked: boolean) => {
@@ -1011,12 +1013,21 @@ export function PricingPageClient() {
           <p className="text-xs sm:text-sm text-[#2F4338] leading-relaxed">
             Just need one quick invoice? Try <strong className="font-bold text-[#0D1912]">Guest Mode</strong> free without signing up — 2 PDFs/day saved privately in your browser.
           </p>
-          <Link
-            href="/builder"
-            className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] hover:bg-[#EFF5F0] text-xs font-bold text-[#112A1F] whitespace-nowrap shrink-0 transition-colors"
-          >
-            <span>Use as Guest →</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSamplePreview(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-xs font-semibold text-[#112A1F] whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <span>Preview Sample Output</span>
+            </button>
+            <Link
+              href="/builder"
+              className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] hover:bg-[#EFF5F0] text-xs font-bold text-[#112A1F] whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span>Use as Guest →</span>
+            </Link>
+          </div>
         </div>
 
         {/* Enhanced Trust Strip (single clear 7-day free trial offer for new subscribers) */}
@@ -1390,6 +1401,10 @@ export function PricingPageClient() {
       </main>
 
       <SiteFooter />
+      <SampleOutputPreviewModal
+        open={showSamplePreview}
+        onClose={() => setShowSamplePreview(false)}
+      />
     </div>
   );
 }

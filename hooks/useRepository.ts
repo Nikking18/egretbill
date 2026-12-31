@@ -353,6 +353,30 @@ export async function warmCloudWorkspaceCache(userId: string): Promise<void> {
   await promise;
 }
 
+export function hasClientSessionHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i);
+      if (key && key.startsWith('egretbill_ws_meta_')) {
+        return true;
+      }
+    }
+  } catch {
+    /* sessionStorage blocked */
+  }
+  try {
+    const cookieMatch = /(?:^|;\s*)__client_uat=([^;]+)/.exec(document.cookie || '');
+    const rawUat = cookieMatch?.[1]?.trim();
+    if (rawUat && rawUat !== '0') {
+      return true;
+    }
+  } catch {
+    /* cookie read blocked */
+  }
+  return false;
+}
+
 export function useRepository() {
   const { data: session, isPending: isSessionPending } = useSession();
   const authSignOut = useSignOut();
@@ -405,6 +429,7 @@ export function useRepository() {
   const loadIdRef = useRef<number>(0);
   const orgIdRef = useRef<string | null>(initialWarm?.orgId ?? null);
   const prevSessionUserIdRef = useRef<string | null>(sessionUserId);
+  const guestLoadedRef = useRef<boolean>(false);
 
   const draftScope: DraftScope = useMemo(
     () => (mode === 'cloud' && planInfo.orgId ? { mode: 'cloud', orgId: planInfo.orgId } : { mode: 'guest' }),
@@ -583,21 +608,21 @@ export function useRepository() {
       setWorkspaceError(null);
 
       if (!sessionUserId) {
-        setIsWorkspaceLoading(true);
+        if (!draftRef.current || opts?.forceRefresh) {
+          setIsWorkspaceLoading(true);
+        }
         // Guest Mode
         try {
-          const [prof, cls, itms, invs, quota] = await Promise.all([
+          const [prof, cls, itms, invs] = await Promise.all([
             localRepo.getProfile(),
             localRepo.listClients(),
             localRepo.listItems(),
             localRepo.listInvoices(),
-            fetchPdfQuota(),
           ]);
 
           if (loadIdRef.current !== loadId) return;
 
           setPlanInfo(GUEST_PLAN_INFO);
-          setQuotaState(quota);
           setProfile(prof);
           setClients(cls);
           setItems(itms);
@@ -618,7 +643,17 @@ export function useRepository() {
             setBuilderSessionKey((k) => k + 1);
           }
 
+          guestLoadedRef.current = true;
           setIsWorkspaceLoading(false);
+
+          // Fetch guest PDF quota non-blocking in background so Guest /builder renders immediately
+          void fetchPdfQuota()
+            .then((quota) => {
+              if (loadIdRef.current === loadId && quota) {
+                setQuotaState(quota);
+              }
+            })
+            .catch(() => {});
         } catch (err) {
           if (loadIdRef.current !== loadId) return;
           console.error('Failed to load guest workspace:', err);
@@ -708,10 +743,12 @@ export function useRepository() {
       draftRef.current = null;
       handoffFromGuestRef.current = false;
       orgIdRef.current = null;
+      guestLoadedRef.current = false;
       prevSessionUserIdRef.current = sessionUserId;
     }
 
-    if (isSessionPending) return;
+    if (isSessionPending && (sessionUserId || hasClientSessionHint())) return;
+    if (!sessionUserId && guestLoadedRef.current && !isSessionPending) return;
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (!cancelled) {
