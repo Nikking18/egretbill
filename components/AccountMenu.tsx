@@ -7,6 +7,7 @@ import {
   Building2,
   Check,
   ChevronDown,
+  Clock,
   CreditCard,
   Database,
   FileText,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   UploadCloud,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { useTranslation } from '../lib/i18n/LanguageContext';
 import { flushDraftInvoice } from '../lib/draft';
@@ -353,6 +355,24 @@ export function AccountMenu({
               <FileText className="w-3.5 h-3.5 text-slate-400" />
               <span>Tax Prep</span>
             </Link>
+            <Link
+              href="/expenses"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5"
+            >
+              <Wallet className="w-3.5 h-3.5 text-slate-400" />
+              <span>Expenses</span>
+            </Link>
+            <Link
+              href="/time"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5"
+            >
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>Time</span>
+            </Link>
             {onNavigateTab && (
               <>
                 <button
@@ -365,7 +385,7 @@ export function AccountMenu({
                   className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5 cursor-pointer"
                 >
                   <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{t('tabSettings')}</span>
+                  <span>Business Settings</span>
                 </button>
                 <button
                   type="button"
@@ -377,7 +397,7 @@ export function AccountMenu({
                   className="w-full px-2.5 py-2 rounded-lg text-left text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2.5 cursor-pointer"
                 >
                   <Database className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{t('tabBackup')}</span>
+                  <span>Backup &amp; Restore</span>
                 </button>
               </>
             )}
@@ -409,7 +429,7 @@ export function AccountMenu({
             >
               <span className="flex items-center gap-2.5">
                 <Users className="w-3.5 h-3.5 text-slate-400" />
-                <span>Team &amp; Seats</span>
+                <span>Team &amp; Approvals</span>
               </span>
               {planInfo.effectivePlan === 'business' && (
                 <span className="text-[11px] font-mono tabular-nums text-emerald-700 font-semibold">

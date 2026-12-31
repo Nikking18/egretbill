@@ -785,8 +785,9 @@ describe('R2b Challenger Probes: Attachments, E-Signatures, Statements & Landing
     expect(directLandingHtml).not.toMatch(/stripe/i);
     expect(directLandingHtml).not.toMatch(/invoice2go/i);
 
+    const builderElement = await BuilderPage({});
     const builderHtml = renderToStaticMarkup(
-      React.createElement(LanguageProvider, null, BuilderPage())
+      React.createElement(LanguageProvider, null, builderElement)
     );
     expect(builderHtml).not.toMatch(/stripe/i);
     expect(builderHtml).not.toMatch(/invoice2go[-_]?logo|logo\.svg|logo\.png/i);

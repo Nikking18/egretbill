@@ -34,6 +34,18 @@ export const metadata: Metadata = {
   },
 };
 
-export default function BuilderPage() {
-  return <HomeWorkspaceClient seoOverview={<HomeSeoOverview />} />;
+const VALID_BUILDER_TABS = new Set(['builder', 'saved', 'clients', 'items', 'settings', 'backup']);
+
+export default async function BuilderPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
+  const sp = searchParams ? await searchParams : undefined;
+  const rawTab = sp?.tab?.trim();
+  const initialTab =
+    rawTab && VALID_BUILDER_TABS.has(rawTab)
+      ? (rawTab as 'builder' | 'saved' | 'clients' | 'items' | 'settings' | 'backup')
+      : 'builder';
+  return <HomeWorkspaceClient initialTab={initialTab} seoOverview={<HomeSeoOverview />} />;
 }

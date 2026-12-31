@@ -79,12 +79,13 @@ function persistPrivacyAck(): void {
 const VALID_TABS: readonly TabType[] = ['builder', 'saved', 'clients', 'items', 'settings', 'backup'];
 
 export interface HomeWorkspaceClientProps {
+  initialTab?: TabType;
   seoOverview?: React.ReactNode;
 }
 
-export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
+export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: HomeWorkspaceClientProps) {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<TabType>('builder');
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
   const [emailVerifyNotice, setEmailVerifyNotice] = useState<string | null>(null);
   const activeTourRef = useRef<Driver | null>(null);
@@ -119,6 +120,18 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
       if (msg) setEmailVerifyNotice(msg);
     });
     return () => cancelAnimationFrame(id);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      const nextTab =
+        tabParam && VALID_TABS.includes(tabParam as TabType) ? (tabParam as TabType) : 'builder';
+      setActiveTab(nextTab);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   const ws = useRepository();
@@ -243,9 +256,10 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
       isCustomBusinessProfile(ws.profile));
 
   const handleTabChange = (tab: TabType) => {
-    if (activeTab === 'builder') {
+    if (activeTab === 'builder' && tab !== 'builder') {
       ws.syncDraftToCurrentInvoice();
     }
+    const tabChanged = tab !== activeTab;
     setActiveTab(tab);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -254,13 +268,18 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
       } else {
         url.searchParams.set('tab', tab);
       }
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      if (tabChanged) {
+        window.history.pushState({}, '', nextUrl);
+      } else {
+        window.history.replaceState({}, '', nextUrl);
+      }
     }
   };
 
   const handleNewInvoiceClick = async (): Promise<Invoice> => {
     const newInv = await ws.createNewInvoice();
-    setActiveTab('builder');
+    handleTabChange('builder');
     return newInv;
   };
 
@@ -621,7 +640,7 @@ export function HomeWorkspaceClient({ seoOverview }: HomeWorkspaceClientProps) {
         }
         collapsible={true}
         showBuilderExtras={true}
-        hideMobileBar={true}
+        hideMobileBar={false}
         onSelectBuilderTab={handleTabChange}
         onNewInvoiceClick={() => void handleNewInvoiceClick()}
       />

@@ -1335,7 +1335,7 @@ export default function TeamSettingsPage() {
                 role="switch"
                 aria-checked={daEnabled}
                 aria-label="Require teammate approval over threshold"
-                disabled={!team.canManageTeam || savingDa}
+                disabled={!isBusiness || !team.canManageTeam || savingDa}
                 onClick={() => setDaEnabled((v) => !v)}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9FE870] focus-visible:ring-offset-2 ${
                   daEnabled
@@ -1366,7 +1366,7 @@ export default function TeamSettingsPage() {
                 role="switch"
                 aria-checked={daRequireDiff}
                 aria-label="Approver must be different from creator"
-                disabled={!team.canManageTeam || savingDa}
+                disabled={!isBusiness || !team.canManageTeam || savingDa}
                 onClick={() => setDaRequireDiff((v) => !v)}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9FE870] focus-visible:ring-offset-2 ${
                   daRequireDiff
@@ -1393,7 +1393,7 @@ export default function TeamSettingsPage() {
                   min="0"
                   step="1"
                   value={daThresholdDollars}
-                  disabled={!team.canManageTeam || savingDa}
+                  disabled={!isBusiness || !team.canManageTeam || savingDa}
                   onChange={(e) => setDaThresholdDollars(e.target.value)}
                   className="mt-1 block w-44 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870] disabled:opacity-60"
                 />
@@ -1405,7 +1405,7 @@ export default function TeamSettingsPage() {
             {team.canManageTeam && (
               <button
                 type="button"
-                disabled={savingDa}
+                disabled={!isBusiness || savingDa}
                 onClick={() => void handleSaveDualApproval()}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
               >

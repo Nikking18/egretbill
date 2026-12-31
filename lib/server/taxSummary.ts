@@ -511,7 +511,7 @@ function resolveClientIdentity(
   clientEmail: string;
   clientTaxId: string;
 } {
-  const clientName = (clientSnapshot?.name || clientSnapshot?.company || 'Unnamed Client').trim();
+  const clientName = (clientSnapshot?.name || clientSnapshot?.company || 'No client added').trim();
   const clientCompany = (clientSnapshot?.company || '').trim();
   const clientEmail = (clientSnapshot?.email || '').trim();
   const clientTaxId = (clientSnapshot?.taxId || '').trim();

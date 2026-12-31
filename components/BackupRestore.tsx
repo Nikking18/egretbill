@@ -567,9 +567,9 @@ export function BackupRestore({
             <HardDrive className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
               {t('tabBackup')}
-            </h2>
+            </h1>
             <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>Full data portability. Export CSV ledgers, JSON backups, restore, or schedule local snapshots.</span>

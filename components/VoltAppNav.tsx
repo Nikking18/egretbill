@@ -127,11 +127,18 @@ const MORE_KEYS = new Set<VoltAppNavSection>([
   'workspaces',
 ]);
 
-function buildMoreLinks(showBuilderExtras: boolean, workspaceCount: number): SidebarItem[] {
+function buildMoreLinks(workspaceCount: number): SidebarItem[] {
   const items: SidebarItem[] = [
     { key: 'tax-prep', href: '/tax-prep', label: 'Tax Prep', icon: FileText },
     { key: 'expenses', href: '/expenses', label: 'Expenses', icon: Wallet },
     { key: 'time', href: '/time', label: 'Time', icon: Clock },
+    {
+      key: 'items',
+      href: '/builder?tab=items',
+      label: 'Saved Items',
+      icon: Package,
+      builderTab: 'items',
+    },
     {
       key: 'settings',
       href: '/builder?tab=settings',
@@ -141,26 +148,14 @@ function buildMoreLinks(showBuilderExtras: boolean, workspaceCount: number): Sid
     },
     { key: 'billing', href: '/settings/billing', label: 'Billing & Plan', icon: CreditCard },
     { key: 'team', href: '/settings/team', label: 'Team & Approvals', icon: Users },
+    {
+      key: 'backup',
+      href: '/builder?tab=backup',
+      label: 'Backup & Restore',
+      icon: Database,
+      builderTab: 'backup',
+    },
   ];
-
-  if (showBuilderExtras) {
-    items.push(
-      {
-        key: 'items',
-        href: '/builder?tab=items',
-        label: 'Saved Items',
-        icon: Package,
-        builderTab: 'items',
-      },
-      {
-        key: 'backup',
-        href: '/builder?tab=backup',
-        label: 'Backup & Restore',
-        icon: Database,
-        builderTab: 'backup',
-      }
-    );
-  }
 
   if (workspaceCount > 1) {
     items.push({
@@ -185,10 +180,12 @@ export function VoltAppSidebar({
   onSelectBuilderTab,
   onNewInvoiceClick,
 }: VoltAppNavProps) {
+  void showBuilderExtras;
   const { data: authData, isPending: authPending, signOut } = useAuthBridge();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(() => MORE_KEYS.has(active));
+  const prevActiveRef = useRef<VoltAppNavSection>(active);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(false);
   const [wsMeta, setWsMeta] = useState<{ count: number; plan: string } | null>(null);
@@ -200,7 +197,27 @@ export function VoltAppSidebar({
   const isMoreExpanded = moreOpen;
   const resolvedWorkspaceCount =
     workspaceCount !== undefined ? workspaceCount : (wsMeta?.count ?? 0);
-  const moreLinks = buildMoreLinks(showBuilderExtras, resolvedWorkspaceCount);
+  const moreLinks = buildMoreLinks(resolvedWorkspaceCount);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        if (MORE_KEYS.has(active)) {
+          setMoreOpen(true);
+          window.sessionStorage.setItem('egretbill_sidebar_more_open', 'true');
+        } else {
+          const saved = window.sessionStorage.getItem('egretbill_sidebar_more_open');
+          if (saved === 'true' || saved === 'false') {
+            setMoreOpen(saved === 'true');
+          }
+        }
+      } catch {
+        if (MORE_KEYS.has(active)) setMoreOpen(true);
+      }
+      prevActiveRef.current = active;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [active]);
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
@@ -411,6 +428,7 @@ export function VoltAppSidebar({
           type="button"
           title={railCollapsed ? 'New Invoice' : undefined}
           aria-label={railCollapsed ? 'New Invoice' : undefined}
+          aria-current={active === 'builder' ? 'page' : undefined}
           onClick={() => {
             onNewInvoiceClick();
             onAfterSelect?.();
@@ -428,6 +446,7 @@ export function VoltAppSidebar({
         href={newInvoiceHref}
         title={railCollapsed ? 'New Invoice' : undefined}
         aria-label={railCollapsed ? 'New Invoice' : undefined}
+        aria-current={active === 'builder' ? 'page' : undefined}
         onClick={onAfterSelect}
         className={cls}
       >
@@ -451,7 +470,17 @@ export function VoltAppSidebar({
           aria-expanded={isMoreExpanded}
           title={railCollapsed ? 'More' : undefined}
           aria-label={railCollapsed ? 'More navigation items' : undefined}
-          onClick={() => setMoreOpen((prev) => !prev)}
+          onClick={() =>
+            setMoreOpen((prev) => {
+              const next = !prev;
+              try {
+                window.sessionStorage.setItem('egretbill_sidebar_more_open', next ? 'true' : 'false');
+              } catch {
+                // ignore storage restrictions
+              }
+              return next;
+            })
+          }
           className={`w-full flex items-center ${
             railCollapsed ? 'justify-center px-0' : 'justify-between px-3'
           } h-9 rounded-xl text-[12px] font-semibold uppercase tracking-[0.06em] text-[#8EB29C] hover:text-white hover:bg-white/5 cursor-pointer transition-colors focus-visible:outline-[#9FE870]`}
@@ -566,16 +595,24 @@ export function VoltAppSidebar({
           {user && (
             <div className="pt-3 border-t border-[rgba(203,224,210,0.14)]">
               {isRailCollapsed ? (
-                <button
-                  type="button"
-                  disabled={signingOut}
-                  aria-label="Sign out"
-                  title={`Sign out (${user.email})`}
-                  onClick={() => void handleSignOut()}
-                  className="w-10 h-10 mx-auto rounded-xl text-[#CBE0D2] hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
-                >
-                  <LogOut className="w-4 h-4" aria-hidden="true" />
-                </button>
+                <div className="space-y-2">
+                  <span
+                    title={`${user.name || user.email}${planBadgeLabel ? ` · ${planBadgeLabel}` : ''}`}
+                    className="w-9 h-9 mx-auto rounded-full bg-[#9FE870] text-[#0B1F16] text-[11px] font-bold flex items-center justify-center"
+                  >
+                    {userInitials}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={signingOut}
+                    aria-label="Sign out"
+                    title={`Sign out (${user.email})`}
+                    onClick={() => void handleSignOut()}
+                    className="w-10 h-10 mx-auto rounded-xl text-[#CBE0D2] hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
