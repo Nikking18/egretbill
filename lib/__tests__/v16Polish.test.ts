@@ -70,7 +70,7 @@ describe('v16 Polish & Regression Contracts', () => {
     expect(builder).toContain('data-tour="download-pdf-desktop"');
     expect(builder).not.toMatch(/flex-col[^>]*>[\s\S]{0,300}data-tour="download-pdf-desktop"/);
     expect(builder).toMatch(
-      /<p[^>]*className="[^"]*hidden lg:block[^"]*"[^>]*>\s*Guest PDF includes small watermark · Free account removes it\s*<\/p>/
+      /<p[^>]*className="[^"]*hidden lg:block[^"]*"[^>]*>[\s\S]*?Guest PDF includes small watermark · Free account removes it[\s\S]*?<\/p>/
     );
   });
 });

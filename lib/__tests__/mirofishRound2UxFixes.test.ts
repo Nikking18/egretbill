@@ -381,10 +381,12 @@ describe('MiroFish Round 2 UX Polish — R2.1, R2.2, R2.3 & Code-Visible Fixes',
 
     it('removes "Loading your cloud workspace..." flash, prevents Guest-chrome flash on session hint, and preserves BuilderPage({}) SSR 18 currencies', async () => {
       const clientSrc = readRepoFile('components/HomeWorkspaceClient.tsx');
+      const repoSrc = readRepoFile('hooks/useRepository.ts');
       expect(clientSrc).not.toContain('Loading your cloud workspace');
       expect(clientSrc).not.toContain('Preparing invoice workspace');
-      expect(clientSrc).toContain('egretbill_ws_meta_');
-      expect(clientSrc).toContain('__client_uat');
+      expect(repoSrc).toContain('egretbill_ws_meta_');
+      expect(repoSrc).toContain('__client_uat');
+      expect(clientSrc).toContain('hasClientSessionHint as getClientSessionHintSnapshot');
       expect(clientSrc).toContain('ws.isSessionPending && hasClientSessionHint');
       expect(clientSrc).toContain('aria-busy="true"');
 
@@ -462,7 +464,7 @@ describe('MiroFish Round 2 UX Polish — R2.1, R2.2, R2.3 & Code-Visible Fixes',
         ['clients', 'Clients'],
         ['items', 'Item Library'],
         ['settings', 'Business Settings'],
-        ['backup', 'Backup'],
+        ['backup', 'Backup &amp; Restore'],
       ];
 
       for (const [tab, expectedHeading] of cases) {

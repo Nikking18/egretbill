@@ -14,7 +14,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     tabClients: 'Clients',
     tabItemLibrary: 'Item Library',
     tabSettings: 'Settings',
-    tabBackup: 'Backup',
+    tabBackup: 'Backup & Restore',
     privacyNotice: 'Privacy Notice',
 
     // Action Buttons
@@ -53,7 +53,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     tourStep7Title: '7. Instant Vector PDF Export',
     tourStep7GuestDesc: 'Download a crisp print-ready PDF in one click (2 free guest PDFs/day). Create a free account anytime for 10 watermark-free PDFs/month.',
     tourStep7CloudDesc: 'Download a crisp, watermark-free vector PDF in one click—synced straight to your cloud workspace across devices.',
-    tourMandatoryNote: "Note: You must finish all steps of this guide so it doesn't show again (closing early snoozes it for 1 week).",
+    tourMandatoryNote: 'Tip: You can close this guide anytime and reopen it from the Guide button.',
     btnLogoBrandColor: 'Logo & Brand Color',
     btnDelete: 'Delete',
     btnCancel: 'Cancel',
@@ -203,7 +203,7 @@ export const APP_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
 
     // Quota Banner
     quotaGuestLeft: 'free guest PDFs left today (watermarked)',
-    quotaGuestPrivacyChip: 'Browser-private · 3 free, 2 Pro',
+    quotaGuestPrivacyChip: 'Browser-private · 3 free templates, 2 Pro',
     quotaGuestUpsell: 'Sign up free (10 clean PDFs/mo)',
     quotaGuestTrialNote: 'Local drafts detected — import free, or start a 7-day free Pro trial.',
     quotaGuestTrialCta: 'Start 7-day free Pro trial',
