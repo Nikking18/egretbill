@@ -21,6 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import { useSession } from '../../../lib/auth-client';
+import {
+  clearCloudWorkspaceCache,
+  warmCloudWorkspaceCache,
+} from '../../../hooks/useRepository';
 import { computePlanCostCents, formatUsdCents } from '../../../lib/billing/plans';
 import { FREE_CLOUD_LIMITS } from '../../../lib/entitlements';
 import {
@@ -383,6 +387,10 @@ function BillingSettingsContent() {
       if (!res.ok) {
         setErrorMsg(data.message || 'Could not switch active workspace.');
         return;
+      }
+      clearCloudWorkspaceCache(session?.user?.id);
+      if (session?.user?.id) {
+        void warmCloudWorkspaceCache(session.user.id);
       }
       setWsMenuOpen(false);
       await loadWorkspace();

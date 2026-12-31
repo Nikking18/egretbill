@@ -107,8 +107,8 @@ function SampleOutputPreviewDialog({
         </div>
 
         {/* Interactive Tabs */}
-        <div className="bg-white border-b border-[#D4DFD7] px-4 sm:px-5 pt-3 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-          <div role="tablist" aria-label="Sample output views" className="flex items-center gap-1.5">
+        <div className="bg-white border-b border-[#D4DFD7] px-3 sm:px-5 pt-2 sm:pt-3">
+          <div role="tablist" aria-label="Sample output views" className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
@@ -119,13 +119,13 @@ function SampleOutputPreviewDialog({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-[11px] sm:text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                     selected
                       ? 'border-[#112A1F] text-[#0D1912]'
                       : 'border-transparent text-[#4A5D52] hover:text-[#0D1912]'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${selected ? 'text-[#1A6E35]' : 'text-[#8EA396]'}`} aria-hidden="true" />
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${selected ? 'text-[#1A6E35]' : 'text-[#8EA396]'}`} aria-hidden="true" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -174,7 +174,26 @@ function SampleOutputPreviewDialog({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto border border-[#E7EEE9] rounded-xl">
+                {/* Mobile stacked line-item cards (< 640px) */}
+                <div className="sm:hidden divide-y divide-[#EFF5F0] border border-[#E7EEE9] rounded-xl overflow-hidden">
+                  <div className="p-3.5 space-y-1.5">
+                    <p className="font-medium text-[#0D1912]">Brand Guidelines &amp; Print Kit</p>
+                    <div className="flex items-center justify-between gap-2 font-mono tabular-nums text-[11px]">
+                      <span className="text-[#4A5D52]">1 × $1,800.00</span>
+                      <span className="font-bold text-[#0D1912]">$1,800.00</span>
+                    </div>
+                  </div>
+                  <div className="p-3.5 space-y-1.5">
+                    <p className="font-medium text-[#0D1912]">Website Landing Page Redesign</p>
+                    <div className="flex items-center justify-between gap-2 font-mono tabular-nums text-[11px]">
+                      <span className="text-[#4A5D52]">12 hrs × $150.00</span>
+                      <span className="font-bold text-[#0D1912]">$1,800.00</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Desktop line-item table (>= 640px) */}
+                <div className="hidden sm:block overflow-x-auto border border-[#E7EEE9] rounded-xl">
                   <table className="w-full text-left border-collapse">
                     <thead className="bg-[#F5F8F5] border-b border-[#E7EEE9] font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
                       <tr>
@@ -256,7 +275,7 @@ function SampleOutputPreviewDialog({
                     Clients view open balances, download past receipts, or ask billing questions without creating an account.
                   </p>
                 </div>
-                <div className="inline-flex items-center gap-1.5 px-3 h-8 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] font-mono text-[11px] font-bold text-[#0D1912] self-start">
+                <div className="inline-flex items-center gap-1.5 px-3 h-8 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] font-mono text-[11px] font-bold text-[#0D1912] self-start whitespace-nowrap shrink-0">
                   Year: 2026
                 </div>
               </div>
@@ -365,30 +384,30 @@ function SampleOutputPreviewDialog({
                 </div>
 
                 <ul className="space-y-2 font-mono text-[11px] text-[#0D1912]">
-                  <li className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
-                    <span className="inline-flex items-center gap-2">
-                      <Receipt className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                  <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 px-3 py-2.5 sm:py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+                      <Receipt className="w-3.5 h-3.5 text-[#1A6E35] shrink-0" aria-hidden="true" />
                       <span>tax-summary-2026.pdf</span>
                     </span>
                     <span className="text-[#4A5D52]">Q1–Q4 &amp; annual totals</span>
                   </li>
-                  <li className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
-                    <span className="inline-flex items-center gap-2">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                  <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 px-3 py-2.5 sm:py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#1A6E35] shrink-0" aria-hidden="true" />
                       <span>invoices-2026.csv</span>
                     </span>
                     <span className="text-[#4A5D52]">Standard, QuickBooks Online, or Xero</span>
                   </li>
-                  <li className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
-                    <span className="inline-flex items-center gap-2">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                  <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 px-3 py-2.5 sm:py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#1A6E35] shrink-0" aria-hidden="true" />
                       <span>expenses-2026.csv</span>
                     </span>
                     <span className="text-[#4A5D52]">Deductible categories &amp; tax</span>
                   </li>
-                  <li className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
-                    <span className="inline-flex items-center gap-2">
-                      <FolderOpen className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                  <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 px-3 py-2.5 sm:py-2 rounded-lg bg-[#F5F8F5] border border-[#E7EEE9]">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+                      <FolderOpen className="w-3.5 h-3.5 text-[#1A6E35] shrink-0" aria-hidden="true" />
                       <span>receipts/</span>
                     </span>
                     <span className="text-[#4A5D52]">Invoice PDFs &amp; expense receipts</span>

@@ -22,6 +22,10 @@ import {
 } from 'lucide-react';
 import { useSession } from '../../../lib/auth-client';
 import {
+  clearCloudWorkspaceCache,
+  warmCloudWorkspaceCache,
+} from '../../../hooks/useRepository';
+import {
   BUSINESS_INCLUDED_SEATS,
   MAX_BUSINESS_SEATS,
   computePlanCostCents,
@@ -324,6 +328,10 @@ export default function TeamSettingsPage() {
       if (!res.ok) {
         setFeedback({ kind: 'err', text: data.message || 'Could not switch workspace.' });
         return;
+      }
+      clearCloudWorkspaceCache(session?.user?.id);
+      if (session?.user?.id) {
+        void warmCloudWorkspaceCache(session.user.id);
       }
       setWsMenuOpen(false);
       await loadTeam();

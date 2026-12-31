@@ -453,7 +453,7 @@ export function ClientManagement({
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900 truncate">{client.name}</h3>
+                    <h2 className="text-sm font-bold text-slate-900 truncate">{client.name}</h2>
                     {client.company && (
                       <p className="text-xs text-slate-600 font-medium flex items-center gap-1.5 mt-0.5 truncate">
                         <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />

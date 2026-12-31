@@ -18,6 +18,7 @@ import type {
   BookkeeperWorkspaceItem,
 } from '../lib/server/bookkeeperOverview';
 import { fromMinorUnits } from '../lib/server/money';
+import { clearCloudWorkspaceCache } from '../hooks/useRepository';
 import { useAuthBridge } from './AuthBridgeProvider';
 
 type FilterMode = 'all' | 'attention' | 'overdue' | 'tax';
@@ -137,6 +138,7 @@ export function BookkeeperConsoleClient() {
         if (!res.ok) {
           throw new Error(body.message || 'Could not switch workspace.');
         }
+        clearCloudWorkspaceCache();
       }
       window.location.assign(destination);
     } catch (err) {
