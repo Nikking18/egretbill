@@ -346,6 +346,31 @@ export function buildXRechnungFilename(invoiceNumber: string): string {
   return `XRechnung_${trimmed || 'Draft'}.xml`;
 }
 
+function resolveActiveLateFeeLineItemId(
+  invoice: Invoice,
+  currencyCode: string
+): string | undefined {
+  if (!invoice.lateFeeAppliedAt || invoice.lateFeeWaivedAt) {
+    return undefined;
+  }
+  const explicitId = (invoice as Invoice & { lateFeeLineItemId?: string | null })
+    .lateFeeLineItemId;
+  if (typeof explicitId === 'string' && explicitId.trim()) {
+    return explicitId.trim();
+  }
+  if (!(invoice.lateFeeAmount && invoice.lateFeeAmount > 0)) {
+    return undefined;
+  }
+  const labelLower = (invoice.lateFeeRule?.label || 'late fee').trim().toLowerCase();
+  const matched = invoice.lineItems.find(
+    (li) =>
+      !li.taxable &&
+      li.description.toLowerCase().includes(labelLower) &&
+      Math.abs(calculateLineItemTotal(li, currencyCode) - invoice.lateFeeAmount!) < 0.01
+  );
+  return matched?.id;
+}
+
 /**
  * Generates a browser-local EN 16931 / XRechnung 3.0 compliant UBL 2.1 XML invoice.
  * Performs zero network calls and escapes all user-supplied text.
@@ -389,6 +414,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
       taxInclusive: isTaxInclusive,
       withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
       ratePpm: invoice.taxRatePpm,
+      lateFeeLineItemId: resolveActiveLateFeeLineItemId(invoice, currencyCode),
     }
   );
 
@@ -417,11 +443,10 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
       ? invoice.amountPaid
       : 0;
   let paidAmount: number;
-  if (rawAmountPaid <= 0) {
-    paidAmount =
-      invoice.status === 'Paid' && withholdingRateBps === 0
-        ? totals.grandTotal
-        : 0;
+  if (invoice.status === 'Paid' && totals.balanceDue <= 0) {
+    paidAmount = totals.grandTotal;
+  } else if (rawAmountPaid <= 0) {
+    paidAmount = 0;
   } else if (withholdingRateBps > 0) {
     paidAmount = Math.min(
       totals.grandTotal,
