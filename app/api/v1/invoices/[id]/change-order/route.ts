@@ -1,7 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
-import { extractAndComputeDraft } from '../../../../../../lib/server/autopilotExtractor';
+import {
+  buildDeterministicPreview,
+  extractAndComputeDraft,
+} from '../../../../../../lib/server/autopilotExtractor';
 import { getDb } from '../../../../../../lib/server/db';
 import * as schema from '../../../../../../lib/server/db/schema';
 import {
@@ -49,7 +52,7 @@ export async function POST(
 
     const { id } = await context.params;
     const invoiceId = parseUuidParam(id);
-    const input = await parseJsonBody(req, ChangeOrderSchema, 12_000);
+    const input = await parseJsonBody(req, ChangeOrderSchema, 32_000);
     const db = getDb();
 
     const [sourceInv] = await db
@@ -73,22 +76,44 @@ export async function POST(
         'Voided or cancelled quotes and invoices cannot be used for change orders.'
       );
     }
+    if (sourceInv.issuerSnapshot?.documentType === 'receipt') {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Receipts cannot be used for change orders.'
+      );
+    }
 
-    const preview = await extractAndComputeDraft({
+    const sourceCurrency = sourceInv.currencyCode.trim().toUpperCase() || 'USD';
+    const fallbackTaxRate = (sourceInv.taxRatePpm ?? sourceInv.taxRateBps * 100) / 10_000;
+    const rawPreview = await extractAndComputeDraft({
       rawText: input.scopeText,
       subject: `Change Order for ${sourceInv.invoiceNumber}`,
       isChangeOrder: true,
-      fallbackCurrency: sourceInv.currencyCode.trim() || 'USD',
-      fallbackTaxRate: (sourceInv.taxRatePpm ?? sourceInv.taxRateBps * 100) / 10_000,
+      fallbackCurrency: sourceCurrency,
+      fallbackTaxRate,
       allowDeterministicFallback: input.allowDeterministicFallback,
     });
+    const preview =
+      rawPreview.currencyCode !== sourceCurrency
+        ? buildDeterministicPreview(
+            { ...rawPreview.extracted, currencyCode: sourceCurrency },
+            {
+              extractionMode: rawPreview.extractionMode,
+              modelName: rawPreview.modelName,
+              fallbackCurrency: sourceCurrency,
+              fallbackTaxRate,
+            }
+          )
+        : rawPreview;
 
-    // Preserve original quote's client snapshot & currency when AI omits them
+    // Preserve original quote's client snapshot & currency so scope text never overwrites client identity
     const mergedExtracted = {
       ...preview.extracted,
-      clientName: preview.extracted.clientName || sourceInv.clientSnapshot?.name || null,
-      clientEmail: preview.extracted.clientEmail || sourceInv.clientSnapshot?.email || null,
-      clientCompany: preview.extracted.clientCompany || sourceInv.clientSnapshot?.company || null,
+      currencyCode: sourceCurrency,
+      clientName: sourceInv.clientSnapshot?.name || preview.extracted.clientName || null,
+      clientEmail: sourceInv.clientSnapshot?.email || preview.extracted.clientEmail || null,
+      clientCompany: sourceInv.clientSnapshot?.company || preview.extracted.clientCompany || null,
       poNumber: preview.extracted.poNumber || sourceInv.poNumber || null,
       isChangeOrder: true,
     };

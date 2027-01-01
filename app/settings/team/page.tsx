@@ -114,6 +114,9 @@ interface TeamResponse {
   invitations: TeamInvitation[];
 }
 
+const TERMS_VERSION = '2026-12-28-v2';
+const TERMS_STORAGE_KEY = 'eb_terms_accepted_v2';
+
 const ROLE_DESCRIPTIONS = [
   {
     role: 'Owner',
@@ -164,6 +167,8 @@ export default function TeamSettingsPage() {
   const [updatingSeats, setUpdatingSeats] = useState<boolean>(false);
   const [upgradeInterval, setUpgradeInterval] = useState<BillingInterval>('year');
   const [upgrading, setUpgrading] = useState<boolean>(false);
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
+  const termsCheckboxRef = useRef<HTMLInputElement>(null);
 
   const [daEnabled, setDaEnabled] = useState<boolean>(false);
   const [daThresholdDollars, setDaThresholdDollars] = useState<string>('5000');
@@ -435,7 +440,18 @@ export default function TeamSettingsPage() {
     }
   };
 
+  const requiresTermsConsent = Boolean(team && !team.organization.hasActiveSubscription);
+  const hasConsent = !requiresTermsConsent || termsAccepted;
+
   const handleUpgradeBusiness = async () => {
+    if (!hasConsent) {
+      setFeedback({
+        kind: 'err',
+        text: 'Please accept the Terms of Service (v2.0), Privacy Policy, Cookie Policy, and Refund Policy before starting checkout.',
+      });
+      termsCheckboxRef.current?.focus();
+      return;
+    }
     setUpgrading(true);
     setFeedback(null);
     try {
@@ -450,6 +466,7 @@ export default function TeamSettingsPage() {
           seats: 3,
           ...(activePromo ? { promoCode: activePromo.code } : {}),
           ...(promoSource ? { promoSource } : {}),
+          ...(termsAccepted ? { acceptedTermsVersion: TERMS_VERSION } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -458,15 +475,17 @@ export default function TeamSettingsPage() {
         setUpgrading(false);
         return;
       }
-      const checkoutCents =
-        upgradeInterval === 'year' ? bizYearlyDiscounted : bizMonthlyDiscounted;
-      trackBeginCheckout({
-        plan: 'business',
-        interval: upgradeInterval,
-        seats: BUSINESS_INCLUDED_SEATS,
-        valueUsd: checkoutCents / 100,
-        coupon: activePromo?.code ?? null,
-      });
+      if (data.action !== 'portal') {
+        const checkoutCents =
+          upgradeInterval === 'year' ? bizYearlyDiscounted : bizMonthlyDiscounted;
+        trackBeginCheckout({
+          plan: 'business',
+          interval: upgradeInterval,
+          seats: BUSINESS_INCLUDED_SEATS,
+          valueUsd: checkoutCents / 100,
+          coupon: activePromo?.code ?? null,
+        });
+      }
       window.location.assign(data.url);
     } catch {
       setFeedback({ kind: 'err', text: 'Network error starting checkout.' });
@@ -952,6 +971,56 @@ export default function TeamSettingsPage() {
                 </Link>
               )}
             </div>
+
+            {team.canManageBilling && !team.organization.hasActiveSubscription && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left">
+                <label className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed cursor-pointer">
+                  <input
+                    ref={termsCheckboxRef}
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setTermsAccepted(checked);
+                      if (checked) {
+                        setFeedback((prev) => (prev?.kind === 'err' ? null : prev));
+                        try {
+                          window.localStorage.setItem(
+                            TERMS_STORAGE_KEY,
+                            JSON.stringify({
+                              version: TERMS_VERSION,
+                              acceptedAt: new Date().toISOString(),
+                            })
+                          );
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-400 text-[#112A1F] focus:ring-2 focus:ring-emerald-700 shrink-0 cursor-pointer"
+                  />
+                  <span>
+                    I agree to EgretBill&apos;s{' '}
+                    <Link href="/terms" target="_blank" className="text-emerald-700 underline font-medium">
+                      Terms of Service (v2.0)
+                    </Link>
+                    ,{' '}
+                    <Link href="/privacy" target="_blank" className="text-emerald-700 underline font-medium">
+                      Privacy Policy
+                    </Link>
+                    ,{' '}
+                    <Link href="/cookies" target="_blank" className="text-emerald-700 underline font-medium">
+                      Cookie Policy
+                    </Link>
+                    , and{' '}
+                    <Link href="/refund-policy" target="_blank" className="text-emerald-700 underline font-medium">
+                      Refund Policy
+                    </Link>{' '}
+                    for checkout via Dodo Payments.
+                  </span>
+                </label>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-4 border-t border-slate-100">
               {ROLE_DESCRIPTIONS.map((item) => (

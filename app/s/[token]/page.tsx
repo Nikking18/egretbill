@@ -148,16 +148,18 @@ export default async function PublicStatementPage(context: {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            <ClientHubQuestionDrawer
-              token={token}
-              businessName={senderName}
-              defaultName={client.name}
-              defaultEmail={client.email}
-              openInvoices={openInvoices.map((inv) => ({
-                id: inv.id,
-                invoiceNumber: inv.invoiceNumber,
-              }))}
-            />
+            {clientHubEnabled && (
+              <ClientHubQuestionDrawer
+                token={token}
+                businessName={senderName}
+                defaultName={client.name}
+                defaultEmail={client.email}
+                openInvoices={openInvoices.map((inv) => ({
+                  id: inv.id,
+                  invoiceNumber: inv.invoiceNumber,
+                }))}
+              />
+            )}
 
             {onlinePayEnabled && singleCurrencyBucket && singleCurrencyBucket.balanceDueMu > 0 ? (
               <form method="POST" action={checkoutAction}>

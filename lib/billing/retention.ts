@@ -1,4 +1,4 @@
-import { and, eq, gte, like, lt, notLike, or, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, like, lt, ne, notLike, or, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../server/db';
 import * as schema from '../server/db/schema';
 import type { BillingInterval } from './plans';
@@ -70,7 +70,8 @@ export async function getTrialEligibility(
   db: DbOrTx,
   userId: string,
   ipHash: string | null,
-  legacyTrialClaimedAt?: Date | null
+  legacyTrialClaimedAt?: Date | null,
+  excludeOrganizationId?: string
 ): Promise<TrialEligibility> {
   if (legacyTrialClaimedAt) {
     return { eligible: false, reason: 'already_used', trialDays: 0 };
@@ -95,6 +96,30 @@ export async function getTrialEligibility(
       return { eligible: false, reason: 'already_used', trialDays: 0 };
     }
     return { eligible: false, reason: 'ip_used', trialDays: 0 };
+  }
+
+  const otherTrialConditions = [
+    eq(schema.member.userId, userId),
+    eq(schema.member.role, 'owner'),
+    eq(schema.organization.subscriptionStatus, 'trialing'),
+    ne(schema.organization.plan, 'free'),
+    isNotNull(schema.organization.trialEndsAt),
+  ];
+  if (excludeOrganizationId) {
+    otherTrialConditions.push(ne(schema.organization.id, excludeOrganizationId));
+  }
+  const [otherTrialingOrg] = await db
+    .select({ id: schema.organization.id })
+    .from(schema.member)
+    .innerJoin(
+      schema.organization,
+      eq(schema.member.organizationId, schema.organization.id)
+    )
+    .where(and(...otherTrialConditions))
+    .limit(1);
+
+  if (otherTrialingOrg) {
+    return { eligible: false, reason: 'already_used', trialDays: 0 };
   }
 
   return { eligible: true, trialDays: PAID_TRIAL_DAYS };

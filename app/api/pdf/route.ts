@@ -2,6 +2,7 @@ import { waitUntil } from '@vercel/functions';
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import type { BusinessProfile, Invoice } from '../../../lib/types';
+import { getEntitlements } from '../../../lib/entitlements';
 import { renderInvoicePdf, policyFor } from '../../../lib/pdf/render';
 import {
   ApiError,
@@ -168,7 +169,15 @@ export async function POST(req: Request) {
       }
 
       try {
-        const pdf = await renderInvoicePdf(invoice, profile, policyFor('guest'));
+        const guestPdfInvoice: Invoice = getEntitlements('free').estimateAgreements
+          ? invoice
+          : {
+              ...invoice,
+              agreementTitle: undefined,
+              agreementBody: undefined,
+              agreementAcceptedAt: undefined,
+            };
+        const pdf = await renderInvoicePdf(guestPdfInvoice, profile, policyFor('guest'));
         return pdfResponse(pdf, invoice.invoiceNumber, quotaHeaders);
       } catch (err) {
         if (!quota.retry) await refundGuestQuota(ipHash, contentHash);
@@ -243,8 +252,16 @@ export async function POST(req: Request) {
 
       try {
         const safeFreeProfile: BusinessProfile = { ...profile, logoBase64: '' };
+        const freePdfInvoice: Invoice = getEntitlements('free').estimateAgreements
+          ? invoice
+          : {
+              ...invoice,
+              agreementTitle: undefined,
+              agreementBody: undefined,
+              agreementAcceptedAt: undefined,
+            };
         const pdf = await renderInvoicePdf(
-          invoice,
+          freePdfInvoice,
           safeFreeProfile,
           policyFor('free')
         );

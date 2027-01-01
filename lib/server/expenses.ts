@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { computeDueDate } from '../invoiceDefaults';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import { withOrgScope } from './db/orgScope';
@@ -368,6 +369,8 @@ export async function rebillExpensesToInvoice(
     const invoiceNumber = await scoped.computeNextInvoiceNumber(prefix);
 
     const todayIso = new Date().toISOString().slice(0, 10);
+    const paymentTerms = defaultProfile?.defaultPaymentTerms || 'Net 15 Days';
+    const dueDate = computeDueDate(todayIso, paymentTerms);
     const totalMu = rows.reduce((sum, r) => sum + Math.max(0, r.amountMu), 0);
     const currencySymbol = resolveCurrencySymbol(
       currencyCode,
@@ -386,8 +389,8 @@ export async function rebillExpensesToInvoice(
         publicToken: generatePublicToken(),
         status: 'Draft',
         issueDate: todayIso,
-        dueDate: null,
-        paymentTerms: defaultProfile?.defaultPaymentTerms || 'Net 15 Days',
+        dueDate,
+        paymentTerms,
         currencyCode,
         currencySymbol,
         templateStyle: (defaultProfile?.defaultTemplateStyle || 'classic') as typeof schema.invoices.$inferInsert.templateStyle,

@@ -216,6 +216,29 @@ export async function DELETE(req: Request, context: RouteContext) {
     const db = await ensureDbReady();
 
     const deleted = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(schema.expenses)
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.id, validId)
+          )
+        )
+        .for('update')
+        .limit(1);
+
+      if (!existing) {
+        throw new ApiError(404, 'not_found', 'Expense not found.');
+      }
+      if (existing.rebilledInvoiceId) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Cannot delete an expense that has already been rebilled to an invoice.'
+        );
+      }
+
       const [row] = await tx
         .delete(schema.expenses)
         .where(

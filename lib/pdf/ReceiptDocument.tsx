@@ -58,6 +58,7 @@ const s = StyleSheet.create({
     fontWeight: 700,
     textAlign: 'right',
     color: '#0F172A',
+    maxWidth: 210,
   },
   bizSub: {
     fontSize: 8.5,
@@ -128,6 +129,8 @@ const s = StyleSheet.create({
     fontWeight: 700,
     textAlign: 'right',
     maxWidth: '60%',
+    minWidth: 0,
+    overflow: 'hidden',
   },
   footer: {
     marginTop: 24,
@@ -150,11 +153,11 @@ export function ReceiptDocument(props: ReceiptDocumentProps) {
     >
       <Page size="A4" style={s.page}>
         <View style={s.header}>
-          <View>
+          <View style={{ maxWidth: '48%', minWidth: 0, overflow: 'hidden' }}>
             <Text style={s.eyebrow}>Payment Receipt</Text>
             <Text style={s.title}>Thank You</Text>
           </View>
-          <View>
+          <View style={{ maxWidth: '50%', minWidth: 0, overflow: 'hidden' }}>
             <Text style={s.bizName}>{props.businessName || 'Your Business'}</Text>
             {props.businessEmail ? <Text style={s.bizSub}>{props.businessEmail}</Text> : null}
             {props.businessAddress ? <Text style={s.bizSub}>{props.businessAddress}</Text> : null}
@@ -162,7 +165,7 @@ export function ReceiptDocument(props: ReceiptDocumentProps) {
         </View>
 
         <View style={s.amountBanner}>
-          <View>
+          <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
             <Text style={s.amountLabel}>Amount Received</Text>
             <Text style={s.amountValue}>{props.paymentAmountFormatted}</Text>
           </View>

@@ -416,6 +416,9 @@ export function useRepository() {
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState<boolean>(
     () => (sessionUserId && initialWarm ? false : true)
   );
+  const [isRevalidating, setIsRevalidating] = useState<boolean>(
+    () => Boolean(sessionUserId && initialWarm)
+  );
   const [workspaceError, setWorkspaceError] = useState<RepoError | null>(null);
   const [planInfo, setPlanInfo] = useState<WorkspacePlanInfo>(
     () => initialWarm?.planInfo ?? GUEST_PLAN_INFO
@@ -698,18 +701,31 @@ export function useRepository() {
             preserveCurrentBuilder: opts?.preserveCurrentBuilder || Boolean(draftRef.current),
           });
           // Silent background revalidation: keep current builder intact while refreshing lists/planInfo
+          setIsRevalidating(true);
           void fetchAndSyncCloudWorkspace(loadId, sessionUserId, {
             preserveCurrentBuilder: true,
             skipAutoMigrationOpen: opts?.skipAutoMigrationOpen,
             silent: true,
-          }).catch(() => {});
+          })
+            .catch(() => {})
+            .finally(() => {
+              if (loadIdRef.current === loadId) {
+                setIsRevalidating(false);
+              }
+            });
           return;
         }
 
         const pendingWarm = inFlightWarmByUser.get(sessionUserId);
         if (pendingWarm) {
+          const hasEditParam =
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location.search).has('edit');
           if (!draftRef.current) {
             setIsWorkspaceLoading(true);
+          }
+          if (hasEditParam) {
+            setIsRevalidating(true);
           }
           const resolvedWarm = await pendingWarm;
           if (loadIdRef.current !== loadId) return;
@@ -717,6 +733,19 @@ export function useRepository() {
             applyWarmEntryToState(resolvedWarm, {
               preserveCurrentBuilder: opts?.preserveCurrentBuilder || Boolean(draftRef.current),
             });
+            if (hasEditParam) {
+              void fetchAndSyncCloudWorkspace(loadId, sessionUserId, {
+                preserveCurrentBuilder: true,
+                skipAutoMigrationOpen: opts?.skipAutoMigrationOpen,
+                silent: true,
+              })
+                .catch(() => {})
+                .finally(() => {
+                  if (loadIdRef.current === loadId) {
+                    setIsRevalidating(false);
+                  }
+                });
+            }
             await runCloudMigrationDetection(
               loadId,
               {
@@ -727,12 +756,16 @@ export function useRepository() {
             );
             return;
           }
+          if (hasEditParam) {
+            setIsRevalidating(false);
+          }
         }
       }
 
       if (opts?.forceRefresh || !draftRef.current) {
         setIsWorkspaceLoading(true);
       }
+      setIsRevalidating(false);
 
       try {
         await fetchAndSyncCloudWorkspace(loadId, sessionUserId, {
@@ -962,6 +995,11 @@ export function useRepository() {
         lastViewedAt: null,
         estimateApprovedAt: null,
         estimateApprovedBy: null,
+        estimateSignatureType: null,
+        estimateSignatureData: null,
+        estimateSignerTitle: null,
+        estimateSignerEmail: null,
+        attachments: [],
         convertedFromId: null,
         invoiceNumber: uniqueCopyInvoiceNumber(inv.invoiceNumber, invoices),
         status: 'Draft',
@@ -1315,6 +1353,7 @@ export function useRepository() {
     mode,
     isSessionPending,
     isWorkspaceLoading,
+    isRevalidating,
     workspaceError,
     retryLoadWorkspace: () => loadWorkspace({ forceRefresh: true }),
     switchWorkspace,

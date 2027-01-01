@@ -31,7 +31,7 @@ export interface XRechnungChecklistReport {
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const IBAN_CANDIDATE_RE = /\b([A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?)\b/g;
+const IBAN_CANDIDATE_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?)\b/g;
 
 // ISO 13616 IBAN lengths by 2-letter country code
 const IBAN_COUNTRY_LENGTHS: Readonly<Record<string, number>> = {
@@ -141,8 +141,14 @@ export function evaluateXRechnungChecklist(
     }
   }
   const hasValidIban = detectedValidIban !== null;
+  const hasIssueDate = ISO_DATE_RE.test((invoice.date || '').trim());
+  const hasDueDateOrTerms =
+    ISO_DATE_RE.test((invoice.dueDate || '').trim()) ||
+    Boolean((invoice.paymentTerms || '').trim());
   const hasServiceDate = ISO_DATE_RE.test((invoice.serviceDate || '').trim());
   const hasSecondaryTaxWarning =
+    !invoice.reverseCharge &&
+    !invoice.smallBusinessExempt &&
     typeof invoice.secondaryTaxRate === 'number' &&
     Number.isFinite(invoice.secondaryTaxRate) &&
     invoice.secondaryTaxRate > 0;
@@ -151,6 +157,14 @@ export function evaluateXRechnungChecklist(
   if (!hasValidIban) {
     sepaVatDetails.push(
       'Add a valid SEPA IBAN (verified ISO 13616 checksum and length) inside Payment Instructions.'
+    );
+  }
+  if (!hasIssueDate) {
+    sepaVatDetails.push('Set a valid Issue Date (YYYY-MM-DD, BR-03).');
+  }
+  if (!hasDueDateOrTerms) {
+    sepaVatDetails.push(
+      'Set a Due Date (BT-9) or Payment Terms (BT-20) so payment terms are defined (BR-CO-25).'
     );
   }
   if (!hasServiceDate) {
@@ -163,7 +177,12 @@ export function evaluateXRechnungChecklist(
       'A secondary tax rate (> 0%) is enabled. EN 16931 / XRechnung allows only one VAT rate per line (BR-S-08 compatibility warning).'
     );
   }
-  const sepaVatPassed = hasValidIban && hasServiceDate && !hasSecondaryTaxWarning;
+  const sepaVatPassed =
+    hasValidIban &&
+    hasIssueDate &&
+    hasDueDateOrTerms &&
+    hasServiceDate &&
+    !hasSecondaryTaxWarning;
   if (sepaVatPassed) {
     sepaVatDetails.push(
       'Valid SEPA IBAN, Supply Date (BT-72), and single-rate VAT check passed.'

@@ -64,6 +64,8 @@ const s = StyleSheet.create({
   rightMeta: {
     textAlign: 'right',
     maxWidth: '42%',
+    minWidth: 0,
+    overflow: 'hidden',
   },
   badge: {
     fontSize: 7.5,
@@ -114,6 +116,8 @@ const s = StyleSheet.create({
   },
   kpiCard: {
     flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#D4DFD7',
     backgroundColor: '#F5F8F5',
@@ -157,6 +161,8 @@ const s = StyleSheet.create({
     textTransform: 'uppercase',
     paddingVertical: 5,
     paddingHorizontal: 5,
+    minWidth: 0,
+    overflow: 'hidden',
   },
   tr: {
     flexDirection: 'row',
@@ -168,6 +174,8 @@ const s = StyleSheet.create({
     color: '#0D1912',
     paddingVertical: 4.5,
     paddingHorizontal: 5,
+    minWidth: 0,
+    overflow: 'hidden',
   },
   right: { textAlign: 'right' },
   emptyNote: {
@@ -262,7 +270,7 @@ export function TaxSummaryDocument({
       <Page size="LETTER" style={s.page}>
         {/* Header */}
         <View style={s.header}>
-          <View style={{ maxWidth: '56%' }}>
+          <View style={{ maxWidth: '56%', minWidth: 0, overflow: 'hidden' }}>
             <Text style={s.brandLabel}>EgretBill · CPA Filing Summary</Text>
             <Text style={s.title}>{profile.name || 'Business Tax Summary'}</Text>
             {profile.ownerName ? <Text style={s.sub}>Owner: {profile.ownerName}</Text> : null}
@@ -295,6 +303,7 @@ export function TaxSummaryDocument({
         ) : (
           currencies.map((cur) => {
             const cc = cur.currencyCode;
+            const isUsUsd = filingProfile === 'us' && cc === 'USD';
             const totalTax = cur.primaryTaxCollected + cur.secondaryTaxCollected;
             const visibleClients = cur.clientSummaries.slice(0, MAX_CLIENTS_IN_PDF);
             const omittedClients = Math.max(0, cur.clientSummaries.length - visibleClients.length);
@@ -338,19 +347,19 @@ export function TaxSummaryDocument({
                   </View>
                   <View style={s.kpiCard}>
                     <Text style={s.kpiLabel}>
-                      {filingProfile === 'ca'
-                        ? 'Exempt / Zero-Rated'
-                        : `Clients Paid You ${thresholdLabel}`}
+                      {isUsUsd
+                        ? `Clients Paid You ${thresholdLabel}`
+                        : 'Exempt / Zero-Rated'}
                     </Text>
                     <Text style={s.kpiVal}>
-                      {filingProfile === 'ca'
-                        ? formatCurrency(cur.exemptSales, cc, cc)
-                        : String(clients1099Count)}
+                      {isUsUsd
+                        ? String(clients1099Count)
+                        : formatCurrency(cur.exemptSales, cc, cc)}
                     </Text>
                     <Text style={s.kpiSub}>
-                      {filingProfile === 'ca'
-                        ? `Reverse Chg: ${formatCurrency(cur.reverseChargeSales, cc, cc)}`
-                        : `Vendor-paid 1099-NEC (${thresholdLabel}): ${cur.vendorOutbound1099Count ?? 0}`}
+                      {isUsUsd
+                        ? `Vendor-paid 1099-NEC (${thresholdLabel}): ${cur.vendorOutbound1099Count ?? 0}`
+                        : `Reverse Chg: ${formatCurrency(cur.reverseChargeSales, cc, cc)}`}
                     </Text>
                   </View>
                 </View>
@@ -430,7 +439,7 @@ export function TaxSummaryDocument({
                 {/* Client Annual Summary & 1099-NEC Reconciliation */}
                 <Text style={s.sectionTitle}>
                   Client Annual Income Summary ({cc})
-                  {filingProfile === 'us' ? ` — ${thresholdLabel} 1099-NEC Received Check` : ''}
+                  {isUsUsd ? ` — ${thresholdLabel} 1099-NEC Received Check` : ''}
                 </Text>
                 <View style={s.table}>
                   <View style={s.th} fixed>
@@ -440,7 +449,7 @@ export function TaxSummaryDocument({
                     <Text style={[s.thCell, { flex: 1.3 }, s.right]}>Billed Gross</Text>
                     <Text style={[s.thCell, { flex: 1.3 }, s.right]}>Cash Collected</Text>
                     <Text style={[s.thCell, { flex: 1 }, s.right]}>
-                      {filingProfile === 'us' ? '1099-NEC' : 'Status'}
+                      {isUsUsd ? '1099-NEC' : 'Status'}
                     </Text>
                   </View>
                   {visibleClients.map((c) => (
@@ -459,11 +468,11 @@ export function TaxSummaryDocument({
                       <Text
                         style={[
                           s.td,
-                          { flex: 1, fontWeight: 700, color: c.meets1099Threshold ? '#1A6E35' : '#64748B' },
+                          { flex: 1, fontWeight: 700, color: isUsUsd && c.meets1099Threshold ? '#1A6E35' : '#64748B' },
                           s.right,
                         ]}
                       >
-                        {filingProfile === 'us' ? (c.meets1099Threshold ? thresholdLabel : 'Under') : 'Recorded'}
+                        {isUsUsd ? (c.meets1099Threshold ? thresholdLabel : 'Under') : 'Recorded'}
                       </Text>
                     </View>
                   ))}
@@ -528,7 +537,7 @@ export function TaxSummaryDocument({
                   <View>
                     <Text style={s.sectionTitle}>
                       Outbound Contractor Payments ({cc})
-                      {filingProfile === 'us'
+                      {isUsUsd
                         ? ` — 1099-NEC Issued By You (${thresholdLabel})`
                         : ' — Subcontractor Payouts'}
                     </Text>
@@ -538,7 +547,7 @@ export function TaxSummaryDocument({
                         <Text style={[s.thCell, { flex: 0.9 }, s.right]}>Payments</Text>
                         <Text style={[s.thCell, { flex: 1.5 }, s.right]}>Total Paid</Text>
                         <Text style={[s.thCell, { flex: 1.3 }, s.right]}>
-                          {filingProfile === 'us' ? '1099-NEC' : 'Status'}
+                          {isUsUsd ? '1099-NEC' : 'Status'}
                         </Text>
                       </View>
                       {visibleOutbound.map((v) => (
@@ -556,12 +565,12 @@ export function TaxSummaryDocument({
                               {
                                 flex: 1.3,
                                 fontWeight: 700,
-                                color: v.meets1099Threshold ? '#1A6E35' : '#64748B',
+                                color: isUsUsd && v.meets1099Threshold ? '#1A6E35' : '#64748B',
                               },
                               s.right,
                             ]}
                           >
-                            {filingProfile === 'us'
+                            {isUsUsd
                               ? v.meets1099Threshold
                                 ? thresholdLabel
                                 : 'Under'

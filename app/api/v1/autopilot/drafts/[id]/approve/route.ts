@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateInvoiceTotals } from '../../../../../../../lib/calculations';
 import { getEffectivePlan, getEntitlements } from '../../../../../../../lib/entitlements';
@@ -20,7 +20,12 @@ import {
   readRequestTextWithLimit,
   resolveAppOrigin,
 } from '../../../../../../../lib/server/http';
-import { quantityToMilli, toMinorUnits } from '../../../../../../../lib/server/money';
+import {
+  bpsToPercent,
+  quantityToMilli,
+  toMinorUnits,
+} from '../../../../../../../lib/server/money';
+import { computeNetPayableMu } from '../../../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../../../lib/server/schemas';
@@ -250,28 +255,102 @@ export async function POST(
       const taxRatePercent = Number(preview.taxRatePercent ?? 0);
       const taxRateBps = Math.round(taxRatePercent * 100);
       const taxRatePpm = Math.round(taxRatePercent * 10_000);
-      const subtotalMu = Math.max(0, Math.round(preview.subtotalMu ?? 0));
-      const taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
-      const grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
       const lineItemsInput = Array.isArray(preview.lineItems) ? preview.lineItems : [];
-      const taxableSubtotalMu =
-        typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
-          ? Math.max(0, Math.round(preview.taxableSubtotalMu))
-          : lineItemsInput.length > 0
-            ? toMinorUnits(
-                calculateInvoiceTotals(
-                  lineItemsInput,
-                  'flat',
-                  0,
-                  taxRatePercent,
-                  0,
-                  0,
-                  'Draft',
-                  currencyCode
-                ).taxableSubtotal,
-                currencyCode
-              )
-            : subtotalMu;
+
+      let sourceInvoice: typeof schema.invoices.$inferSelect | null = null;
+      if (draft.sourceInvoiceId) {
+        const [src] = await tx
+          .select()
+          .from(schema.invoices)
+          .where(
+            and(
+              eq(schema.invoices.organizationId, ctx.organization.id),
+              eq(schema.invoices.id, draft.sourceInvoiceId)
+            )
+          )
+          .limit(1);
+        sourceInvoice = src ?? null;
+      }
+
+      if (
+        draft.sourceChannel === 'change_order' &&
+        draft.sourceInvoiceId &&
+        (!sourceInvoice || sourceInvoice.voidedAt || sourceInvoice.status === 'Cancelled')
+      ) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Cannot approve a change order whose source quote or invoice was voided or cancelled.'
+        );
+      }
+
+      let resolvedClientId: string | null = sourceInvoice?.clientId ?? null;
+      let matchedClient: typeof schema.clients.$inferSelect | null = null;
+      if (resolvedClientId) {
+        const [cRow] = await tx
+          .select()
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, ctx.organization.id),
+              eq(schema.clients.id, resolvedClientId)
+            )
+          )
+          .limit(1);
+        if (cRow) {
+          matchedClient = cRow;
+        } else {
+          resolvedClientId = null;
+        }
+      }
+      if (!resolvedClientId && validRecipient) {
+        const [cByEmail] = await tx
+          .select()
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, ctx.organization.id),
+              sql`lower(${schema.clients.email}) = ${validRecipient}`
+            )
+          )
+          .limit(1);
+        if (cByEmail) {
+          resolvedClientId = cByEmail.id;
+          matchedClient = cByEmail;
+        }
+      }
+
+      const sourceClientSnap = sourceInvoice?.clientSnapshot;
+      const effectiveClientEmail =
+        validRecipient ??
+        normalizeSingleRecipientEmail(sourceClientSnap?.email) ??
+        normalizeSingleRecipientEmail(matchedClient?.email) ??
+        undefined;
+      const clientSnapshot: schema.ClientSnapshot = {
+        name:
+          sourceClientSnap?.name ||
+          extracted.clientName ||
+          matchedClient?.name ||
+          'Client',
+        ...(sourceClientSnap?.company || extracted.clientCompany || matchedClient?.company
+          ? {
+              company:
+                sourceClientSnap?.company ||
+                extracted.clientCompany ||
+                matchedClient?.company ||
+                undefined,
+            }
+          : {}),
+        ...(effectiveClientEmail ? { email: effectiveClientEmail } : {}),
+        ...(sourceClientSnap?.phone || matchedClient?.phone
+          ? { phone: sourceClientSnap?.phone || matchedClient?.phone || undefined }
+          : {}),
+        ...(sourceClientSnap?.taxId || matchedClient?.taxId
+          ? { taxId: sourceClientSnap?.taxId || matchedClient?.taxId || undefined }
+          : {}),
+        address: sourceClientSnap?.address ?? matchedClient?.address ?? '',
+      };
+
       const profile = await scoped.getDefaultProfile();
       const nextNum = await scoped.computeNextInvoiceNumber();
       const profileDefaultCurrency = (profile?.defaultCurrency || 'USD').trim().toUpperCase();
@@ -283,28 +362,83 @@ export async function POST(
       const safeDueDate =
         extracted.dueDate && isValidIsoCalendarDate(extracted.dueDate)
           ? extracted.dueDate
-          : null;
+          : sourceInvoice?.dueDate && isValidIsoCalendarDate(sourceInvoice.dueDate)
+            ? sourceInvoice.dueDate
+            : null;
+      const sourceIssuer = sourceInvoice?.issuerSnapshot;
+      const inheritedTaxMode: 'exclusive' | 'inclusive' =
+        sourceInvoice?.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
+      const inheritedWithholdingBps = sourceInvoice?.withholdingRateBps ?? 0;
+      const inheritedReverseCharge = Boolean(sourceIssuer?.reverseCharge);
+      const inheritedSmallBusinessExempt = Boolean(sourceIssuer?.smallBusinessExempt);
+      const inheritedSecondaryTaxRate =
+        typeof sourceIssuer?.secondaryTaxRate === 'number' &&
+        Number.isFinite(sourceIssuer.secondaryTaxRate)
+          ? sourceIssuer.secondaryTaxRate
+          : 0;
+
+      let subtotalMu = Math.max(0, Math.round(preview.subtotalMu ?? 0));
+      let taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
+      let grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
+      let taxableSubtotalMu =
+        typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
+          ? Math.max(0, Math.round(preview.taxableSubtotalMu))
+          : subtotalMu;
+
+      if (lineItemsInput.length > 0) {
+        const recalculated = calculateInvoiceTotals(
+          lineItemsInput,
+          'flat',
+          0,
+          taxRatePercent,
+          0,
+          0,
+          'Draft',
+          currencyCode,
+          {
+            reverseCharge: inheritedReverseCharge,
+            smallBusinessExempt: inheritedSmallBusinessExempt,
+            secondaryTaxRate: inheritedSecondaryTaxRate,
+            taxInclusive: inheritedTaxMode === 'inclusive',
+            withholdingTaxRate: bpsToPercent(inheritedWithholdingBps),
+            ratePpm: taxRatePpm,
+          }
+        );
+        subtotalMu = toMinorUnits(recalculated.subtotal, currencyCode);
+        taxableSubtotalMu = toMinorUnits(recalculated.taxableSubtotal, currencyCode);
+        taxTotalMu = toMinorUnits(recalculated.taxTotal, currencyCode);
+        grandTotalMu = toMinorUnits(recalculated.grandTotal, currencyCode);
+      }
+
+      const balanceDueMu = computeNetPayableMu(grandTotalMu, inheritedWithholdingBps);
 
       const [newInvoice] = await tx
         .insert(schema.invoices)
         .values({
           organizationId: ctx.organization.id,
           createdByUserId: ctx.user.id,
-          businessProfileId: profile?.id ?? null,
+          businessProfileId: sourceInvoice?.businessProfileId ?? profile?.id ?? null,
+          clientId: resolvedClientId,
           invoiceNumber: nextNum,
           publicToken: generatePublicToken(),
           status: 'Draft',
           issueDate: todayIso,
           dueDate: safeDueDate,
-          paymentTerms: extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
+          paymentTerms:
+            extracted.paymentTerms ||
+            sourceInvoice?.paymentTerms ||
+            profile?.defaultPaymentTerms ||
+            'Net 15 Days',
           currencyCode,
           currencySymbol,
-          clientSnapshot: {
-            name: extracted.clientName || 'Client',
-            company: extracted.clientCompany || undefined,
-            email: validRecipient ?? undefined,
-            address: '',
-          },
+          templateStyle:
+            sourceInvoice?.templateStyle ??
+            ((profile?.defaultTemplateStyle || 'classic') as typeof schema.invoices.$inferInsert.templateStyle),
+          invoiceLanguage:
+            sourceInvoice?.invoiceLanguage ||
+            profile?.defaultInvoiceLanguage?.trim() ||
+            'en',
+          clientSnapshot,
           issuerSnapshot: {
             name: profile?.name || ctx.organization.name || '',
             ownerName: profile?.ownerName || '',
@@ -314,11 +448,25 @@ export async function POST(
             address: profile?.address || '',
             taxId: profile?.taxId || '',
             documentType: 'invoice',
+            ...(sourceIssuer?.serviceDate ? { serviceDate: sourceIssuer.serviceDate } : {}),
+            ...(sourceIssuer?.reverseCharge ? { reverseCharge: true } : {}),
+            ...(sourceIssuer?.smallBusinessExempt ? { smallBusinessExempt: true } : {}),
+            ...(sourceIssuer?.secondaryTaxLabel
+              ? { secondaryTaxLabel: sourceIssuer.secondaryTaxLabel }
+              : {}),
+            ...(typeof sourceIssuer?.secondaryTaxRate === 'number'
+              ? { secondaryTaxRate: sourceIssuer.secondaryTaxRate }
+              : {}),
+            ...(sourceIssuer?.lateFeeOptOut ? { lateFeeOptOut: true } : {}),
             ...(isChangeOrder ? { isChangeOrder: true } : {}),
           } as schema.IssuerSnapshot,
-          poNumber: extracted.poNumber || '',
-          paymentLink: profile?.defaultPaymentLink || '',
-          terms: profile?.defaultTerms || '',
+          projectTitle: sourceInvoice?.projectTitle ?? '',
+          poNumber: extracted.poNumber || sourceInvoice?.poNumber || '',
+          paymentLink: sourceInvoice?.paymentLink || profile?.defaultPaymentLink || '',
+          paymentInstructions: sourceInvoice?.paymentInstructions || '',
+          terms: sourceInvoice?.terms || profile?.defaultTerms || '',
+          taxMode: inheritedTaxMode,
+          withholdingRateBps: inheritedWithholdingBps,
           taxRateBps,
           taxRatePpm,
           subtotalMu,
@@ -326,7 +474,7 @@ export async function POST(
           taxTotalMu,
           grandTotalMu,
           amountPaidMu: 0,
-          balanceDueMu: grandTotalMu,
+          balanceDueMu,
           notes: extracted.notes || '',
           convertedFromId: draft.sourceInvoiceId ?? null,
         })

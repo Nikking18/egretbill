@@ -300,7 +300,7 @@ export function NewWorkspaceModal({
                 >
                   {CURRENCIES.map((c) => (
                     <option key={c.code} value={c.code}>
-                      {c.name} ({c.code})
+                      {c.name.endsWith(`(${c.code})`) ? c.name : `${c.name} (${c.code})`}
                     </option>
                   ))}
                 </select>

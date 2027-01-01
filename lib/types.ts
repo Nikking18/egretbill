@@ -121,6 +121,7 @@ export interface ProgressDrawMeta {
   drawIndex: number;
   percentBps: number;
   label?: string;
+  sourceQuoteGrandTotalMu?: number;
 }
 
 export interface LateFeeRule {
@@ -224,6 +225,7 @@ export interface Invoice {
   convertedFromId?: string | null;
   createdByUserId?: string | null;
   progressDraw?: ProgressDrawMeta;
+  isChangeOrder?: boolean;
 
   // Release 1: Optional Automatic Late Fees & Estimate Agreement Cover Page
   lateFeeRule?: LateFeeRule | null;

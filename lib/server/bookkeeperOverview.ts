@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lte, notInArray, notLike } from 'drizzle-orm';
+import { getEffectivePlan } from '../entitlements';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
 import { toMinorUnits } from './money';
@@ -68,6 +69,7 @@ export async function buildBookkeeperOverview(
   const todayIso = now.toISOString().slice(0, 10);
   const year = now.getUTCFullYear();
   const yearStart = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
+  const yearEnd = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
   const yearStartIso = `${year}-01-01`;
   const yearEndIso = `${year}-12-31`;
   const craLookbackStartIso = `${year - 1}-04-01`;
@@ -77,6 +79,9 @@ export async function buildBookkeeperOverview(
       id: schema.organization.id,
       name: schema.organization.name,
       plan: schema.organization.plan,
+      subscriptionStatus: schema.organization.subscriptionStatus,
+      trialEndsAt: schema.organization.trialEndsAt,
+      gracePeriodEndsAt: schema.organization.gracePeriodEndsAt,
       role: schema.member.role,
     })
     .from(schema.member)
@@ -130,7 +135,7 @@ export async function buildBookkeeperOverview(
           and(
             inArray(schema.invoices.organizationId, orgIds),
             isNull(schema.invoices.voidedAt),
-            notInArray(schema.invoices.status, ['Cancelled', 'Paid']),
+            notInArray(schema.invoices.status, ['Draft', 'Cancelled', 'Paid']),
             gt(schema.invoices.balanceDueMu, 0)
           )
         ),
@@ -186,6 +191,7 @@ export async function buildBookkeeperOverview(
             inArray(schema.payments.organizationId, orgIds),
             eq(schema.payments.status, 'succeeded'),
             gte(schema.payments.paidAt, yearStart),
+            lte(schema.payments.paidAt, yearEnd),
             notLike(schema.payments.idempotencyKey, 'deposit_carryover:%')
           )
         ),
@@ -412,7 +418,7 @@ export async function buildBookkeeperOverview(
       id: org.id,
       name: org.name,
       role: org.role,
-      plan: org.plan,
+      plan: getEffectivePlan(org, now),
       isActive: org.id === params.activeOrganizationId,
       openCount: agg.openCount,
       overdueCount: agg.overdueCount,

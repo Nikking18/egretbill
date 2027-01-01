@@ -49,6 +49,7 @@ export function ClientHubPayBalanceCard({
   paymentSentExp = '',
 }: ClientHubPayBalanceCardProps) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [method, setMethod] = useState<'interac' | 'zelle' | 'ach' | 'bank_transfer' | 'other'>(
     'interac'
@@ -73,12 +74,13 @@ export function ClientHubPayBalanceCard({
 
   const handleCopy = async () => {
     if (!statementPaymentInstructions) return;
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(statementPaymentInstructions);
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {
-      /* fallback ignored if clipboard blocked */
+      setCopyError('Clipboard blocked — please highlight and copy the instructions manually.');
     }
   };
 
@@ -213,6 +215,11 @@ export function ClientHubPayBalanceCard({
           <pre className="text-xs text-[#112A1F] whitespace-pre-wrap font-sans leading-relaxed m-0">
             {statementPaymentInstructions}
           </pre>
+          {copyError && (
+            <p role="alert" className="text-[11px] text-rose-700 font-medium">
+              {copyError}
+            </p>
+          )}
         </div>
       )}
 
@@ -270,7 +277,7 @@ export function ClientHubPayBalanceCard({
                     e.target.value as 'interac' | 'zelle' | 'ach' | 'bank_transfer' | 'other'
                   )
                 }
-                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus:border-[#112A1F]"
+                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
               >
                 <option value="interac">Interac e-Transfer</option>
                 <option value="zelle">Zelle</option>
@@ -291,7 +298,7 @@ export function ClientHubPayBalanceCard({
                 value={amountNote}
                 onChange={(e) => setAmountNote(e.target.value)}
                 placeholder="e.g. $450.00"
-                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus:border-[#112A1F]"
+                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
               />
             </div>
 
@@ -307,7 +314,7 @@ export function ClientHubPayBalanceCard({
                 value={senderName}
                 onChange={(e) => setSenderName(e.target.value)}
                 placeholder="Alex Rivera"
-                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus:border-[#112A1F]"
+                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
               />
             </div>
 
@@ -322,7 +329,7 @@ export function ClientHubPayBalanceCard({
                 value={senderEmail}
                 onChange={(e) => setSenderEmail(e.target.value)}
                 placeholder="alex@company.com"
-                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus:border-[#112A1F]"
+                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
               />
             </div>
 
@@ -337,7 +344,7 @@ export function ClientHubPayBalanceCard({
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
                 placeholder="e.g. Interac ref #839201"
-                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus:border-[#112A1F]"
+                className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
               />
             </div>
 
@@ -350,7 +357,7 @@ export function ClientHubPayBalanceCard({
                   id="pay-sent-invoice"
                   value={invoiceId}
                   onChange={(e) => setInvoiceId(e.target.value)}
-                  className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus:border-[#112A1F]"
+                  className="w-full rounded-lg border border-[#DCE6DF] bg-white px-3 py-2 text-xs text-[#112A1F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
                 >
                   <option value="">Full open balance ({openInvoices.length} invoices)</option>
                   {openInvoices.map((inv) => (

@@ -268,7 +268,7 @@ export async function POST(
         )
         .returning({ id: schema.invoices.id });
 
-      await writeAuditLog(
+      const auditRow = await writeAuditLog(
         {
           organizationId: bundle.organizationId,
           actorUserId: null,
@@ -291,6 +291,28 @@ export async function POST(
         tx
       );
 
+      await tx.insert(schema.agentActions).values({
+        organizationId: bundle.organizationId,
+        actionType: 'ar.payment_sent_snooze',
+        entityType: 'ar_inbox_thread',
+        entityId: thread.id,
+        trustMode: 'deterministic',
+        reasoning: `Snoozed automated reminders on ${pausedRows.length} open invoice(s) until ${snoozeUntil} after client reported payment.`,
+        evidenceRefsJson: {
+          method: input.method,
+          selectedInvoiceId: input.invoiceId ?? null,
+          snoozedUntil: snoozeUntil,
+        },
+        undoPayloadJson: {
+          resumeInvoiceIds: targetInvoiceIds,
+          selectedInvoiceId: input.invoiceId ?? null,
+          threadId: thread.id,
+        },
+        auditLogId: auditRow.id,
+        status: 'executed',
+        createdAt: now,
+      });
+
       await tx.insert(schema.notifications).values({
         organizationId: bundle.organizationId,
         invoiceId: selectedInvoice?.id ?? null,
@@ -309,7 +331,21 @@ export async function POST(
 
     // Best-effort email alert to the business owner (never marks paid; asks owner to verify bank receipt).
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    const notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+    let notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+    if (apiKey && !notifyTo) {
+      const [ownerMember] = await db
+        .select({ email: schema.user.email })
+        .from(schema.member)
+        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+        .where(
+          and(
+            eq(schema.member.organizationId, bundle.organizationId),
+            eq(schema.member.role, 'owner')
+          )
+        )
+        .limit(1);
+      notifyTo = normalizeSingleRecipientEmail(ownerMember?.email?.trim());
+    }
     if (apiKey && notifyTo) {
       try {
         const resend = getResendClient(apiKey);
@@ -318,7 +354,7 @@ export async function POST(
           process.env.RESEND_FROM_EMAIL?.trim() ||
           `EgretBill Alerts <invoices@${fromDomain}>`;
         const replyTo = normalizeSingleRecipientEmail(fromEmail) ?? undefined;
-        await withResendTimeout(
+        const { error } = await withResendTimeout(
           resend.emails.send({
             from,
             to: notifyTo,
@@ -348,6 +384,9 @@ export async function POST(
           }),
           'client hub payment-sent alert'
         );
+        if (error) {
+          throw new Error(error.message || 'Resend email delivery failed.');
+        }
       } catch (mailErr) {
         console.warn(
           '[client-hub] non-fatal payment-sent email alert failure:',

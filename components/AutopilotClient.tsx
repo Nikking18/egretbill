@@ -21,6 +21,7 @@ import {
   Undo2,
   XCircle,
 } from 'lucide-react';
+import { hasPermission } from '../lib/roles';
 import { fromMinorUnits } from '../lib/server/money';
 import { useAuthBridge } from './AuthBridgeProvider';
 import {
@@ -103,6 +104,8 @@ interface ArThreadRow {
   subject: string;
   status: 'open' | 'snoozed' | 'disputed' | 'resolved' | 'ignored';
   autoRemindersPaused: boolean;
+  snoozedUntil?: string | null;
+  lastIntent?: string | null;
   pauseReason: string | null;
   lastMessageAt: string;
   messages: ArThreadMessageRow[];
@@ -303,6 +306,7 @@ export function AutopilotClient() {
   const [drafts, setDrafts] = useState<InboundDraftRow[]>([]);
   const [threads, setThreads] = useState<ArThreadRow[]>([]);
   const [actions, setActions] = useState<AgentActionRow[]>([]);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
 
   const [pasteSubject, setPasteSubject] = useState('');
   const [pasteText, setPasteText] = useState('');
@@ -348,11 +352,12 @@ export function AutopilotClient() {
     let active = true;
     (async () => {
       try {
-        const [pRes, dRes, iRes, aRes] = await Promise.all([
+        const [pRes, dRes, iRes, aRes, wsRes] = await Promise.all([
           fetch('/api/v1/autopilot/policy', { cache: 'no-store' }),
           fetch('/api/v1/autopilot/drafts', { cache: 'no-store' }),
           fetch('/api/v1/autopilot/inbox', { cache: 'no-store' }),
           fetch('/api/v1/autopilot/actions', { cache: 'no-store' }),
+          fetch('/api/v1/workspace', { cache: 'no-store' }).catch(() => null),
         ]);
         if (!active) return;
         if (pRes.status === 401) {
@@ -373,6 +378,10 @@ export function AutopilotClient() {
         const dData = dRes.ok ? ((await dRes.json()) as { drafts?: InboundDraftRow[] }) : {};
         const iData = iRes.ok ? ((await iRes.json()) as { threads?: ArThreadRow[] }) : {};
         const aData = aRes.ok ? ((await aRes.json()) as { actions?: AgentActionRow[] }) : {};
+        const wsData =
+          wsRes && wsRes.ok
+            ? ((await wsRes.json().catch(() => null)) as { role?: string } | null)
+            : null;
 
         if (!active) return;
         const nextForwarding: ForwardingStatus = {
@@ -401,6 +410,9 @@ export function AutopilotClient() {
         setDrafts(Array.isArray(dData.drafts) ? dData.drafts : []);
         setThreads(Array.isArray(iData.threads) ? iData.threads : []);
         setActions(Array.isArray(aData.actions) ? aData.actions : []);
+        if (typeof wsData?.role === 'string') {
+          setWorkspaceRole(wsData.role);
+        }
         if (!didApplyUrlTabRef.current && typeof window !== 'undefined') {
           didApplyUrlTabRef.current = true;
           const requested = new URLSearchParams(window.location.search).get('tab');
@@ -662,9 +674,15 @@ export function AutopilotClient() {
     );
   }
 
+  const canWriteDraft =
+    workspaceRole !== null
+      ? hasPermission(workspaceRole, 'invoice:write_draft')
+      : Boolean(addresses.bill);
+  const canWriteProfile =
+    workspaceRole !== null && hasPermission(workspaceRole, 'profile:write');
   const pendingDraftsCount = drafts.filter((d) => d.reviewStatus === 'pending').length;
   const openThreadsCount = threads.filter(
-    (t) => t.status === 'open' || t.status === 'disputed'
+    (t) => t.status === 'open' || t.status === 'disputed' || t.status === 'snoozed'
   ).length;
   const trustLabel =
     policy?.globalTrustLevel === 'autopilot'
@@ -980,42 +998,49 @@ export function AutopilotClient() {
                   </div>
                 </div>
 
-                <form
-                  onSubmit={(e) => void handleCreatePasteDraft(e)}
-                  className="rounded-2xl bg-white border border-[#D4DFD7] p-5 space-y-3 shadow-[0_1px_2px_rgba(13,25,18,0.04)]"
-                >
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#112A1F]" aria-hidden="true" />
-                    <h2 className="text-sm font-bold text-[#0D1912]">
-                      Paste Notes to Create a Draft
-                    </h2>
-                  </div>
-                  <input
-                    type="text"
-                    value={pasteSubject}
-                    onChange={(e) => setPasteSubject(e.target.value)}
-                    placeholder="Subject or PO # (optional)"
-                    className="w-full rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs text-[#0D1912] placeholder:text-[#7A8F82] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
-                  />
-                  <textarea
-                    rows={5}
-                    value={pasteText}
-                    onChange={(e) => setPasteText(e.target.value)}
-                    placeholder="Paste client email, scope approval, or line items (e.g. '10 hrs UX design @ $120/hr for Acme Corp, acme@example.com')"
-                    className="w-full rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2.5 text-xs text-[#0D1912] placeholder:text-[#7A8F82] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
-                    required
-                  />
-                  <button
-                    type="submit"
-                    disabled={busyKey === 'paste'}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-4 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                {canWriteDraft ? (
+                  <form
+                    onSubmit={(e) => void handleCreatePasteDraft(e)}
+                    className="rounded-2xl bg-white border border-[#D4DFD7] p-5 space-y-3 shadow-[0_1px_2px_rgba(13,25,18,0.04)]"
                   >
-                    {busyKey === 'paste' && (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    )}
-                    Turn into Invoice Draft
-                  </button>
-                </form>
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#112A1F]" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-[#0D1912]">
+                        Paste Notes to Create a Draft
+                      </h2>
+                    </div>
+                    <input
+                      type="text"
+                      value={pasteSubject}
+                      onChange={(e) => setPasteSubject(e.target.value)}
+                      placeholder="Subject or PO # (optional)"
+                      className="w-full rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs text-[#0D1912] placeholder:text-[#7A8F82] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+                    />
+                    <textarea
+                      rows={5}
+                      value={pasteText}
+                      onChange={(e) => setPasteText(e.target.value)}
+                      placeholder="Paste client email, scope approval, or line items (e.g. '10 hrs UX design @ $120/hr for Acme Corp, acme@example.com')"
+                      className="w-full rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2.5 text-xs text-[#0D1912] placeholder:text-[#7A8F82] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={busyKey === 'paste'}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-4 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      {busyKey === 'paste' && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      )}
+                      Turn into Invoice Draft
+                    </button>
+                  </form>
+                ) : (
+                  <div className="rounded-2xl bg-white border border-[#D4DFD7] p-5 text-xs text-[#4A5D52] leading-relaxed">
+                    View-only access: only Owners, Admins, Accountants, and Members can create or
+                    approve Autopilot drafts.
+                  </div>
+                )}
               </div>
 
               <div className="lg:col-span-2 space-y-3">
@@ -1120,48 +1145,50 @@ export function AutopilotClient() {
                           </div>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          {d.reviewStatus === 'pending' && (
-                            <>
+                        {canWriteDraft && (
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {d.reviewStatus === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `approve:${d.id}`}
+                                  onClick={() => void handleApproveDraft(d.id, false)}
+                                  className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-white px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                                >
+                                  Approve Draft
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    busyKey === `approve:${d.id}` || !d.extractedJson?.clientEmail
+                                  }
+                                  onClick={() => void handleApproveDraft(d.id, true)}
+                                  className="rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                                >
+                                  Approve &amp; Queue 10m Send
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `reject:${d.id}`}
+                                  onClick={() => void handleRejectDraft(d.id)}
+                                  className="rounded-full border border-[#D4DFD7] hover:bg-rose-50 hover:border-rose-200 hover:text-rose-800 px-3.5 py-1.5 text-xs font-semibold text-[#4A5D52] cursor-pointer disabled:opacity-50 transition-colors"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {d.reviewStatus === 'auto_queued' && d.scheduledSendJobId && (
                               <button
                                 type="button"
-                                disabled={busyKey === `approve:${d.id}`}
-                                onClick={() => void handleApproveDraft(d.id, false)}
-                                className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-white px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                                disabled={busyKey === `cancel:${d.scheduledSendJobId}`}
+                                onClick={() => void handleCancelJob(d.scheduledSendJobId!)}
+                                className="rounded-full bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
                               >
-                                Approve Draft
+                                Cancel Before Send
                               </button>
-                              <button
-                                type="button"
-                                disabled={
-                                  busyKey === `approve:${d.id}` || !d.extractedJson?.clientEmail
-                                }
-                                onClick={() => void handleApproveDraft(d.id, true)}
-                                className="rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
-                              >
-                                Approve &amp; Queue 10m Send
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyKey === `reject:${d.id}`}
-                                onClick={() => void handleRejectDraft(d.id)}
-                                className="rounded-full border border-[#D4DFD7] hover:bg-rose-50 hover:border-rose-200 hover:text-rose-800 px-3.5 py-1.5 text-xs font-semibold text-[#4A5D52] cursor-pointer disabled:opacity-50 transition-colors"
-                              >
-                                Reject
-                              </button>
-                            </>
-                          )}
-                          {d.reviewStatus === 'auto_queued' && d.scheduledSendJobId && (
-                            <button
-                              type="button"
-                              disabled={busyKey === `cancel:${d.scheduledSendJobId}`}
-                              onClick={() => void handleCancelJob(d.scheduledSendJobId!)}
-                              className="rounded-full bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
-                            >
-                              Cancel Before Send
-                            </button>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        )}
                       </article>
                     );
                   })
@@ -1213,45 +1240,54 @@ export function AutopilotClient() {
                               Reminders paused
                             </span>
                           )}
+                          {t.snoozedUntil && (
+                            <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                              Snoozed until {t.snoozedUntil}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-[#4A5D52]">
                           {t.clientEmail}
                           {t.lastMessageAt ? ` · ${formatTimestamp(t.lastMessageAt)}` : ''}
                         </p>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        {t.status === 'resolved' ? (
-                          <button
-                            type="button"
-                            disabled={busyKey === `thread:${t.id}`}
-                            onClick={() => void handleResolveThread(t.id, false, 'open')}
-                            className="rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50 transition-colors"
-                          >
-                            Reopen
-                          </button>
-                        ) : (
-                          <>
+                      {canWriteDraft && (
+                        <div className="flex flex-wrap gap-2">
+                          {t.status === 'resolved' ? (
                             <button
                               type="button"
                               disabled={busyKey === `thread:${t.id}`}
-                              onClick={() => void handleResolveThread(t.id, false, 'resolved')}
+                              onClick={() => void handleResolveThread(t.id, false, 'open')}
                               className="rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50 transition-colors"
                             >
-                              Resolve
+                              Reopen
                             </button>
-                            {t.autoRemindersPaused && (
+                          ) : (
+                            <>
                               <button
                                 type="button"
                                 disabled={busyKey === `thread:${t.id}`}
-                                onClick={() => void handleResolveThread(t.id, true, 'resolved')}
-                                className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                                onClick={() => void handleResolveThread(t.id, false, 'resolved')}
+                                className="rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50 transition-colors"
                               >
-                                Resolve &amp; Resume Reminders
+                                Resolve
                               </button>
-                            )}
-                          </>
-                        )}
-                      </div>
+                              {(t.autoRemindersPaused ||
+                                t.status === 'snoozed' ||
+                                Boolean(t.snoozedUntil)) && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `thread:${t.id}`}
+                                  onClick={() => void handleResolveThread(t.id, true, 'resolved')}
+                                  className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                                >
+                                  Resolve &amp; Resume Reminders
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                     {t.messages.slice(-2).map((m) => (
                       <div
@@ -1278,6 +1314,15 @@ export function AutopilotClient() {
           {/* TAB 3: Safety & History */}
           {activeTab === 'safety' && policy && (
             <div className="space-y-6">
+              {!canWriteProfile && workspaceRole !== null && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[#D4DFD7] bg-white px-4 py-3 text-xs text-[#4A5D52]"
+                >
+                  View-only access: only Workspace Owners and Admins can update Autopilot safety
+                  rules and reminder policies.
+                </div>
+              )}
               <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                 <div className="rounded-2xl bg-white border border-[#D4DFD7] p-6 space-y-5 shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
                   <div>
@@ -1298,7 +1343,7 @@ export function AutopilotClient() {
                       <button
                         key={mode.id}
                         type="button"
-                        disabled={busyKey === 'policy'}
+                        disabled={!canWriteProfile || busyKey === 'policy'}
                         onClick={() =>
                           void patchPolicy(
                             { globalTrustLevel: mode.id },
@@ -1352,7 +1397,7 @@ export function AutopilotClient() {
                         </div>
                         <ToggleSwitch
                           checked={sw.value}
-                          disabled={busyKey === 'policy'}
+                          disabled={!canWriteProfile || busyKey === 'policy'}
                           label={sw.title}
                           onToggle={(next) =>
                             void patchPolicy({ [sw.key]: next }, `${sw.title} updated.`)
@@ -1379,13 +1424,14 @@ export function AutopilotClient() {
                         type="number"
                         min="0"
                         step="1"
+                        disabled={!canWriteProfile || busyKey === 'policy'}
                         value={capDollars}
                         onChange={(e) => setCapDollars(e.target.value)}
-                        className="flex-1 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+                        className="flex-1 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-2 text-xs font-mono tabular-nums text-[#0D1912] focus:outline-none focus:ring-2 focus:ring-[#9FE870] disabled:opacity-60"
                       />
                       <button
                         type="button"
-                        disabled={busyKey === 'policy'}
+                        disabled={!canWriteProfile || busyKey === 'policy'}
                         onClick={() => {
                           const parsed = Math.max(0, Math.round(Number(capDollars) || 0));
                           void patchPolicy(
@@ -1416,7 +1462,7 @@ export function AutopilotClient() {
                         <button
                           key={tone.id}
                           type="button"
-                          disabled={busyKey === 'policy'}
+                          disabled={!canWriteProfile || busyKey === 'policy'}
                           onClick={() =>
                             void patchPolicy(
                               { collectionTone: tone.id },
@@ -1444,7 +1490,7 @@ export function AutopilotClient() {
                     </div>
                     <ToggleSwitch
                       checked={policy.weeklyDigestEnabled}
-                      disabled={busyKey === 'policy'}
+                      disabled={!canWriteProfile || busyKey === 'policy'}
                       label="Weekly Summary Email"
                       onToggle={(next) =>
                         void patchPolicy(
@@ -1496,7 +1542,7 @@ export function AutopilotClient() {
                             {humanizeReasoning(a.reasoning)}
                           </p>
                         </div>
-                        {(a.status === 'queued' || a.status === 'executed') && (
+                        {canWriteDraft && (a.status === 'queued' || a.status === 'executed') && (
                           <button
                             type="button"
                             disabled={busyKey === `undo:${a.id}`}

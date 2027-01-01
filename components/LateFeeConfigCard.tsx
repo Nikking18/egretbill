@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, Lock, Percent, Save } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
+import { hasPermission } from '../lib/roles';
 import { currencyFactor, currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 
@@ -19,6 +20,7 @@ interface LateFeePolicyDto {
 export function LateFeeConfigCard() {
   const [loading, setLoading] = useState(true);
   const [allowed, setAllowed] = useState(false);
+  const [canWriteProfile, setCanWriteProfile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -34,14 +36,27 @@ export function LateFeeConfigCard() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/v1/late-fees/config', {
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
+        const [res, wsRes] = await Promise.all([
+          fetch('/api/v1/late-fees/config', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          }),
+          fetch('/api/v1/workspace', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          }).catch(() => null),
+        ]);
         if (!res.ok) return;
         const json = (await res.json()) as { allowed?: boolean; policy?: LateFeePolicyDto };
+        const wsJson =
+          wsRes && wsRes.ok
+            ? ((await wsRes.json().catch(() => null)) as { role?: string } | null)
+            : null;
         if (!active) return;
         setAllowed(Boolean(json.allowed));
+        setCanWriteProfile(
+          typeof wsJson?.role === 'string' && hasPermission(wsJson.role, 'profile:write')
+        );
         if (json.policy) {
           const policyCur = json.policy.currencyCode || 'USD';
           const isZeroDec = currencyMinorDigits(policyCur) === 0;
@@ -157,9 +172,10 @@ export function LateFeeConfigCard() {
           </div>
         </div>
         {!loading && allowed && (
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0D1912] cursor-pointer">
+          <label className={`inline-flex items-center gap-2 text-xs font-semibold text-[#0D1912] ${canWriteProfile ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
             <input
               type="checkbox"
+              disabled={!canWriteProfile}
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
               className="rounded border-[#D4DFD7] text-[#112A1F] focus:ring-[#112A1F]"
@@ -207,9 +223,10 @@ export function LateFeeConfigCard() {
               </label>
               <select
                 id="late-fee-mode"
+                disabled={!canWriteProfile}
                 value={effectiveMode}
                 onChange={(e) => setMode(e.target.value as 'flat' | 'percent')}
-                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
               >
                 <option value="percent">Percentage (%)</option>
                 <option value="flat" disabled={isZeroDecimalCurrency}>
@@ -229,12 +246,13 @@ export function LateFeeConfigCard() {
               <input
                 id="late-fee-value"
                 type="number"
+                disabled={!canWriteProfile}
                 step={effectiveMode === 'percent' ? '0.01' : String(1 / flatFactor)}
                 min={effectiveMode === 'percent' ? '0.01' : String(1 / flatFactor)}
                 max={effectiveMode === 'percent' ? 25 : 100000}
                 value={displayValue}
                 onChange={(e) => setDisplayValue(e.target.value)}
-                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
               />
             </div>
             <div className="space-y-1">
@@ -244,11 +262,12 @@ export function LateFeeConfigCard() {
               <input
                 id="late-fee-grace"
                 type="number"
+                disabled={!canWriteProfile}
                 min={1}
                 max={90}
                 value={graceDays}
                 onChange={(e) => setGraceDays(Number(e.target.value))}
-                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
               />
             </div>
             <div className="space-y-1">
@@ -258,10 +277,11 @@ export function LateFeeConfigCard() {
               <input
                 id="late-fee-label"
                 type="text"
+                disabled={!canWriteProfile}
                 maxLength={80}
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912]"
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
               />
             </div>
           </div>
@@ -271,21 +291,27 @@ export function LateFeeConfigCard() {
             <span>{previewText}</span>
           </div>
 
-          <div className="flex justify-end">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-              className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full text-xs font-bold text-[#0B1F16] bg-[#9FE870] hover:bg-[#B1F087] transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Save className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>Save Late Fee Rule</span>
-            </button>
-          </div>
+          {canWriteProfile ? (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full text-xs font-bold text-[#0B1F16] bg-[#9FE870] hover:bg-[#B1F087] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {saving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>Save Late Fee Rule</span>
+              </button>
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#4C6255]">
+              View-only: only Workspace Owners and Admins can edit automatic late fee rules.
+            </p>
+          )}
         </div>
       )}
     </section>

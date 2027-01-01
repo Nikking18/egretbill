@@ -194,10 +194,22 @@ export function normalizeDodoSubscription(
     trialDays > 0 && createdAt
       ? new Date(createdAt.getTime() + trialDays * 86_400_000)
       : null;
+  const nextBillingDate = parseIsoDate(sub.next_billing_date);
+  const previousBillingDate = parseIsoDate(sub.previous_billing_date);
+  const hasBilledBeyondCreated =
+    previousBillingDate !== null &&
+    createdAt !== null &&
+    previousBillingDate.getTime() > createdAt.getTime() + 60_000;
+  const nextBillingIsFutureCycle =
+    nextBillingDate !== null &&
+    computedTrialEnd !== null &&
+    nextBillingDate.getTime() > computedTrialEnd.getTime() + 60_000;
   const inUnpaidTrial =
     status === 'active' &&
     computedTrialEnd !== null &&
-    computedTrialEnd.getTime() > Date.now();
+    computedTrialEnd.getTime() > Date.now() &&
+    !hasBilledBeyondCreated &&
+    !nextBillingIsFutureCycle;
 
   return {
     provider: 'dodo',
@@ -210,7 +222,7 @@ export function normalizeDodoSubscription(
     billingInterval: detectedInterval,
     seatsPurchased,
     seatItemId,
-    currentPeriodEnd: parseIsoDate(sub.next_billing_date),
+    currentPeriodEnd: nextBillingDate,
     cancelAtPeriodEnd: Boolean(sub.cancel_at_next_billing_date),
     trialEndsAt: inUnpaidTrial ? (parseIsoDate(sub.next_billing_date) ?? computedTrialEnd) : null,
     trialApplied: metaString(sub.metadata, 'trialApplied') === 'true' || trialDays > 0,

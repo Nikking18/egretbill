@@ -119,7 +119,7 @@ export default async function ComparisonDetailPage({ params }: PageProps) {
       <header className="bg-white/95 backdrop-blur-xs border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link
-            href="/alternatives"
+            href="/compare"
             className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800 hover:text-slate-950 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />

@@ -172,7 +172,7 @@ export function Header({
               onChange={(e) => {
                 if (e.target.value) void onSwitchWorkspace(e.target.value);
               }}
-              className="h-8 rounded-lg border border-[#D4DFD7] bg-[#F5F8F5] px-2.5 text-xs font-semibold text-[#112A1F] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+              className="h-8 max-w-[140px] sm:max-w-[200px] truncate rounded-lg border border-[#D4DFD7] bg-[#F5F8F5] px-2.5 text-xs font-semibold text-[#112A1F] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#112A1F] focus:border-[#112A1F]"
             >
               {planInfo.workspaces.map((w) => (
                 <option key={w.id} value={w.id}>

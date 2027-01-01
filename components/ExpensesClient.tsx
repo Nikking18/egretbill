@@ -19,6 +19,7 @@ import {
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatCurrency, localToday } from '../lib/calculations';
 import { getEntitlements, type Plan } from '../lib/entitlements';
+import { hasPermission } from '../lib/roles';
 import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 import { useAuthBridge } from './AuthBridgeProvider';
@@ -391,7 +392,7 @@ export function ExpenseModal({
                   onChange={(e) => onToggleContractor(e.target.checked)}
                   className="sr-only peer"
                 />
-                <span className="w-9 h-5 rounded-full bg-[#C7D6CB] peer-checked:bg-[#112A1F] transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                <span className="w-9 h-5 rounded-full bg-[#C7D6CB] peer-checked:bg-[#112A1F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#112A1F] peer-focus-visible:ring-offset-2 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
               </span>
             </label>
           </div>
@@ -466,7 +467,7 @@ export function ExpenseModal({
             )}
           </div>
 
-          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] cursor-pointer">
+          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] focus-within:ring-2 focus-within:ring-[#112A1F] cursor-pointer">
             <Upload className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
             <span className="truncate text-[#0D1912]">
               {formReceiptFile
@@ -522,6 +523,7 @@ export function ExpensesClient() {
   const [loading, setLoading] = useState(true);
   const [planLocked, setPlanLocked] = useState(false);
   const [entitledChecked, setEntitledChecked] = useState(false);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [summaryByCurrency, setSummaryByCurrency] = useState<Record<string, ExpenseSummary>>({});
   const [defaultCurrency, setDefaultCurrency] = useState('USD');
@@ -598,7 +600,17 @@ export function ExpensesClient() {
         defaultCurrency?: string;
         availableCurrencies?: string[];
       };
-      setExpenses(expJson.expenses ?? []);
+      const nextExpenses = expJson.expenses ?? [];
+      setExpenses(nextExpenses);
+      const selectableSet = new Set(
+        nextExpenses
+          .filter((item) => item.isBillable && !item.rebilledInvoiceId)
+          .map((item) => item.id)
+      );
+      setSelectedIds((prev) => {
+        const pruned = prev.filter((id) => selectableSet.has(id));
+        return pruned.length === prev.length ? prev : pruned;
+      });
       setSummaryByCurrency(expJson.summaryByCurrency ?? {});
       if (expJson.defaultCurrency) setDefaultCurrency(expJson.defaultCurrency);
       if (Array.isArray(expJson.availableCurrencies)) {
@@ -620,6 +632,7 @@ export function ExpensesClient() {
   useEffect(() => {
     if (authPending || !authData?.user) return;
     let active = true;
+    let resolvedRole = workspaceRole;
 
     (async () => {
       try {
@@ -630,8 +643,12 @@ export function ExpensesClient() {
           });
           if (!active) return;
           if (wsRes.ok) {
-            const wsJson = (await wsRes.json()) as { effectivePlan?: Plan };
+            const wsJson = (await wsRes.json()) as { effectivePlan?: Plan; role?: string };
             if (!active) return;
+            if (typeof wsJson.role === 'string') {
+              resolvedRole = wsJson.role;
+              setWorkspaceRole(wsJson.role);
+            }
             setEntitledChecked(true);
             if (wsJson.effectivePlan && !getEntitlements(wsJson.effectivePlan).expenses) {
               setPlanLocked(true);
@@ -676,7 +693,17 @@ export function ExpensesClient() {
         if (!active) return;
         setPlanLocked(false);
         setError(null);
-        setExpenses(expJson.expenses ?? []);
+        const nextExpenses = expJson.expenses ?? [];
+        setExpenses(nextExpenses);
+        const selectableSet = new Set(
+          nextExpenses
+            .filter((item) => item.isBillable && !item.rebilledInvoiceId)
+            .map((item) => item.id)
+        );
+        setSelectedIds((prev) => {
+          const pruned = prev.filter((id) => selectableSet.has(id));
+          return pruned.length === prev.length ? prev : pruned;
+        });
         setSummaryByCurrency(expJson.summaryByCurrency ?? {});
         if (expJson.defaultCurrency) setDefaultCurrency(expJson.defaultCurrency);
         if (Array.isArray(expJson.availableCurrencies)) {
@@ -688,7 +715,9 @@ export function ExpensesClient() {
           const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
           if (active) setClients(cJson.clients ?? []);
         }
-        if (active && !handledNewContractorRef.current && typeof window !== 'undefined') {
+        const canWrite =
+          resolvedRole !== null && hasPermission(resolvedRole, 'invoice:write_draft');
+        if (active && canWrite && !handledNewContractorRef.current && typeof window !== 'undefined') {
           const params = new URLSearchParams(window.location.search);
           if (params.get('new') === 'contractor') {
             handledNewContractorRef.current = true;
@@ -723,7 +752,7 @@ export function ExpensesClient() {
     return () => {
       active = false;
     };
-  }, [authPending, authData?.user, entitledChecked, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, contractorOnly, search]);
+  }, [authPending, authData?.user, entitledChecked, planLocked, workspaceRole, taxYear, categoryFilter, currencyFilter, billableOnly, contractorOnly, search]);
 
   const summaryEntries = useMemo(
     () => Object.values(summaryByCurrency),
@@ -866,7 +895,6 @@ export function ExpensesClient() {
 
       if (isCreate) {
         setEditing(json.expense);
-        await loadData();
       }
 
       if (formReceiptFile) {
@@ -878,6 +906,7 @@ export function ExpensesClient() {
           body: fd,
         });
         if (!recRes.ok) {
+          if (isCreate) await loadData();
           const rj = (await recRes.json().catch(() => ({}))) as { message?: string };
           throw new Error(rj.message || 'Expense saved, but receipt upload failed.');
         }
@@ -1002,6 +1031,8 @@ export function ExpensesClient() {
 
   const maxYear = Math.max(new Date().getFullYear(), new Date().getUTCFullYear());
   const years = [maxYear, maxYear - 1, maxYear - 2];
+  const canWriteDraft =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:write_draft');
 
   return (
     <div className="space-y-6">
@@ -1027,14 +1058,16 @@ export function ExpensesClient() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => openAddModal()}
-            className="inline-flex items-center gap-1.5 px-5 h-10 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>Add Expense</span>
-          </button>
+          {canWriteDraft && (
+            <button
+              type="button"
+              onClick={() => openAddModal()}
+              className="inline-flex items-center gap-1.5 px-5 h-10 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Add Expense</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1159,6 +1192,7 @@ export function ExpensesClient() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search vendor or notes..."
+            aria-label="Search expenses by vendor or notes"
             className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#D4DFD7] text-xs text-[#0D1912]"
           />
         </div>
@@ -1218,7 +1252,7 @@ export function ExpensesClient() {
       </div>
 
       {/* Contextual Rebill Bar */}
-      {selectedIds.length > 0 && (
+      {canWriteDraft && selectedIds.length > 0 && (
         <div className="bg-[#112A1F] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
           <span className="font-semibold">
             {selectedIds.length} {selectedIds.length === 1 ? 'expense' : 'expenses'} selected
@@ -1263,7 +1297,7 @@ export function ExpensesClient() {
                 <div key={exp.id} className="p-4 space-y-2 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2">
-                      {exp.isBillable && !exp.rebilledInvoiceId && (
+                      {canWriteDraft && exp.isBillable && !exp.rebilledInvoiceId && (
                         <input
                           type="checkbox"
                           checked={selectedIds.includes(exp.id)}
@@ -1302,31 +1336,37 @@ export function ExpensesClient() {
                         Rebilled {exp.rebilledInvoiceNumber || ''}
                       </Link>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(exp)}
-                      className="text-slate-700 font-semibold ml-auto cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    {confirmDeleteId === exp.id ? (
-                      <button
-                        type="button"
-                        disabled={deletingId === exp.id}
-                        onClick={() => void handleDelete(exp.id)}
-                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        {deletingId === exp.id ? 'Deleting...' : 'Confirm'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${exp.vendor}`}
-                        onClick={() => setConfirmDeleteId(exp.id)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                    {canWriteDraft && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(exp)}
+                          className="text-slate-700 font-semibold ml-auto cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        {!exp.rebilledInvoiceId && (
+                          confirmDeleteId === exp.id ? (
+                            <button
+                              type="button"
+                              disabled={deletingId === exp.id}
+                              onClick={() => void handleDelete(exp.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              {deletingId === exp.id ? 'Deleting...' : 'Confirm'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${exp.vendor}`}
+                              onClick={() => setConfirmDeleteId(exp.id)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1351,7 +1391,7 @@ export function ExpensesClient() {
                   {expenses.map((exp) => (
                     <tr key={exp.id} className="hover:bg-[#F5F8F5]">
                       <td className="py-3 px-4">
-                        {exp.isBillable && !exp.rebilledInvoiceId ? (
+                        {canWriteDraft && exp.isBillable && !exp.rebilledInvoiceId ? (
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(exp.id)}
@@ -1414,31 +1454,37 @@ export function ExpensesClient() {
                               <span>Receipt</span>
                             </a>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(exp)}
-                            className="px-2 py-1 rounded-lg text-slate-700 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          {confirmDeleteId === exp.id ? (
-                            <button
-                              type="button"
-                              disabled={deletingId === exp.id}
-                              onClick={() => void handleDelete(exp.id)}
-                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
-                            >
-                              {deletingId === exp.id ? 'Deleting...' : 'Confirm'}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              aria-label={`Delete ${exp.vendor}`}
-                              onClick={() => setConfirmDeleteId(exp.id)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
+                          {canWriteDraft && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(exp)}
+                                className="px-2 py-1 rounded-lg text-slate-700 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              {!exp.rebilledInvoiceId && (
+                                confirmDeleteId === exp.id ? (
+                                  <button
+                                    type="button"
+                                    disabled={deletingId === exp.id}
+                                    onClick={() => void handleDelete(exp.id)}
+                                    className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    {deletingId === exp.id ? 'Deleting...' : 'Confirm'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete ${exp.vendor}`}
+                                    onClick={() => setConfirmDeleteId(exp.id)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                )
+                              )}
+                            </>
                           )}
                         </div>
                       </td>

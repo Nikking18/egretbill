@@ -638,9 +638,22 @@ export function resolveTaxPeriodFilter(params: {
     if (startDate && endDate && startDate > endDate) {
       throw new ApiError(400, 'validation_error', 'from date cannot be after to date.');
     }
+    let inferredTaxYear: number | null = null;
+    if (startDate && endDate) {
+      const startYear = Number(startDate.slice(0, 4));
+      const endYear = Number(endDate.slice(0, 4));
+      if (
+        startYear === endYear &&
+        Number.isInteger(startYear) &&
+        startYear >= 2000 &&
+        startYear <= 2100
+      ) {
+        inferredTaxYear = startYear;
+      }
+    }
     return {
       mode: 'custom',
-      taxYear: null,
+      taxYear: inferredTaxYear,
       regime: null,
       startDate,
       endDate,
@@ -1682,7 +1695,7 @@ export async function buildWorkspaceTaxSummary(
         taxCollected: fromMinorUnits(c.taxCollectedMu, code),
         cashCollectedMu: c.cashCollectedMu,
         cashCollected: fromMinorUnits(c.cashCollectedMu, code),
-        meets1099Threshold: c.cashCollectedMu >= threshold1099Mu,
+        meets1099Threshold: code === 'USD' ? c.cashCollectedMu >= threshold1099Mu : false,
       }));
 
     byCurrency[code] = {

@@ -1487,12 +1487,12 @@ export const BLOG_POSTS: BlogPost[] = [
           proTip: 'On invoices, always use your legal tax entity name to ensure corporate Accounts Payable departments can verify your Form W-9 data.',
         },
         {
-          heading: '2. US Tax Compliance: IRS Form W-9 & Form 1099-NEC Thresholds ($600 Rule)',
-          body: 'In the United States, when a corporate client pays an independent contractor $600 or more in a calendar year, the client is required to file IRS Form 1099-NEC.',
+          heading: '2. US Tax Compliance: IRS Form W-9 & Form 1099-NEC Thresholds ($2,000 in 2026 / $2,100 in 2027)',
+          body: 'In the United States, federal law replaced the legacy $600 Form 1099-NEC reporting threshold (applicable for 2025 and earlier) with $2,000 for payments made in calendar year 2026 and an inflation-indexed $2,100 starting in 2027. When a corporate client pays an unincorporated independent contractor at or above the applicable annual threshold by ACH, check, or wire, the client is required to file IRS Form 1099-NEC.',
           bullets: [
             'Form W-9 Requirement: Clients require contractors to submit Form W-9 (containing EIN or SSN) before releasing invoice payments',
-            'Form 1099-NEC Reporting: The client reports annual total paid balances to the IRS at year-end',
-            'Invoice Matching: Your cumulative annual invoice totals must match the exact total reported on your Form 1099-NEC',
+            'Form 1099-NEC Reporting: Payers report annual cash settled at or above the federal threshold ($2,000 in 2026; $2,100 in 2027; $600 legacy for 2025 and earlier — check state thresholds separately)',
+            'Invoice Matching: Your cumulative annual settled invoice totals must match the exact total reported on your Form 1099-NEC',
           ],
         },
         {

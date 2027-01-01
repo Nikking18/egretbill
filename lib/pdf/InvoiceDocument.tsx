@@ -216,6 +216,8 @@ export function InvoiceDocument({
     infoRow: { flexDirection: 'row', marginBottom: 14 },
     box: {
       flex: 1,
+      minWidth: 0,
+      overflow: 'hidden',
       padding: theme.boxed ? 9 : theme.headerBand ? 10 : 0,
       borderWidth: theme.boxed ? 1 : 0,
       borderColor: '#E2E8F0',
@@ -240,7 +242,7 @@ export function InvoiceDocument({
       borderBottomColor: '#E2E8F0',
     },
     metaLabel: { fontSize: 7.5, fontWeight: 700, color: theme.muted, textTransform: 'uppercase' },
-    metaValue: { fontSize: 8.5, fontWeight: 700, textAlign: 'right', maxWidth: '60%', color: '#0F172A' },
+    metaValue: { fontSize: 8.5, fontWeight: 700, textAlign: 'right', maxWidth: '60%', minWidth: 0, color: '#0F172A' },
     table: {
       borderWidth: theme.boxed ? 1 : 0,
       borderColor: '#E2E8F0',
@@ -270,13 +272,13 @@ export function InvoiceDocument({
     },
     tr: { flexDirection: 'row', borderBottomWidth: 0.5, borderBottomColor: '#E2E8F0' },
     td: { paddingVertical: 6.5, paddingHorizontal: 6, fontSize: 8.5, color: '#0F172A' },
-    colDesc: { flex: 5 },
-    colQty: { flex: 1.6, textAlign: 'center' },
-    colPrice: { flex: 2, textAlign: 'right' },
-    colAmt: { flex: 2, textAlign: 'right' },
+    colDesc: { flex: 5, minWidth: 0, overflow: 'hidden' },
+    colQty: { flex: 1.6, minWidth: 0, textAlign: 'center', overflow: 'hidden' },
+    colPrice: { flex: 2, minWidth: 0, textAlign: 'right', overflow: 'hidden' },
+    colAmt: { flex: 2, minWidth: 0, textAlign: 'right', overflow: 'hidden' },
     discountNote: { fontSize: 7.5, color: '#047857', marginTop: 1 },
     bottom: { flexDirection: 'row', gap: 16, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
-    notes: { flex: 7 },
+    notes: { flex: 7, minWidth: 0, overflow: 'hidden' },
     noteBlock: {
       marginBottom: 8,
       padding: theme.boxed ? 7 : 0,
@@ -288,6 +290,7 @@ export function InvoiceDocument({
     noteText: { fontSize: 8.5, lineHeight: 1.45, color: '#475569' },
     totals: {
       flex: 5,
+      minWidth: 0,
       padding: theme.boxed || isModern || theme.darkSummary ? 10 : 4,
       borderWidth: theme.boxed || isModern ? 1 : 0,
       borderColor: '#CBD5E1',
@@ -361,7 +364,7 @@ export function InvoiceDocument({
   if (invoice.poNumber) metaRows.push([labels.poNumber, invoice.poNumber]);
 
   const BusinessBlock = (
-    <View style={{ maxWidth: '58%' }}>
+    <View style={{ maxWidth: '58%', minWidth: 0, overflow: 'hidden' }}>
       {logo ? (
         // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
         <Image src={logo} style={{ maxHeight: 46, maxWidth: 180, objectFit: 'contain', marginBottom: 6 }} />
@@ -429,7 +432,7 @@ export function InvoiceDocument({
           <View style={s.headerWrap}>
             <View style={s.header}>
               {BusinessBlock}
-              <View>
+              <View style={{ maxWidth: '40%', minWidth: 0, overflow: 'hidden' }}>
                 <Text style={s.title}>{docLabels.title}</Text>
                 <Text style={s.invNo}>#{invoice.invoiceNumber || 'INV-0000'}</Text>
                 <Text style={s.status}>{invoice.status}</Text>
