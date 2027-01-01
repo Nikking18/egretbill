@@ -144,8 +144,9 @@
       "category": "Payment Terms",
       "customerPainSource": "Reddit & small-agency pain: paying 2.9%-3.5% on $60k-$100k annual B2B invoices hands $1,800-$3,500/yr to payment middlemen.",
       "internalLinks": ["/builder", "/answers/multi-currency-invoice-zero-payment-fees", "/pricing"],
-      "status": "queued",
-      "publishedDate": null
+      "status": "published",
+      "publishedDate": "2027-01-01",
+      "publishedUrl": "https://www.egretbill.com/blog/ach-vs-wire-vs-credit-card-invoice-fees-small-business"
     },
     {
       "id": "cluster-07",
