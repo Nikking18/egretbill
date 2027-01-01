@@ -32,7 +32,7 @@ import { PaymentsAndCreditsDrawer } from './PaymentsAndCreditsDrawer';
 import { ProgressDrawModal } from './ProgressDrawModal';
 import { ChangeOrderModal } from './ChangeOrderModal';
 import { RecurringScheduleModal } from './RecurringScheduleModal';
-import { fromMinorUnits } from '../lib/server/money';
+import { toMinorUnits } from '../lib/server/money';
 import { SendInvoiceModal } from './SendInvoiceModal';
 import { useTurnstile } from './TurnstileWidget';
 import {
@@ -158,6 +158,21 @@ export function SavedInvoices({
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:approve');
   const canManagePayments =
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:privileged_state');
+  const canMarkPaid = mode === 'guest' || canManagePayments;
+  const canDeleteRecord = (inv: Invoice): boolean => {
+    if (mode !== 'cloud') return true;
+    if (!hasPermission(planInfo.role, 'invoice:delete_own_draft')) return false;
+    if (inv.status !== 'Draft' || Boolean(inv.voidedAt)) return false;
+    if (
+      planInfo.role === 'member' &&
+      inv.createdByUserId &&
+      planInfo.user?.id &&
+      inv.createdByUserId !== planInfo.user.id
+    ) {
+      return false;
+    }
+    return true;
+  };
   const canConvert = mode === 'cloud' && hasPermission(planInfo.role, 'invoice:write_draft');
   const canAddChangeOrder = (inv: Invoice) =>
     mode === 'cloud' &&
@@ -393,14 +408,21 @@ export function SavedInvoices({
     if (inv.voidedAt || inv.status === 'Cancelled' || inv.status === 'Paid') return false;
     if ((inv.documentType ?? 'invoice') !== 'invoice') return false;
     if (getInvoiceApproval(inv)) return false;
+    if ((inv.grandTotal || 0) <= 0) return false;
     const cur = getInvoiceCurrency(inv, businessProfile);
     const invCur = cur.code.trim().toUpperCase();
     const thresholdCur = (da.currencyCode || businessProfile.defaultCurrency || 'USD')
       .trim()
       .toUpperCase();
-    if (invCur !== thresholdCur) return false;
-    const thresholdMajor = fromMinorUnits(da.thresholdMu, invCur);
-    return (inv.grandTotal || 0) > 0 && (inv.grandTotal || 0) >= thresholdMajor;
+    if (invCur !== thresholdCur) return true;
+    const sourceQuoteGrandTotalMu = (
+      inv.progressDraw as (typeof inv.progressDraw & { sourceQuoteGrandTotalMu?: number }) | undefined
+    )?.sourceQuoteGrandTotalMu;
+    const effectiveGrandTotalMu =
+      typeof sourceQuoteGrandTotalMu === 'number' && Number.isFinite(sourceQuoteGrandTotalMu)
+        ? Math.max(toMinorUnits(inv.grandTotal || 0, invCur), Math.round(sourceQuoteGrandTotalMu))
+        : toMinorUnits(inv.grandTotal || 0, invCur);
+    return effectiveGrandTotalMu >= da.thresholdMu;
   };
 
   useEffect(() => {
@@ -1344,6 +1366,11 @@ export function SavedInvoices({
                             %)
                           </span>
                         )}
+                        {Boolean((inv as Invoice & { isChangeOrder?: boolean }).isChangeOrder) && (
+                          <span className="inline-flex items-center mt-1 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35]">
+                            Change Order
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 max-w-[240px]">
@@ -1556,7 +1583,7 @@ export function SavedInvoices({
                                     <span>Duplicate</span>
                                   </button>
 
-                                  {inv.status !== 'Paid' && (
+                                  {canMarkPaid && inv.status !== 'Paid' && (
                                     <button
                                       type="button"
                                       role="menuitem"
@@ -1673,21 +1700,25 @@ export function SavedInvoices({
                                       </button>
                                     )}
 
-                                  <div className="my-1 border-t border-slate-100" />
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      returnFocusElRef.current =
-                                        menuTriggerRefs.current.get(inv.id) ?? null;
-                                      setOpenMenuInvoiceId(null);
-                                      setDeleteConfirmId(inv.id);
-                                    }}
-                                    className="w-full px-3 py-2 flex items-center gap-2 text-rose-700 hover:bg-rose-50 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5 text-rose-600" aria-hidden="true" />
-                                    <span>Delete</span>
-                                  </button>
+                                  {canDeleteRecord(inv) && (
+                                    <>
+                                      <div className="my-1 border-t border-slate-100" />
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                          returnFocusElRef.current =
+                                            menuTriggerRefs.current.get(inv.id) ?? null;
+                                          setOpenMenuInvoiceId(null);
+                                          setDeleteConfirmId(inv.id);
+                                        }}
+                                        className="w-full px-3 py-2 flex items-center gap-2 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 text-rose-600" aria-hidden="true" />
+                                        <span>Delete</span>
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -1759,6 +1790,11 @@ export function SavedInvoices({
                             .replace(/\.00$/, '')
                             .replace(/(\.\d)0$/, '$1')}
                           %)
+                        </span>
+                      )}
+                      {Boolean((inv as Invoice & { isChangeOrder?: boolean }).isChangeOrder) && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35]">
+                          Change Order
                         </span>
                       )}
                       {(() => {
@@ -1971,7 +2007,7 @@ export function SavedInvoices({
                           <BellOff className="w-4 h-4" />
                         </button>
                       )}
-                      {inv.status !== 'Paid' && (
+                      {canMarkPaid && inv.status !== 'Paid' && (
                         <button
                           type="button"
                           onClick={() => void handleSafeMarkAsPaid(inv.id)}
@@ -1991,15 +2027,17 @@ export function SavedInvoices({
                       >
                         <Copy className="w-4 h-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmId(inv.id)}
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                        title="Delete Invoice"
-                        aria-label={`Delete ${inv.invoiceNumber}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canDeleteRecord(inv) && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(inv.id)}
+                          className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          title="Delete Invoice"
+                          aria-label={`Delete ${inv.invoiceNumber}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

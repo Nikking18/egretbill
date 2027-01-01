@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { computeDueDate } from '../invoiceDefaults';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import { withOrgScope } from './db/orgScope';
@@ -492,6 +493,8 @@ export async function convertTimeEntriesToInvoice(
 
     const totalMu = lineSpecs.reduce((sum, l) => sum + l.lineTotalMu, 0);
     const todayIso = new Date().toISOString().slice(0, 10);
+    const paymentTerms = defaultProfile?.defaultPaymentTerms || 'Net 15 Days';
+    const dueDate = computeDueDate(todayIso, paymentTerms);
     const currencySymbol = resolveCurrencySymbol(
       currencyCode,
       undefined,
@@ -509,8 +512,8 @@ export async function convertTimeEntriesToInvoice(
         publicToken: generatePublicToken(),
         status: 'Draft',
         issueDate: todayIso,
-        dueDate: null,
-        paymentTerms: defaultProfile?.defaultPaymentTerms || 'Net 15 Days',
+        dueDate,
+        paymentTerms,
         currencyCode,
         currencySymbol,
         templateStyle: (defaultProfile?.defaultTemplateStyle || 'classic') as typeof schema.invoices.$inferInsert.templateStyle,

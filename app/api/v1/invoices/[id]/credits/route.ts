@@ -22,7 +22,11 @@ import {
   parseJsonBody,
   parseUuidParam,
 } from '../../../../../../lib/server/http';
-import { toMinorUnits } from '../../../../../../lib/server/money';
+import {
+  currencyMinorDigits,
+  fromMinorUnits,
+  toMinorUnits,
+} from '../../../../../../lib/server/money';
 import {
   computeNetPayableMu,
   computeNextCreditNoteNumber,
@@ -140,8 +144,17 @@ export async function POST(req: Request, context: RouteContext) {
 
       const currencyCode = inv.currencyCode.trim() || 'USD';
       const amountMu = toMinorUnits(input.amount, currencyCode);
-      if (amountMu <= 0) {
-        throw new ApiError(400, 'validation_error', 'Credit amount must be greater than 0.');
+      if (
+        amountMu <= 0 ||
+        Math.abs(input.amount - fromMinorUnits(amountMu, currencyCode)) > 1e-9
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          currencyMinorDigits(currencyCode) === 0
+            ? `${currencyCode} credit amount must be a whole number.`
+            : `Credit amount has more decimal places than ${currencyCode} supports.`
+        );
       }
 
       await ensureLegacyPaymentBackfill(tx, inv);

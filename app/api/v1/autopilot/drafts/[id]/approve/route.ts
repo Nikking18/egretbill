@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateInvoiceTotals } from '../../../../../../../lib/calculations';
 import { getEffectivePlan, getEntitlements } from '../../../../../../../lib/entitlements';
@@ -254,6 +254,101 @@ export async function POST(
       const taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
       const grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
       const lineItemsInput = Array.isArray(preview.lineItems) ? preview.lineItems : [];
+
+      let sourceInvoice: typeof schema.invoices.$inferSelect | null = null;
+      if (draft.sourceInvoiceId) {
+        const [src] = await tx
+          .select()
+          .from(schema.invoices)
+          .where(
+            and(
+              eq(schema.invoices.organizationId, ctx.organization.id),
+              eq(schema.invoices.id, draft.sourceInvoiceId)
+            )
+          )
+          .limit(1);
+        sourceInvoice = src ?? null;
+      }
+
+      if (
+        draft.sourceChannel === 'change_order' &&
+        draft.sourceInvoiceId &&
+        (!sourceInvoice || sourceInvoice.voidedAt || sourceInvoice.status === 'Cancelled')
+      ) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Cannot approve a change order whose source quote or invoice was voided or cancelled.'
+        );
+      }
+
+      let resolvedClientId: string | null = sourceInvoice?.clientId ?? null;
+      let matchedClient: typeof schema.clients.$inferSelect | null = null;
+      if (resolvedClientId) {
+        const [cRow] = await tx
+          .select()
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, ctx.organization.id),
+              eq(schema.clients.id, resolvedClientId)
+            )
+          )
+          .limit(1);
+        if (cRow) {
+          matchedClient = cRow;
+        } else {
+          resolvedClientId = null;
+        }
+      }
+      if (!resolvedClientId && validRecipient) {
+        const [cByEmail] = await tx
+          .select()
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, ctx.organization.id),
+              sql`lower(${schema.clients.email}) = ${validRecipient}`
+            )
+          )
+          .limit(1);
+        if (cByEmail) {
+          resolvedClientId = cByEmail.id;
+          matchedClient = cByEmail;
+        }
+      }
+
+      const sourceClientSnap = sourceInvoice?.clientSnapshot;
+      const effectiveClientEmail =
+        validRecipient ??
+        normalizeSingleRecipientEmail(sourceClientSnap?.email) ??
+        normalizeSingleRecipientEmail(matchedClient?.email) ??
+        undefined;
+      const clientSnapshot: schema.ClientSnapshot = {
+        name:
+          sourceClientSnap?.name ||
+          extracted.clientName ||
+          matchedClient?.name ||
+          'Client',
+        ...(sourceClientSnap?.company || extracted.clientCompany || matchedClient?.company
+          ? {
+              company:
+                sourceClientSnap?.company ||
+                extracted.clientCompany ||
+                matchedClient?.company ||
+                undefined,
+            }
+          : {}),
+        ...(effectiveClientEmail ? { email: effectiveClientEmail } : {}),
+        ...(sourceClientSnap?.phone || matchedClient?.phone
+          ? { phone: sourceClientSnap?.phone || matchedClient?.phone || undefined }
+          : {}),
+        ...(sourceClientSnap?.taxId || matchedClient?.taxId
+          ? { taxId: sourceClientSnap?.taxId || matchedClient?.taxId || undefined }
+          : {}),
+        address: sourceClientSnap?.address ?? matchedClient?.address ?? '',
+      };
+
       const taxableSubtotalMu =
         typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
           ? Math.max(0, Math.round(preview.taxableSubtotalMu))
@@ -283,28 +378,38 @@ export async function POST(
       const safeDueDate =
         extracted.dueDate && isValidIsoCalendarDate(extracted.dueDate)
           ? extracted.dueDate
-          : null;
+          : sourceInvoice?.dueDate && isValidIsoCalendarDate(sourceInvoice.dueDate)
+            ? sourceInvoice.dueDate
+            : null;
+      const sourceIssuer = sourceInvoice?.issuerSnapshot;
 
       const [newInvoice] = await tx
         .insert(schema.invoices)
         .values({
           organizationId: ctx.organization.id,
           createdByUserId: ctx.user.id,
-          businessProfileId: profile?.id ?? null,
+          businessProfileId: sourceInvoice?.businessProfileId ?? profile?.id ?? null,
+          clientId: resolvedClientId,
           invoiceNumber: nextNum,
           publicToken: generatePublicToken(),
           status: 'Draft',
           issueDate: todayIso,
           dueDate: safeDueDate,
-          paymentTerms: extracted.paymentTerms || profile?.defaultPaymentTerms || 'Net 15 Days',
+          paymentTerms:
+            extracted.paymentTerms ||
+            sourceInvoice?.paymentTerms ||
+            profile?.defaultPaymentTerms ||
+            'Net 15 Days',
           currencyCode,
           currencySymbol,
-          clientSnapshot: {
-            name: extracted.clientName || 'Client',
-            company: extracted.clientCompany || undefined,
-            email: validRecipient ?? undefined,
-            address: '',
-          },
+          templateStyle:
+            sourceInvoice?.templateStyle ??
+            ((profile?.defaultTemplateStyle || 'classic') as typeof schema.invoices.$inferInsert.templateStyle),
+          invoiceLanguage:
+            sourceInvoice?.invoiceLanguage ||
+            profile?.defaultInvoiceLanguage?.trim() ||
+            'en',
+          clientSnapshot,
           issuerSnapshot: {
             name: profile?.name || ctx.organization.name || '',
             ownerName: profile?.ownerName || '',
@@ -314,11 +419,25 @@ export async function POST(
             address: profile?.address || '',
             taxId: profile?.taxId || '',
             documentType: 'invoice',
+            ...(sourceIssuer?.serviceDate ? { serviceDate: sourceIssuer.serviceDate } : {}),
+            ...(sourceIssuer?.reverseCharge ? { reverseCharge: true } : {}),
+            ...(sourceIssuer?.smallBusinessExempt ? { smallBusinessExempt: true } : {}),
+            ...(sourceIssuer?.secondaryTaxLabel
+              ? { secondaryTaxLabel: sourceIssuer.secondaryTaxLabel }
+              : {}),
+            ...(typeof sourceIssuer?.secondaryTaxRate === 'number'
+              ? { secondaryTaxRate: sourceIssuer.secondaryTaxRate }
+              : {}),
+            ...(sourceIssuer?.lateFeeOptOut ? { lateFeeOptOut: true } : {}),
             ...(isChangeOrder ? { isChangeOrder: true } : {}),
           } as schema.IssuerSnapshot,
-          poNumber: extracted.poNumber || '',
-          paymentLink: profile?.defaultPaymentLink || '',
-          terms: profile?.defaultTerms || '',
+          projectTitle: sourceInvoice?.projectTitle ?? '',
+          poNumber: extracted.poNumber || sourceInvoice?.poNumber || '',
+          paymentLink: sourceInvoice?.paymentLink || profile?.defaultPaymentLink || '',
+          paymentInstructions: sourceInvoice?.paymentInstructions || '',
+          terms: sourceInvoice?.terms || profile?.defaultTerms || '',
+          taxMode: sourceInvoice?.taxMode ?? 'exclusive',
+          withholdingRateBps: sourceInvoice?.withholdingRateBps ?? 0,
           taxRateBps,
           taxRatePpm,
           subtotalMu,

@@ -172,6 +172,8 @@ export async function POST(
     const dailyLimit = getDailyEmailLimit(ctx.organization.createdAt, now);
 
     const invoice = serializeInvoice(record.invoice, record.lineItems);
+    const pdfInvoice =
+      invoice.status === 'Draft' ? { ...invoice, status: 'Sent' as const } : invoice;
     const profile = applyIssuerSnapshot(
       serializeProfile(profileRow),
       record.invoice.issuerSnapshot
@@ -182,7 +184,7 @@ export async function POST(
       ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
       : '';
 
-    const pdfBuffer = await renderInvoicePdf(invoice, profile, policyFor(ctx.effectivePlan));
+    const pdfBuffer = await renderInvoicePdf(pdfInvoice, profile, policyFor(ctx.effectivePlan));
     const { code, symbol } = getInvoiceCurrency(invoice, profile);
     const amountDue = invoice.status === 'Paid' ? 0 : Math.max(0, invoice.balanceDue);
     const amountFormatted = formatCurrency(amountDue, code, symbol);

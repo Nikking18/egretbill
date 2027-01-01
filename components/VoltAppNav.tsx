@@ -61,6 +61,7 @@ export interface VoltAppNavProps {
   collapsible?: boolean;
   showBuilderExtras?: boolean;
   hideMobileBar?: boolean;
+  initialOrgId?: string | null;
   initialPlan?: 'free' | 'pro' | 'business';
   onSelectBuilderTab?: (tab: BuilderNavTab) => void;
   onNewInvoiceClick?: () => void;
@@ -178,6 +179,7 @@ export function VoltAppSidebar({
   collapsible = false,
   showBuilderExtras = false,
   hideMobileBar = false,
+  initialOrgId,
   initialPlan,
   onSelectBuilderTab,
   onNewInvoiceClick,
@@ -286,7 +288,7 @@ export function VoltAppSidebar({
       alive = false;
       window.cancelAnimationFrame(raf);
     };
-  }, [authPending, authData?.user]);
+  }, [authPending, authData?.user, initialOrgId]);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -332,7 +334,7 @@ export function VoltAppSidebar({
         .slice(0, 2)
         .toUpperCase() || 'EB'
     : 'EB';
-  const resolvedPlan = wsMeta?.plan ?? initialPlan ?? null;
+  const resolvedPlan = initialPlan ?? wsMeta?.plan ?? null;
   const planBadgeLabel =
     resolvedPlan === 'business'
       ? 'Business'
@@ -696,6 +698,7 @@ export function VoltAppSidebar({
             {onNewInvoiceClick ? (
               <button
                 type="button"
+                aria-current={active === 'builder' ? 'page' : undefined}
                 onClick={onNewInvoiceClick}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[12.5px] font-bold tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-[#9FE870]"
               >
@@ -705,6 +708,7 @@ export function VoltAppSidebar({
             ) : (
               <Link
                 href={newInvoiceHref}
+                aria-current={active === 'builder' ? 'page' : undefined}
                 onPointerDown={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}
                 onTouchStart={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}
                 onMouseEnter={newInvoiceHref.startsWith('/builder') ? handleBuilderPrefetch : undefined}

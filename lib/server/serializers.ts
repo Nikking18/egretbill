@@ -379,6 +379,9 @@ export function serializeInvoice(
     ...(row.issuerSnapshot?.progressDraw
       ? { progressDraw: row.issuerSnapshot.progressDraw }
       : {}),
+    ...(row.issuerSnapshot?.isChangeOrder === true
+      ? { isChangeOrder: true }
+      : {}),
     ...(row.issuerSnapshot?.lateFeeRule
       ? { lateFeeRule: row.issuerSnapshot.lateFeeRule }
       : {}),

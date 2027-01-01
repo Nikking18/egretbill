@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, localToday } from '../lib/calculations';
 import { getEntitlements, type Plan } from '../lib/entitlements';
+import { hasPermission } from '../lib/roles';
 import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 import { useAuthBridge } from './AuthBridgeProvider';
@@ -108,6 +109,7 @@ export function TimeTrackerClient() {
     unbilledByCurrency: [],
   });
   const [entitledChecked, setEntitledChecked] = useState(false);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
 
   const [statusFilter, setStatusFilter] = useState<'unbilled' | 'billed' | 'all'>('unbilled');
@@ -195,8 +197,11 @@ export function TimeTrackerClient() {
           });
           if (!active) return;
           if (wsRes.ok) {
-            const wsJson = (await wsRes.json()) as { effectivePlan?: Plan };
+            const wsJson = (await wsRes.json()) as { effectivePlan?: Plan; role?: string };
             if (!active) return;
+            if (typeof wsJson.role === 'string') {
+              setWorkspaceRole(wsJson.role);
+            }
             setEntitledChecked(true);
             if (wsJson.effectivePlan && !getEntitlements(wsJson.effectivePlan).timeTracking) {
               setPlanLocked(true);
@@ -446,6 +451,8 @@ export function TimeTrackerClient() {
 
   const rateMinorDigits = currencyMinorDigits(formCurrency);
   const rateStep = rateMinorDigits === 0 ? '1' : rateMinorDigits === 3 ? '0.001' : '0.01';
+  const canWriteDraft =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:write_draft');
 
   return (
     <div className="space-y-6">
@@ -517,7 +524,8 @@ export function TimeTrackerClient() {
       )}
 
       {/* Live Timer & Manual Entry Card */}
-      <section className="bg-white border border-[#D4DFD7] rounded-2xl p-5 space-y-4">
+      {canWriteDraft && (
+        <section className="bg-white border border-[#D4DFD7] rounded-2xl p-5 space-y-4">
         {runningTimer?.startedAt ? (
           (() => {
             const startMs = Date.parse(runningTimer.startedAt);
@@ -716,6 +724,7 @@ export function TimeTrackerClient() {
           </>
         )}
       </section>
+      )}
 
       {/* Ready to Invoice Strip (Grouped by Client) */}
       {unbilledByClient.length > 0 && (
@@ -758,15 +767,17 @@ export function TimeTrackerClient() {
                       {formatCurrency(group.amount, group.currencyCode, symFor(group.currencyCode))}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={convertingKey === key}
-                    onClick={() => void handleConvertGroup(group)}
-                    className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                  >
-                    <span>{convertingKey === key ? 'Creating...' : 'Turn into Invoice'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  {canWriteDraft && (
+                    <button
+                      type="button"
+                      disabled={convertingKey === key}
+                      onClick={() => void handleConvertGroup(group)}
+                      className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      <span>{convertingKey === key ? 'Creating...' : 'Turn into Invoice'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -846,23 +857,27 @@ export function TimeTrackerClient() {
                       >
                         Billed {entry.billedInvoiceNumber || ''}
                       </Link>
-                    ) : confirmDeleteId === entry.id ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(entry.id)}
-                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        Confirm
-                      </button>
+                    ) : canWriteDraft ? (
+                      confirmDeleteId === entry.id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(entry.id)}
+                          className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Confirm
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${entry.projectName || 'time entry'}`}
+                          onClick={() => setConfirmDeleteId(entry.id)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )
                     ) : (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${entry.projectName || 'time entry'}`}
-                        onClick={() => setConfirmDeleteId(entry.id)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                      <span className="text-[10px] text-slate-400">Unbilled</span>
                     )}
                   </div>
                 </div>
@@ -917,23 +932,27 @@ export function TimeTrackerClient() {
                             <span>Billed {entry.billedInvoiceNumber || ''}</span>
                             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                           </Link>
-                        ) : confirmDeleteId === entry.id ? (
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(entry.id)}
-                            className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            Confirm
-                          </button>
+                        ) : canWriteDraft ? (
+                          confirmDeleteId === entry.id ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(entry.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${entry.projectName || 'time entry'}`}
+                              onClick={() => setConfirmDeleteId(entry.id)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )
                         ) : (
-                          <button
-                            type="button"
-                            aria-label={`Delete ${entry.projectName || 'time entry'}`}
-                            onClick={() => setConfirmDeleteId(entry.id)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
+                          <span className="text-[11px] text-slate-400">Unbilled</span>
                         )}
                       </td>
                     </tr>

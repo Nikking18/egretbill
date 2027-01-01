@@ -125,8 +125,6 @@ export function validateInvoiceStatusAndPayment(
   }
 
   if (
-    hasExplicitStatus &&
-    requestedStatus === 'Paid' &&
     hasExplicitAmountPaid &&
     nextAmountPaidMu > payableTotalMu
   ) {

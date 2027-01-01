@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   FilePlus2,
@@ -346,12 +348,35 @@ export function ChangeOrderModal({
             </form>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                <span>
-                  Change Order draft ready. Review the line items below before approving.
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                  <span>
+                    Change Order draft ready. Review the line items below before approving.
+                  </span>
+                </div>
+                {result.preview.extractionMode === 'deterministic_fallback' && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white border border-emerald-300 text-[10px] font-semibold text-emerald-900">
+                    Deterministic fallback parser
+                  </span>
+                )}
               </div>
+
+              {result.preview.statedVsComputedMismatch && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+                  <span>
+                    Math mismatch detected:{' '}
+                    {typeof result.preview.statedTotalMu === 'number'
+                      ? `your scope text stated ${formatMu(result.preview.statedTotalMu)}, while computed line items total ${formatMu(result.preview.grandTotalMu)}.`
+                      : `the stated total in your scope text does not match the computed total (${formatMu(result.preview.grandTotalMu)}).`}{' '}
+                    Review carefully or open in Autopilot before sending.
+                  </span>
+                </div>
+              )}
 
               <div className="rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] overflow-hidden">
                 <div className="px-3.5 py-2 bg-[#F5F8F5] border-b border-[#E4ECE6] flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#4A5D52]">
@@ -421,27 +446,41 @@ export function ChangeOrderModal({
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2 pt-1">
-                <Link
-                  href="/autopilot?tab=drafts"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] px-4 py-2 text-xs font-semibold text-[#0D1912] transition-colors"
-                >
-                  <span>Review in Autopilot</span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </Link>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
                   disabled={approving}
-                  onClick={() => void handleApproveAsDraft()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                  onClick={() => {
+                    setResult(null);
+                    setError(null);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] px-4 py-2 text-xs font-semibold text-[#4A5D52] cursor-pointer disabled:opacity-50 transition-colors"
                 >
-                  {approving && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  )}
-                  <span>
-                    {approving ? 'Creating Draft Invoice...' : 'Approve as Draft Invoice'}
-                  </span>
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Edit Scope</span>
                 </button>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2">
+                  <Link
+                    href="/autopilot?tab=drafts"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] px-4 py-2 text-xs font-semibold text-[#0D1912] transition-colors"
+                  >
+                    <span>Review in Autopilot</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={approving || result.preview.lineItems.length === 0}
+                    onClick={() => void handleApproveAsDraft()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    {approving && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>
+                      {approving ? 'Creating Draft Invoice...' : 'Approve as Draft Invoice'}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

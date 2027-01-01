@@ -59,6 +59,15 @@ export const LineItemSchema = z.object({
   taxable: z.boolean(),
 });
 
+const LateFeeRuleSchema = z.object({
+  enabled: z.literal(true),
+  mode: z.enum(['flat', 'percent']),
+  value: money,
+  graceDays: z.number().int().min(0).max(365),
+  label: z.string().max(120),
+  currencyCode: z.string().regex(/^[A-Z]{3}$/).optional(),
+});
+
 export const InvoiceSchema = z.object({
   id: z.string().max(100),
   invoiceNumber: z.string().min(1).max(60),
@@ -89,6 +98,7 @@ export const InvoiceSchema = z.object({
   invoiceDiscountType: z.enum(['flat', 'percent']),
   invoiceDiscountValue: money.default(0),
   taxRate: z.number().finite().min(0).max(100).default(0),
+  taxRatePpm: z.number().int().min(0).max(1_000_000).nullable().optional(),
   shippingFee: money.default(0),
   amountPaid: money.default(0),
   taxMode: z.enum(['exclusive', 'inclusive']).optional(),
@@ -113,6 +123,14 @@ export const InvoiceSchema = z.object({
   estimateSignatureType: z.enum(['typed', 'drawn']).nullable().optional(),
   estimateSignatureData: z.string().max(220_000).nullable().optional(),
   estimateSignerTitle: z.string().max(120).nullable().optional(),
+  lateFeeRule: LateFeeRuleSchema.nullable().optional(),
+  lateFeeAppliedAt: z.string().max(60).nullable().optional(),
+  lateFeeAmount: money.nullable().optional(),
+  lateFeeWaivedAt: z.string().max(60).nullable().optional(),
+  lateFeeLineItemId: z.string().max(100).nullable().optional(),
+  agreementTitle: optStr(200),
+  agreementBody: optStr(8000),
+  agreementAcceptedAt: z.string().max(60).nullable().optional(),
   createdAt: str(40),
   updatedAt: str(40),
 }).superRefine((val, ctx) => {

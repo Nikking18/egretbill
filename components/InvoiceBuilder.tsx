@@ -813,6 +813,10 @@ export function InvoiceBuilder({
   }, [mode, invoice.id]);
   const canManagePayments =
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:privileged_state');
+  const canMarkPaid = mode === 'guest' || canManagePayments;
+  const canSaveCurrentInvoice =
+    mode === 'guest' ||
+    (!isReadOnlyViewer && (invoice.status === 'Draft' || canManagePayments));
   const canConvertEstimate =
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:write_draft');
   const canScheduleRecurring =
@@ -1017,6 +1021,11 @@ export function InvoiceBuilder({
       }
     });
 
+    if (invoice.invoiceDiscountValue < 0 || Number.isNaN(invoice.invoiceDiscountValue)) {
+      errors.push('Invoice discount must be ≥ 0.');
+    } else if (invoice.invoiceDiscountType === 'percent' && invoice.invoiceDiscountValue > 100) {
+      errors.push('Percentage discount cannot exceed 100%.');
+    }
     if (invoice.taxRate < 0 || invoice.taxRate > 100) {
       errors.push('Tax rate must be between 0 and 100.');
     }
@@ -1146,7 +1155,11 @@ export function InvoiceBuilder({
             ctaLabel: t('btnSignIn'),
           });
         } else {
-          setNotification({ type: 'error', message: err.userMessage });
+          const detailText =
+            err.meta?.details && err.meta.details.length > 0
+              ? `${err.userMessage} (${err.meta.details.join(' ')})`
+              : err.userMessage;
+          setNotification({ type: 'error', message: detailText });
         }
       } else {
         console.error('Save invoice error:', err);
@@ -1284,7 +1297,11 @@ export function InvoiceBuilder({
             ctaLabel: t('btnSignIn'),
           });
         } else {
-          setNotification({ type: 'error', message: err.userMessage });
+          const detailText =
+            err.meta?.details && err.meta.details.length > 0
+              ? `${err.userMessage} (${err.meta.details.join(' ')})`
+              : err.userMessage;
+          setNotification({ type: 'error', message: detailText });
         }
       } else {
         setNotification({ type: 'error', message: 'Failed to update invoice status.' });
@@ -1773,7 +1790,7 @@ export function InvoiceBuilder({
 
               <div className="hidden sm:block h-5 w-px bg-white/15 mx-0.5 shrink-0" aria-hidden="true" />
 
-              {invoice.status !== 'Paid' && (
+              {canMarkPaid && invoice.status !== 'Paid' && (
                 <button
                   type="button"
                   onClick={() => void handleMarkAsPaid()}
@@ -1809,15 +1826,17 @@ export function InvoiceBuilder({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={isSaving}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/15 border border-[rgba(203,224,210,0.28)] rounded-full transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
-              >
-                <Save className="w-3.5 h-3.5 shrink-0" />
-                <span>{isSaving ? t('btnSaving') : t('btnSaveInvoice')}</span>
-              </button>
+              {canSaveCurrentInvoice && (
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={isSaving}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/15 border border-[rgba(203,224,210,0.28)] rounded-full transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isSaving ? t('btnSaving') : t('btnSaveInvoice')}</span>
+                </button>
+              )}
             </>
           )}
 
@@ -1865,7 +1884,10 @@ export function InvoiceBuilder({
               <span>Payments &amp; Credits</span>
             </button>
 
-            {canConvertEstimate && invoice.status !== 'Cancelled' && !invoice.voidedAt && (
+            {canConvertEstimate &&
+              activeDocType !== 'receipt' &&
+              invoice.status !== 'Cancelled' &&
+              !invoice.voidedAt && (
               <button
                 type="button"
                 onClick={() => setShowChangeOrderModal(true)}
@@ -3005,6 +3027,7 @@ export function InvoiceBuilder({
                   type="number"
                   step={invoice.invoiceDiscountType === 'flat' && isZeroDecimalCurrency ? '1' : 'any'}
                   min="0"
+                  max={invoice.invoiceDiscountType === 'percent' ? 100 : undefined}
                   value={invoice.invoiceDiscountValue === 0 ? '' : invoice.invoiceDiscountValue}
                   onChange={(e) =>
                     setInvoice({
@@ -3365,6 +3388,14 @@ export function InvoiceBuilder({
                     </div>
                   )}
                 </>
+              )}
+              {invoice.shippingFee > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Shipping</span>
+                  <span className="font-mono tabular-nums font-medium text-slate-900">
+                    {formatCurrency(invoice.shippingFee, currencyCode, currencySymbol)}
+                  </span>
+                </div>
               )}
               <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline font-bold text-slate-900">
                 <span>Total</span>

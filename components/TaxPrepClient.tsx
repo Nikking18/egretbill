@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { hasPermission } from '../lib/roles';
 import { useAuthBridge } from './AuthBridgeProvider';
 import { formatCurrency, localToday } from '../lib/calculations';
 import {
@@ -416,13 +417,16 @@ export function TaxPrepOutboundContractorsCard({
   threshold1099Label,
   vendors,
   onOpenQuickLog,
+  canLogContractor = true,
 }: {
   currencyCode: string;
   threshold1099Label: string;
   vendors: VendorOutboundSummaryItem[];
   onOpenQuickLog: () => void;
+  canLogContractor?: boolean;
 }) {
   if (vendors.length === 0) return null;
+  const isUsd = currencyCode.trim().toUpperCase() === 'USD';
   return (
     <section
       aria-label="Outbound Contractor Payments"
@@ -434,18 +438,22 @@ export function TaxPrepOutboundContractorsCard({
             Outbound Contractor Payments ({currencyCode})
           </h2>
           <p className="text-xs text-[#4A5D52] mt-0.5">
-            Subcontractors &amp; vendors you paid {threshold1099Label}+ qualify for a 1099-NEC filing.
+            {isUsd
+              ? `Subcontractors & vendors you paid ${threshold1099Label}+ qualify for a 1099-NEC filing.`
+              : `Subcontractors & vendors logged in ${currencyCode}. (IRS 1099-NEC thresholds apply only to USD payouts.)`}
           </p>
         </div>
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onOpenQuickLog}
-            className="inline-flex items-center gap-1 px-3.5 h-8 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Log Contractor Payment</span>
-          </button>
+          {canLogContractor && (
+            <button
+              type="button"
+              onClick={onOpenQuickLog}
+              className="inline-flex items-center gap-1 px-3.5 h-8 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Log Contractor Payment</span>
+            </button>
+          )}
           <Link
             href="/expenses"
             className="text-xs font-semibold text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-2 whitespace-nowrap"
@@ -461,7 +469,9 @@ export function TaxPrepOutboundContractorsCard({
               <th className="py-3 px-4 font-semibold">Contractor / Vendor</th>
               <th className="py-3 px-3 font-semibold text-right">Payments</th>
               <th className="py-3 px-3 font-semibold text-right">Total Paid</th>
-              <th className="py-3 px-4 font-semibold text-right">1099-NEC Status</th>
+              <th className="py-3 px-4 font-semibold text-right">
+                {isUsd ? '1099-NEC Status' : 'Tracking'}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EFF5F0]">
@@ -477,13 +487,19 @@ export function TaxPrepOutboundContractorsCard({
                   {formatCurrency(v.totalPaid, currencyCode, currencyCode)}
                 </td>
                 <td className="py-3 px-4 text-right whitespace-nowrap">
-                  {v.meets1099Threshold ? (
-                    <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35] font-mono text-[10px] font-bold">
-                      {threshold1099Label}+ 1099-NEC
-                    </span>
+                  {isUsd ? (
+                    v.meets1099Threshold ? (
+                      <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35] font-mono text-[10px] font-bold">
+                        {threshold1099Label}+ 1099-NEC
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[10px] text-[#4A5D52]">
+                        Under {threshold1099Label}
+                      </span>
+                    )
                   ) : (
                     <span className="font-mono text-[10px] text-[#4A5D52]">
-                      Under {threshold1099Label}
+                      Non-USD
                     </span>
                   )}
                 </td>
@@ -723,6 +739,7 @@ export function TaxPrepClient() {
   const [clientSearch, setClientSearch] = useState('');
 
   const [summary, setSummary] = useState<TaxSummaryResponse | null>(null);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -770,10 +787,13 @@ export function TaxPrepClient() {
       setError(null);
       setRequiresAuth(false);
       try {
-        const res = await fetch(
-          `/api/v1/reports/tax-summary?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}`,
-          { cache: 'no-store' }
-        );
+        const [res, wsRes] = await Promise.all([
+          fetch(
+            `/api/v1/reports/tax-summary?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}`,
+            { cache: 'no-store' }
+          ),
+          fetch('/api/v1/workspace', { cache: 'no-store' }).catch(() => null),
+        ]);
         if (!active) return;
         if (res.status === 401) {
           setRequiresAuth(true);
@@ -785,8 +805,15 @@ export function TaxPrepClient() {
           throw new Error(body.message || 'Could not load tax summary right now.');
         }
         const json = (await res.json()) as TaxSummaryResponse;
+        const wsJson =
+          wsRes && wsRes.ok
+            ? ((await wsRes.json().catch(() => null)) as { role?: string } | null)
+            : null;
         if (!active) return;
         setSummary(json);
+        if (typeof wsJson?.role === 'string') {
+          setWorkspaceRole(wsJson.role);
+        }
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to load tax summary.');
@@ -817,6 +844,10 @@ export function TaxPrepClient() {
   }, [currencyList, filingProfile, selectedCurrency]);
 
   const activeCode = activeCurrency?.currencyCode ?? (filingProfile === 'ca' ? 'CAD' : 'USD');
+  const isUsdLedger = activeCode.trim().toUpperCase() === 'USD';
+  const showUs1099Labels = filingProfile === 'us' && isUsdLedger;
+  const canWriteDraft =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:write_draft');
 
   const openContractorModal = useCallback(() => {
     const defaultDate = resolveContractorDefaultDate({
@@ -1127,7 +1158,7 @@ export function TaxPrepClient() {
                 value={activeCode}
                 onChange={(e) => setSelectedCurrency(e.target.value)}
                 aria-label="Select ledger currency"
-                className="h-9 py-1.5 leading-5 bg-transparent font-mono text-xs font-bold text-[#0D1912] focus:outline-none cursor-pointer"
+                className="h-9 py-1.5 leading-5 bg-transparent font-mono text-xs font-bold text-[#0D1912] rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] cursor-pointer"
               >
                 {currencyList.map((c) => (
                   <option key={c.currencyCode} value={c.currencyCode}>
@@ -1232,25 +1263,39 @@ export function TaxPrepClient() {
           <div className="bg-white rounded-2xl p-5 border border-[#D4DFD7] flex flex-col justify-between gap-3">
             <div>
               <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#4A5D52]">
-                1099-NEC ({threshold1099Label}+ Rule)
+                {isUsdLedger
+                  ? `1099-NEC (${threshold1099Label}+ Rule)`
+                  : `Contractor Payouts (${activeCode})`}
               </p>
               <p className="text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-                {vendor1099Count} <span className="text-sm font-semibold text-[#4A5D52]">vendors</span>
+                {isUsdLedger ? (
+                  <>
+                    {vendor1099Count} <span className="text-sm font-semibold text-[#4A5D52]">vendors</span>
+                  </>
+                ) : (
+                  <>
+                    {(activeCurrency?.vendorOutboundSummaries ?? []).length}{' '}
+                    <span className="text-sm font-semibold text-[#4A5D52]">vendors</span>
+                  </>
+                )}
               </p>
               <p className="text-xs text-[#4A5D52] mt-1.5">
-                You issue 1099-NECs to US vendors/contractors you paid {threshold1099Label}+.{' '}
-                ({clients1099Count} client{clients1099Count === 1 ? '' : 's'} paid you {threshold1099Label}+ — reconcile forms you receive.)
+                {isUsdLedger
+                  ? `You issue 1099-NECs to US vendors/contractors you paid ${threshold1099Label}+. (${clients1099Count} client${clients1099Count === 1 ? '' : 's'} paid you ${threshold1099Label}+ — reconcile forms you receive.)`
+                  : `IRS 1099-NEC thresholds apply only to USD payouts. Switch currency to USD to track 1099-NEC filings.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                onClick={openContractorModal}
-                className="inline-flex items-center gap-1 px-3 h-8 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[11px] font-bold cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Log Contractor Payment</span>
-              </button>
+              {canWriteDraft && (
+                <button
+                  type="button"
+                  onClick={openContractorModal}
+                  className="inline-flex items-center gap-1 px-3 h-8 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Log Contractor Payment</span>
+                </button>
+              )}
               <Link
                 href="/expenses"
                 className="text-[11px] font-semibold text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-2 whitespace-nowrap"
@@ -1583,6 +1628,7 @@ export function TaxPrepClient() {
               threshold1099Label={threshold1099Label}
               vendors={activeCurrency.vendorOutboundSummaries ?? []}
               onOpenQuickLog={openContractorModal}
+              canLogContractor={canWriteDraft}
             />
 
             {/* Client Annual Income & 1099-NEC Reconciliation */}
@@ -1593,9 +1639,11 @@ export function TaxPrepClient() {
                     Client Annual Summary ({activeCode})
                   </h2>
                   <p className="text-xs text-[#4A5D52] mt-0.5">
-                    {filingProfile === 'us'
+                    {showUs1099Labels
                       ? `Reconcile totals against 1099-NEC forms you receive from clients who paid you ${threshold1099Label}+ (remember: you issue 1099-NECs only to US vendors/contractors you paid ${threshold1099Label}+).`
-                      : 'Complete client-by-client breakdown for CRA T2125 records and audits.'}
+                      : filingProfile === 'us'
+                        ? `Complete client-by-client breakdown in ${activeCode}. (IRS 1099-NEC thresholds apply only to USD payments.)`
+                        : 'Complete client-by-client breakdown for CRA T2125 records and audits.'}
                   </p>
                 </div>
                 <div className="relative w-full sm:w-56">
@@ -1606,7 +1654,7 @@ export function TaxPrepClient() {
                     onChange={(e) => setClientSearch(e.target.value)}
                     placeholder="Filter clients..."
                     aria-label="Filter clients"
-                    className="w-full h-9 pl-8 pr-3 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] text-xs text-[#0D1912] focus:outline-none focus:border-[#112A1F]"
+                    className="w-full h-9 pl-8 pr-3 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] text-xs text-[#0D1912] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112A1F] focus:border-[#112A1F]"
                   />
                 </div>
               </div>
@@ -1619,7 +1667,7 @@ export function TaxPrepClient() {
                       <th className="py-3 px-3 font-semibold text-right">Billed Gross</th>
                       <th className="py-3 px-3 font-semibold text-right">Cash Paid</th>
                       <th className="py-3 px-4 font-semibold text-right">
-                        {filingProfile === 'us' ? '1099-NEC' : 'Record'}
+                        {showUs1099Labels ? '1099-NEC' : 'Record'}
                       </th>
                     </tr>
                   </thead>
@@ -1651,7 +1699,7 @@ export function TaxPrepClient() {
                             {formatCurrency(c.cashCollected, activeCode, activeCode)}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            {filingProfile === 'us' ? (
+                            {showUs1099Labels ? (
                               c.meets1099Threshold ? (
                                 <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EBF9E1] text-[#1A6E35] font-mono text-[10px] font-bold">
                                   {threshold1099Label}+ Rec&apos;d

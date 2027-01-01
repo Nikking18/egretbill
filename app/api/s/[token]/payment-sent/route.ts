@@ -309,7 +309,21 @@ export async function POST(
 
     // Best-effort email alert to the business owner (never marks paid; asks owner to verify bank receipt).
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    const notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+    let notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+    if (apiKey && !notifyTo) {
+      const [ownerMember] = await db
+        .select({ email: schema.user.email })
+        .from(schema.member)
+        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+        .where(
+          and(
+            eq(schema.member.organizationId, bundle.organizationId),
+            eq(schema.member.role, 'owner')
+          )
+        )
+        .limit(1);
+      notifyTo = normalizeSingleRecipientEmail(ownerMember?.email?.trim());
+    }
     if (apiKey && notifyTo) {
       try {
         const resend = getResendClient(apiKey);
@@ -318,7 +332,7 @@ export async function POST(
           process.env.RESEND_FROM_EMAIL?.trim() ||
           `EgretBill Alerts <invoices@${fromDomain}>`;
         const replyTo = normalizeSingleRecipientEmail(fromEmail) ?? undefined;
-        await withResendTimeout(
+        const { error } = await withResendTimeout(
           resend.emails.send({
             from,
             to: notifyTo,
@@ -348,6 +362,9 @@ export async function POST(
           }),
           'client hub payment-sent alert'
         );
+        if (error) {
+          throw new Error(error.message || 'Resend email delivery failed.');
+        }
       } catch (mailErr) {
         console.warn(
           '[client-hub] non-fatal payment-sent email alert failure:',

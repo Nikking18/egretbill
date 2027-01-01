@@ -229,11 +229,13 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
 
   // Support deep-link `/builder?edit=<invoiceId>` from the Money-in-Flight dashboard
   useEffect(() => {
-    if (hasHandledEditParamRef.current || ws.isWorkspaceLoading || ws.invoices.length === 0) return;
+    if (hasHandledEditParamRef.current || ws.isWorkspaceLoading) return;
     const params = new URLSearchParams(window.location.search);
     const editId = params.get('edit')?.trim();
     if (!editId) return;
     const target = ws.invoices.find((inv) => inv.id === editId);
+    if (!target && ws.isRevalidating) return;
+    if (!target && ws.invoices.length === 0) return;
     hasHandledEditParamRef.current = true;
     params.delete('edit');
     const nextSearch = params.toString();
@@ -331,23 +333,23 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
 
   const handleOpenInvoice = (inv: Invoice) => {
     ws.showInBuilder(inv, { resetEditor: true });
-    setActiveTab('builder');
+    handleTabChange('builder');
   };
 
   const handleDuplicateInvoice = async (inv: Invoice): Promise<Invoice> => {
     const saved = await ws.duplicateInvoice(inv);
-    setActiveTab('builder');
+    handleTabChange('builder');
     return saved;
   };
 
   const handleCreateInvoiceForClient = async (client: Client) => {
     await ws.createInvoiceForClient(client);
-    setActiveTab('builder');
+    handleTabChange('builder');
   };
 
   const handleAddItemToInvoice = (item: ReusableItem) => {
     ws.addItemToInvoice(item);
-    setActiveTab('builder');
+    handleTabChange('builder');
   };
 
   const handleClearLocalData = async () => {
@@ -769,6 +771,7 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
         active={activeTab}
         newInvoiceHref="/builder"
         workspaceCount={ws.planInfo.workspaces.length}
+        initialOrgId={ws.planInfo.orgId}
         initialPlan={
           ws.planInfo.effectivePlan === 'free' ||
           ws.planInfo.effectivePlan === 'pro' ||

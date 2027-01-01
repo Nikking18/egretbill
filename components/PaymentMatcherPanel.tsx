@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { hasPermission } from '../lib/roles';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -113,6 +114,25 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
   const [ignoredFps, setIgnoredFps] = useState<Record<string, boolean>>({});
   const [manualSelection, setManualSelection] = useState<Record<string, string>>({});
   const [showAlreadyMatched, setShowAlreadyMatched] = useState(false);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/workspace', { cache: 'no-store', credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { role?: string } | null) => {
+        if (active && typeof json?.role === 'string') {
+          setWorkspaceRole(json.role);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const canManagePayments =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:privileged_state');
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -443,7 +463,7 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
             <span>{lastBatch.summary}</span>
           </div>
-          {!lastBatch.undone && lastBatch.agentActionId && (
+          {canManagePayments && !lastBatch.undone && lastBatch.agentActionId && (
             <button
               type="button"
               disabled={undoing}
@@ -458,6 +478,16 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
               Undo
             </button>
           )}
+        </div>
+      )}
+
+      {workspaceRole !== null && !canManagePayments && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#D4DFD7] bg-white px-4 py-3 text-xs text-[#4A5D52]"
+        >
+          View-only access: only Workspace Owners, Admins, and Accountants can confirm or undo
+          matched payments.
         </div>
       )}
 
@@ -480,17 +510,19 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
                 <h3 className="text-sm font-bold text-[#0D1912]">
                   Exact Matches ({exactItems.length})
                 </h3>
-                <button
-                  type="button"
-                  disabled={applyingKey !== null}
-                  onClick={confirmAllExact}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
-                >
-                  {applyingKey === 'all_exact' && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  )}
-                  Confirm All Exact Matches ({exactItems.length})
-                </button>
+                {canManagePayments && (
+                  <button
+                    type="button"
+                    disabled={applyingKey !== null}
+                    onClick={confirmAllExact}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    {applyingKey === 'all_exact' && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    Confirm All Exact Matches ({exactItems.length})
+                  </button>
+                )}
               </div>
               {exactItems.map((item) => (
                 <article
@@ -524,14 +556,16 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
                       </strong>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={applyingKey !== null}
-                    onClick={() => confirmSingle(item)}
-                    className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    Confirm
-                  </button>
+                  {canManagePayments && (
+                    <button
+                      type="button"
+                      disabled={applyingKey !== null}
+                      onClick={() => confirmSingle(item)}
+                      className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      Confirm
+                    </button>
+                  )}
                 </article>
               ))}
             </section>
@@ -575,14 +609,16 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
                       </span>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={applyingKey !== null}
-                    onClick={() => confirmSingle(item)}
-                    className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-white px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    Confirm
-                  </button>
+                  {canManagePayments && (
+                    <button
+                      type="button"
+                      disabled={applyingKey !== null}
+                      onClick={() => confirmSingle(item)}
+                      className="rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-white px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      Confirm
+                    </button>
+                  )}
                 </article>
               ))}
             </section>
@@ -616,51 +652,53 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
                       </div>
                       <p className="text-xs text-[#283B30] truncate">{item.deposit.description}</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <select
-                        value={selectedId}
-                        aria-label={`Select invoice for ${item.deposit.description}`}
-                        onChange={(e) =>
-                          setManualSelection((prev) => ({
-                            ...prev,
-                            [item.deposit.fingerprint]: e.target.value,
-                          }))
-                        }
-                        className="rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-1.5 text-xs text-[#0D1912]"
-                      >
-                        <option value="">
-                          {candidates.length > 0
-                            ? `Pick open ${item.deposit.currencyCode} invoice…`
-                            : `No open ${item.deposit.currencyCode} invoices`}
-                        </option>
-                        {candidates.map((inv) => (
-                          <option key={inv.id} value={inv.id}>
-                            {inv.invoiceNumber} — {inv.clientName || inv.clientCompany || 'Client'} (
-                            {formatMu(inv.balanceDueMu, inv.currencyCode)})
+                    {canManagePayments && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          value={selectedId}
+                          aria-label={`Select invoice for ${item.deposit.description}`}
+                          onChange={(e) =>
+                            setManualSelection((prev) => ({
+                              ...prev,
+                              [item.deposit.fingerprint]: e.target.value,
+                            }))
+                          }
+                          className="rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-1.5 text-xs text-[#0D1912]"
+                        >
+                          <option value="">
+                            {candidates.length > 0
+                              ? `Pick open ${item.deposit.currencyCode} invoice…`
+                              : `No open ${item.deposit.currencyCode} invoices`}
                           </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={!selectedId || applyingKey !== null}
-                        onClick={() => confirmManual(item)}
-                        className="rounded-full bg-[#112A1F] text-[#9FE870] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-40"
-                      >
-                        Confirm
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setIgnoredFps((prev) => ({
-                            ...prev,
-                            [item.deposit.fingerprint]: true,
-                          }))
-                        }
-                        className="rounded-full border border-[#D4DFD7] hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#4A5D52] cursor-pointer"
-                      >
-                        Ignore
-                      </button>
-                    </div>
+                          {candidates.map((inv) => (
+                            <option key={inv.id} value={inv.id}>
+                              {inv.invoiceNumber} — {inv.clientName || inv.clientCompany || 'Client'} (
+                              {formatMu(inv.balanceDueMu, inv.currencyCode)})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!selectedId || applyingKey !== null}
+                          onClick={() => confirmManual(item)}
+                          className="rounded-full bg-[#112A1F] text-[#9FE870] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-40"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIgnoredFps((prev) => ({
+                              ...prev,
+                              [item.deposit.fingerprint]: true,
+                            }))
+                          }
+                          className="rounded-full border border-[#D4DFD7] hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#4A5D52] cursor-pointer"
+                        >
+                          Ignore
+                        </button>
+                      </div>
+                    )}
                   </article>
                 );
               })}

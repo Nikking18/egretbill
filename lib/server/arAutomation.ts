@@ -16,6 +16,7 @@ import {
   getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from './dualApproval';
 import {
   assertSingleRecipientEmail,
@@ -357,7 +358,7 @@ async function sendOwnerRecurringFailureAlert(params: {
     const safeSubject =
       sanitizeEmailHeaderValue(`Action needed: ${label} failed`, 200) ||
       'Action needed: recurring schedule failed';
-    await withResendTimeout(
+    const { error } = await withResendTimeout(
       resend.emails.send({
         from,
         to: safeTo,
@@ -366,6 +367,9 @@ async function sendOwnerRecurringFailureAlert(params: {
       }),
       'recurring.failure_alert'
     );
+    if (error) {
+      throw new Error(error.message || 'Resend email delivery failed.');
+    }
   } catch (emailErr) {
     console.error(
       '[ar-automation] owner failure alert email failed:',
@@ -560,7 +564,45 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         ? orgConfig.offsets
         : null;
 
-    const bucket = resolveReminderBucket(inv.dueDate, todayIso, customOffsets);
+    let bucket = resolveReminderBucket(inv.dueDate, todayIso, customOffsets);
+    let dedupeKey = bucket ? `rem:${inv.id}:${bucket}:${inv.dueDate}` : '';
+
+    if (
+      !bucket &&
+      inv.reminderSnoozedUntil &&
+      isValidIsoDate(inv.reminderSnoozedUntil) &&
+      inv.reminderSnoozedUntil < todayIso
+    ) {
+      const dueMs = parseIsoUtcMs(inv.dueDate);
+      const todayMs = parseIsoUtcMs(todayIso);
+      const activeOffsets: readonly number[] =
+        customOffsets && customOffsets.length > 0
+          ? customOffsets
+          : DEFAULT_REMINDER_OFFSETS;
+      if (dueMs !== null && todayMs !== null && activeOffsets.length > 0) {
+        const diffDays = Math.round((todayMs - dueMs) / 86_400_000);
+        const maxOffset = Math.max(...activeOffsets);
+        const maxOffsetIso = addDaysIso(inv.dueDate, maxOffset);
+        if (diffDays > 0 && diffDays > maxOffset && maxOffsetIso <= inv.reminderSnoozedUntil) {
+          const maxBucket = formatReminderBucket(maxOffset);
+          const maxBucketDedupeKey = `rem:${inv.id}:${maxBucket}:${inv.dueDate}`;
+          const [alreadySentMax] = await db
+            .select({ id: schema.notifications.id })
+            .from(schema.notifications)
+            .where(
+              and(
+                eq(schema.notifications.dedupeKey, maxBucketDedupeKey),
+                inArray(schema.notifications.status, ['sent', 'queued'])
+              )
+            )
+            .limit(1);
+          if (!alreadySentMax) {
+            bucket = formatReminderBucket(diffDays);
+            dedupeKey = `rem_snooze:${inv.id}:${inv.reminderSnoozedUntil}:${inv.dueDate}`;
+          }
+        }
+      }
+    }
     if (!bucket) continue;
 
     const recipient = (inv.clientSnapshot?.email || '').trim().toLowerCase();
@@ -569,6 +611,10 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     // Dual Approval safety check (Business plan only): never dispatch automated reminders for an unapproved high-value invoice
     const bizMeta = await getBusinessMeta(org.id, org.name);
     const dualPolicy = parseDualApprovalPolicy(org.metadata);
+    const sourceQuoteGrandTotalMu =
+      effectivePlan === 'business'
+        ? await resolveSourceQuoteGrandTotalMu(db, org.id, inv)
+        : null;
     if (
       effectivePlan === 'business' &&
       requiresDualApproval(
@@ -576,7 +622,8 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         inv.grandTotalMu,
         inv.issuerSnapshot?.documentType,
         inv.currencyCode,
-        bizMeta.defaultCurrencyCode
+        bizMeta.defaultCurrencyCode,
+        sourceQuoteGrandTotalMu
       )
     ) {
       const [lineRows, latestApprovals] = await Promise.all([
@@ -597,6 +644,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         defaultCurrencyCode: bizMeta.defaultCurrencyCode,
         lineItems: lineRows,
         latestApproval: latestApprovals.get(inv.id),
+        sourceQuoteGrandTotalMu,
       });
       if (!dualCheck.ok) {
         continue;
@@ -605,7 +653,6 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
 
     emptyResult.reminders.evaluated += 1;
 
-    const dedupeKey = `rem:${inv.id}:${bucket}:${inv.dueDate}`;
     const [insertedNotif] = await db
       .insert(schema.notifications)
       .values({
@@ -1438,8 +1485,12 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               params.clonedInvoice,
               params.clonedLines
             );
+            const pdfInvoice =
+              serializedInv.status === 'Draft'
+                ? { ...serializedInv, status: 'Sent' as const }
+                : serializedInv;
             pdfBuffer = await renderInvoicePdf(
-              serializedInv,
+              pdfInvoice,
               profile,
               policyFor(effectivePlan)
             );
@@ -1770,8 +1821,16 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
           profile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
         }
+        const serializedRetryInv = serializeInvoice(
+          invWithItems.invoice,
+          invWithItems.lineItems
+        );
+        const pdfRetryInvoice =
+          serializedRetryInv.status === 'Draft'
+            ? { ...serializedRetryInv, status: 'Sent' as const }
+            : serializedRetryInv;
         pdfBuffer = await renderInvoicePdf(
-          serializeInvoice(invWithItems.invoice, invWithItems.lineItems),
+          pdfRetryInvoice,
           profile,
           policyFor(effectivePlan)
         );

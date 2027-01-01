@@ -16,12 +16,18 @@ import { clientIp, trialIpHash } from '../../../../lib/server/ip';
 import { nextUtcMonthIso, peekFreeMonthlyUsed } from '../../../../lib/server/monthlyQuota';
 import { assertPermission, hasPermission } from '../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../lib/server/session';
+import { CONTROL_CHARS_RE } from '../../../../lib/server/schemas';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const GLOBAL_CONTROL_CHARS_RE = new RegExp(CONTROL_CHARS_RE.source, 'g');
+
 const RenameWorkspaceSchema = z.object({
-  name: z.string().trim().min(1, 'Workspace name is required').max(80),
+  name: z
+    .string()
+    .transform((v) => v.replace(GLOBAL_CONTROL_CHARS_RE, '').trim())
+    .pipe(z.string().min(1, 'Workspace name is required').max(80)),
 });
 
 export async function GET(req: Request) {
@@ -66,7 +72,13 @@ export async function GET(req: Request) {
           )
           .where(eq(schema.member.userId, ctx.user.id))
           .orderBy(asc(schema.member.createdAt)),
-        getTrialEligibility(db, ctx.user.id, ipHash, ctx.user.trialClaimedAt),
+        getTrialEligibility(
+          db,
+          ctx.user.id,
+          ipHash,
+          ctx.user.trialClaimedAt,
+          ctx.organization.id
+        ),
         getSaveOfferStatus(
           db,
           ctx.organization.id,

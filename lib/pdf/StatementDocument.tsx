@@ -76,6 +76,8 @@ const s = StyleSheet.create({
   },
   box: {
     flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
     padding: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
@@ -154,11 +156,11 @@ const s = StyleSheet.create({
     fontSize: 8.5,
     color: '#0F172A',
   },
-  colNum: { flex: 2.1 },
-  colDate: { flex: 1.6 },
-  colDue: { flex: 1.6 },
-  colStatus: { flex: 1.3 },
-  colMoney: { flex: 1.8, textAlign: 'right' },
+  colNum: { flex: 2.1, minWidth: 0, overflow: 'hidden' },
+  colDate: { flex: 1.6, minWidth: 0, overflow: 'hidden' },
+  colDue: { flex: 1.6, minWidth: 0, overflow: 'hidden' },
+  colStatus: { flex: 1.3, minWidth: 0, overflow: 'hidden' },
+  colMoney: { flex: 1.8, minWidth: 0, textAlign: 'right', overflow: 'hidden' },
   emptyBox: {
     padding: 14,
     borderWidth: 1,
@@ -197,7 +199,7 @@ export function StatementDocument({
         <View style={s.frame}>
           {/* Header */}
           <View style={s.header}>
-            <View style={{ maxWidth: '58%' }}>
+            <View style={{ maxWidth: '58%', minWidth: 0, overflow: 'hidden' }}>
               {logo ? (
                 // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
                 <Image
@@ -219,7 +221,7 @@ export function StatementDocument({
                 {profile.taxId ? <Text style={s.small}>Tax ID: {profile.taxId}</Text> : null}
               </View>
             </View>
-            <View>
+            <View style={{ maxWidth: '40%', minWidth: 0, overflow: 'hidden' }}>
               <Text style={s.title}>CLIENT STATEMENT</Text>
               <Text style={s.subMeta}>Statement Date: {formatDate(generatedDate) || generatedDate}</Text>
               <Text style={s.subMeta}>

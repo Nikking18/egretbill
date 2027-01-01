@@ -74,6 +74,7 @@ export function BookkeeperConsoleClient() {
 
   const [overview, setOverview] = useState<BookkeeperOverviewResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [signedOutError, setSignedOutError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -84,6 +85,7 @@ export function BookkeeperConsoleClient() {
   const [showNewWorkspaceModal, setShowNewWorkspaceModal] = useState(false);
 
   const triggerRefresh = useCallback(() => {
+    setRefreshing(true);
     setRefreshTick((t) => t + 1);
   }, []);
 
@@ -114,7 +116,10 @@ export function BookkeeperConsoleClient() {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to load workspaces.');
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     })();
     return () => {
@@ -221,6 +226,36 @@ export function BookkeeperConsoleClient() {
     );
   }
 
+  if (!overview) {
+    return (
+      <div
+        role="alert"
+        className="max-w-lg mx-auto bg-white border border-rose-200 rounded-2xl p-8 text-center shadow-xs mt-6 space-y-4"
+      >
+        <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 mx-auto flex items-center justify-center">
+          <XCircle className="w-6 h-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="font-display text-xl font-extrabold tracking-[-0.02em] text-[#0D1912]">
+            Unable to load client workspaces
+          </h1>
+          <p className="text-xs text-[#4A5D52] leading-relaxed">
+            {error || 'Could not load your workspaces right now. Please try again.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={refreshing}
+          onClick={triggerRefresh}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 h-10 text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <span>{refreshing ? 'Retrying…' : 'Retry'}</span>
+        </button>
+      </div>
+    );
+  }
+
   if (overview && overview.workspaces.length <= 1) {
     return (
       <>
@@ -245,7 +280,7 @@ export function BookkeeperConsoleClient() {
               className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 h-10 text-xs font-bold cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>+ New Workspace</span>
+              <span>New Workspace</span>
             </button>
             <Link
               href="/dashboard"
@@ -310,15 +345,16 @@ export function BookkeeperConsoleClient() {
             className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-xs font-bold text-[#9FE870] cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>+ New Workspace</span>
+            <span>New Workspace</span>
           </button>
           <button
             type="button"
+            disabled={refreshing}
             onClick={triggerRefresh}
-            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            Refresh
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
           </button>
         </div>
       </div>
@@ -399,11 +435,16 @@ export function BookkeeperConsoleClient() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter workspaces…"
-            className="w-full rounded-full border border-[#D4DFD7] bg-white pl-9 pr-4 py-2 text-xs text-[#0D1912] placeholder:text-[#7A8F82] focus:outline-none focus:ring-2 focus:ring-[#9FE870]"
+            aria-label="Filter workspaces"
+            className="w-full rounded-full border border-[#D4DFD7] bg-white pl-9 pr-4 py-2 text-xs text-[#0D1912] placeholder:text-[#7A8F82] focus:outline-none focus:ring-2 focus:ring-[#112A1F] focus:border-[#112A1F]"
           />
         </div>
 
-        <div className="inline-flex flex-wrap rounded-2xl sm:rounded-full bg-white border border-[#D4DFD7] p-1 gap-1">
+        <div
+          role="group"
+          aria-label="Filter workspaces by status"
+          className="inline-flex flex-wrap rounded-2xl sm:rounded-full bg-white border border-[#D4DFD7] p-1 gap-1"
+        >
           {(
             [
               { id: 'all', label: 'All' },
@@ -415,6 +456,7 @@ export function BookkeeperConsoleClient() {
             <button
               key={f.id}
               type="button"
+              aria-pressed={filterMode === f.id}
               onClick={() => setFilterMode(f.id)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
                 filterMode === f.id

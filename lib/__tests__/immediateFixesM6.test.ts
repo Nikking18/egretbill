@@ -523,7 +523,8 @@ describe('Milestone M6: Self-Serve "+ New Workspace" (R5 Full Stack)', () => {
         })
       )
     );
-    expect(bizHtml).toContain('+ New Workspace');
+    expect(bizHtml).toContain('New Workspace');
+    expect(bizHtml).not.toContain('+ New Workspace');
     expect(bizHtml).toContain('View All Workspaces');
     expect(bizHtml).toContain('href="/workspaces"');
     // M5 preservation check:
@@ -532,9 +533,10 @@ describe('Milestone M6: Self-Serve "+ New Workspace" (R5 Full Stack)', () => {
     );
     expect(bizHtml).toContain('Interac: pay@studio.test');
 
-    // 3. BookkeeperConsoleClient has + New Workspace in both single-workspace and multi-workspace views
+    // 3. BookkeeperConsoleClient has New Workspace (with <Plus /> icon, no duplicate '+ ') in both single-workspace and multi-workspace views
     const bkSrc = readRepoFile('components/BookkeeperConsoleClient.tsx');
-    expect(bkSrc.match(/\+ New Workspace/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(bkSrc.match(/<span>New Workspace<\/span>/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(bkSrc).not.toContain('+ New Workspace');
     expect(bkSrc).toContain('NewWorkspaceModal');
 
     // 3b. NewWorkspaceModal guards Escape close via useDialogA11y while submitting

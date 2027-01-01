@@ -831,7 +831,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       ],
     },
     honestLimits: [
-      'The CSV Invoice Ledger exports one summary row per invoice (15 financial and status columns) rather than splitting each line item into separate rows — use 1-click JSON Backup or PDFs when you need full line-item descriptions.',
+      'The CSV Invoice Ledger exports one summary row per invoice (20 financial and status columns) rather than splitting each line item into separate rows — use 1-click JSON Backup or PDFs when you need full line-item descriptions.',
       'EgretBill exports standard CSV files for manual import into Excel, Google Sheets, QuickBooks Online, or Xero rather than maintaining a live two-way accounting API sync.',
       'Multi-user Accountant seats require the Business plan ($35/month for 3 paid seats + up to 5 free Accountant & Approver seats); solo users on $0 Free or $15/month Pro download the CSV themselves and email it to their accountant.',
     ],

@@ -430,7 +430,12 @@ export async function PUT(req: Request, context: RouteContext) {
             getLatestInvoiceApprovals(tx, ctx.organization.id, [validId]),
             getLatestInvoiceEditorUserId(tx, ctx.organization.id, validId),
           ]);
-          const candidateLineItems = encoded.lineItemValues.map((li) => ({
+          const candidateLineItems = encoded.lineItemValues.map((li, idx) => ({
+            ...(lateFeeStillPresent && idx === matchedLateFeeIndex && trackedLateFeeLineId
+              ? { id: trackedLateFeeLineId }
+              : normalizedInput.lineItems[idx]?.id
+                ? { id: normalizedInput.lineItems[idx].id }
+                : {}),
             position: li.position,
             description: li.description ?? '',
             quantityMilli: li.quantityMilli ?? 1000,

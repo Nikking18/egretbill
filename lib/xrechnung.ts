@@ -35,7 +35,56 @@ const COUNTRY_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(united states|\busa\b|\bu\.s\.a\.?\b)\b/i, 'US'],
 ];
 
-const IBAN_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?)\b/;
+const IBAN_CANDIDATE_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?)\b/g;
+
+// ISO 13616 IBAN lengths by 2-letter country code
+const IBAN_COUNTRY_LENGTHS: Readonly<Record<string, number>> = {
+  AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22,
+  BI: 27, BR: 29, BY: 28, CH: 21, CR: 22, CY: 28, CZ: 24, DE: 22, DJ: 27,
+  DK: 18, DO: 28, EE: 20, EG: 29, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22,
+  GE: 22, GI: 23, GL: 18, GR: 27, GT: 28, HR: 21, HU: 28, IE: 22, IL: 23,
+  IQ: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LC: 32, LI: 21,
+  LT: 20, LU: 20, LV: 21, LY: 25, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27,
+  MT: 31, MU: 30, NL: 18, NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29,
+  RO: 24, RS: 22, RU: 33, SA: 24, SC: 31, SD: 18, SE: 24, SI: 19, SK: 24,
+  SM: 27, SO: 23, ST: 25, SV: 28, TL: 23, TN: 24, TR: 26, UA: 29, VA: 22,
+  VG: 24, XK: 20, YE: 30,
+};
+
+export function isValidIban(rawIban: string): boolean {
+  const compact = rawIban.replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) {
+    return false;
+  }
+  const expectedLen = IBAN_COUNTRY_LENGTHS[compact.slice(0, 2)];
+  if (expectedLen === undefined || compact.length !== expectedLen) {
+    return false;
+  }
+  const rearranged = compact.slice(4) + compact.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i += 1) {
+    const code = rearranged.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      remainder = (remainder * 10 + (code - 48)) % 97;
+    } else if (code >= 65 && code <= 90) {
+      remainder = (remainder * 100 + (code - 55)) % 97;
+    } else {
+      return false;
+    }
+  }
+  return remainder === 1;
+}
+
+export function extractValidIban(instructions: string): string | null {
+  const upper = (instructions || '').toUpperCase();
+  for (const match of upper.matchAll(IBAN_CANDIDATE_RE)) {
+    const compact = match[1].replace(/\s+/g, '');
+    if (isValidIban(compact)) {
+      return compact;
+    }
+  }
+  return null;
+}
 
 /** Escapes XML 1.0 special characters and strips illegal control / non-character codepoints. */
 export function escapeXml(raw: string): string {
@@ -132,19 +181,26 @@ function roundAmount(amount: number, currencyCode: string): number {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-const KNOWN_COUNTRY_SUFFIX_RE =
-  /,\s*(?:germany|deutschland|austria|österreich|osterreich|switzerland|schweiz|suisse|svizzera|france|spain|españa|espana|sweden|sverige|denmark|danmark|norway|norge|netherlands|nederland|holland|united kingdom|great britain|uk|england|scotland|wales|ireland|italy|italia|belgium|belgië|belgique|poland|polska|canada|united states|usa|u\.s\.a\.?)\s*$/i;
+const KNOWN_COUNTRY_NAMES =
+  'germany|deutschland|austria|österreich|osterreich|switzerland|schweiz|suisse|svizzera|france|spain|españa|espana|sweden|sverige|denmark|danmark|norway|norge|netherlands|nederland|holland|united kingdom|great britain|uk|england|scotland|wales|ireland|italy|italia|belgium|belgië|belgique|poland|polska|canada|united states|usa|u\\.s\\.a\\.?';
+
+const KNOWN_COUNTRY_SUFFIX_RE = new RegExp(`,\\s*(?:${KNOWN_COUNTRY_NAMES})\\s*$`, 'i');
+const KNOWN_COUNTRY_ONLY_RE = new RegExp(`^,?\\s*(?:${KNOWN_COUNTRY_NAMES})\\.?\\s*$`, 'i');
 
 function parsePostalAddress(rawAddress: string): {
   street: string;
   city: string;
   postalZone: string;
 } {
-  const lines = (rawAddress || '')
+  let lines = (rawAddress || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   if (lines.length === 0) return { street: '', city: '', postalZone: '' };
+
+  if (lines.length >= 2 && KNOWN_COUNTRY_ONLY_RE.test(lines[lines.length - 1])) {
+    lines = lines.slice(0, -1);
+  }
 
   const lastRaw = lines[lines.length - 1];
   const last = lastRaw.replace(KNOWN_COUNTRY_SUFFIX_RE, '').trim();
@@ -354,7 +410,17 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const secondaryTaxTotal = totals.secondaryTaxTotal ?? 0;
   const combinedTaxTotal = roundAmount(totals.taxTotal + secondaryTaxTotal, currencyCode);
   const safeShipping = Math.max(0, roundAmount(invoice.shippingFee || 0, currencyCode));
-  const paidAmount = Math.max(0, roundAmount(totals.grandTotal - totals.balanceDue, currencyCode));
+  const rawAmountPaid =
+    typeof invoice.amountPaid === 'number' && Number.isFinite(invoice.amountPaid)
+      ? invoice.amountPaid
+      : 0;
+  const paidAmount =
+    invoice.status === 'Paid' &&
+    rawAmountPaid === 0 &&
+    (invoice.withholdingRateBps ?? 0) === 0
+      ? totals.grandTotal
+      : Math.min(totals.grandTotal, Math.max(0, roundAmount(rawAmountPaid, currencyCode)));
+  const payableAmount = Math.max(0, roundAmount(totals.grandTotal - paidAmount, currencyCode));
 
   const invoiceNumber = invoice.invoiceNumber?.trim() || 'INV-0000';
   const issueDate = ISO_DATE_RE.test(invoice.date || '') ? invoice.date : '';
@@ -365,10 +431,9 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const buyerReference = invoice.poNumber?.trim() || invoiceNumber;
 
   const instructions = invoice.paymentInstructions || '';
-  const ibanMatch = IBAN_RE.exec(instructions.toUpperCase());
-  const iban = ibanMatch ? ibanMatch[1].replace(/\s+/g, '') : '';
-  const hasValidIban = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban);
-  const isSepa = hasValidIban && /\b(iban|bic|sepa)\b/i.test(instructions);
+  const iban = extractValidIban(instructions) || '';
+  const hasValidIban = iban.length > 0;
+  const isSepa = hasValidIban;
 
   const notes: string[] = [];
   if (primaryCat.exemptionReason) notes.push(primaryCat.exemptionReason);
@@ -740,7 +805,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   }
   parts.push(
     `    <cbc:PrepaidAmount currencyID="${cur}">${fmtAmount(paidAmount, currencyCode)}</cbc:PrepaidAmount>`,
-    `    <cbc:PayableAmount currencyID="${cur}">${fmtAmount(totals.balanceDue, currencyCode)}</cbc:PayableAmount>`,
+    `    <cbc:PayableAmount currencyID="${cur}">${fmtAmount(payableAmount, currencyCode)}</cbc:PayableAmount>`,
     '  </cac:LegalMonetaryTotal>'
   );
 

@@ -31,6 +31,7 @@ import { useAuthBridge } from './AuthBridgeProvider';
 import { LateFeeConfigCard } from './LateFeeConfigCard';
 import { computeLargestRemainderPercentages } from '../lib/arPipeline';
 import { formatCurrency } from '../lib/calculations';
+import { hasPermission } from '../lib/roles';
 import {
   TAX_YEAR_REGIMES,
   listTaxYears,
@@ -255,6 +256,7 @@ export function ArDashboardPanel() {
   const [aging, setAging] = useState<ArAgingResponse | null>(null);
   const [schedules, setSchedules] = useState<RecurringScheduleItem[]>([]);
   const [effectivePlan, setEffectivePlan] = useState<'free' | 'pro' | 'business' | null>(null);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -321,13 +323,16 @@ export function ArDashboardPanel() {
     try {
       const res = await fetch('/api/v1/workspace', { cache: 'no-store' });
       if (res.ok) {
-        const json = (await res.json()) as { effectivePlan?: string };
+        const json = (await res.json()) as { effectivePlan?: string; role?: string };
         if (
           json.effectivePlan === 'free' ||
           json.effectivePlan === 'pro' ||
           json.effectivePlan === 'business'
         ) {
           setEffectivePlan(json.effectivePlan);
+        }
+        if (typeof json.role === 'string') {
+          setWorkspaceRole(json.role);
         }
       }
     } catch {
@@ -477,6 +482,10 @@ export function ArDashboardPanel() {
 
   const activeCode = activeEntry?.currencyCode || 'USD';
   const activeSym = activeEntry?.currencySymbol || activeCode;
+  const canWriteDraft =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:write_draft');
+  const canWriteProfile =
+    workspaceRole !== null && hasPermission(workspaceRole, 'profile:write');
 
   const agingBreakdown = useMemo(() => {
     if (!activeEntry) return null;
@@ -904,19 +913,21 @@ export function ArDashboardPanel() {
                       </span>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={convertingEstimateId === est.id}
-                    onClick={() => void handleConvertEstimate(est)}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[38px] rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    {convertingEstimateId === est.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    )}
-                    Convert to Invoice
-                  </button>
+                  {canWriteDraft && (
+                    <button
+                      type="button"
+                      disabled={convertingEstimateId === est.id}
+                      onClick={() => void handleConvertEstimate(est)}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[38px] rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {convertingEstimateId === est.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Convert to Invoice
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -1931,10 +1942,11 @@ export function ArDashboardPanel() {
             <input
               id="reminder-offsets"
               type="text"
+              disabled={!canWriteProfile || savingReminders}
               value={reminderOffsetsText}
               onChange={(e) => setReminderOffsetsText(e.target.value)}
               placeholder="-3, 1, 7, 14"
-              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 text-xs font-mono text-[#0D1912] focus:outline-none focus:border-[#112A1F]"
+              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 text-xs font-mono text-[#0D1912] focus:outline-none focus:border-[#112A1F] disabled:bg-slate-50 disabled:text-slate-500"
             />
             <p className="text-[11px] text-[#4A5D52] mt-1">
               Comma-separated days (-60 to 180). Default: -3, 1, 7, 14.
@@ -1949,10 +1961,11 @@ export function ArDashboardPanel() {
               id="reminder-subject"
               type="text"
               maxLength={200}
+              disabled={!canWriteProfile || savingReminders}
               value={reminderSubject}
               onChange={(e) => setReminderSubject(e.target.value)}
               placeholder="Reminder: Invoice {{invoiceNumber}} from {{businessName}}"
-              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 text-xs text-[#0D1912] focus:outline-none focus:border-[#112A1F]"
+              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 text-xs text-[#0D1912] focus:outline-none focus:border-[#112A1F] disabled:bg-slate-50 disabled:text-slate-500"
             />
           </div>
 
@@ -1964,37 +1977,46 @@ export function ArDashboardPanel() {
               id="reminder-body"
               type="text"
               maxLength={1000}
+              disabled={!canWriteProfile || savingReminders}
               value={reminderBody}
               onChange={(e) => setReminderBody(e.target.value)}
               placeholder="Balance {{amount}} was due on {{dueDate}}."
-              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 text-xs text-[#0D1912] focus:outline-none focus:border-[#112A1F]"
+              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 text-xs text-[#0D1912] focus:outline-none focus:border-[#112A1F] disabled:bg-slate-50 disabled:text-slate-500"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            disabled={savingReminders}
-            onClick={() => void handleSaveReminderConfig(true)}
-            className="px-4 h-9 rounded-full text-xs font-semibold text-[#0D1912] bg-[#EFF5F0] hover:bg-[#E0EBE2] transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Reset Defaults
-          </button>
-          <button
-            type="button"
-            disabled={savingReminders}
-            onClick={() => void handleSaveReminderConfig(false)}
-            className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full text-xs font-bold text-[#0B1F16] bg-[#9FE870] hover:bg-[#B1F087] transition-colors cursor-pointer disabled:opacity-50"
-          >
-            {savingReminders ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Save className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
-            <span>Save Reminder Schedule</span>
-          </button>
-        </div>
+        {canWriteProfile ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={savingReminders}
+              onClick={() => void handleSaveReminderConfig(true)}
+              className="px-4 h-9 rounded-full text-xs font-semibold text-[#0D1912] bg-[#EFF5F0] hover:bg-[#E0EBE2] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Reset Defaults
+            </button>
+            <button
+              type="button"
+              disabled={savingReminders}
+              onClick={() => void handleSaveReminderConfig(false)}
+              className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full text-xs font-bold text-[#0B1F16] bg-[#9FE870] hover:bg-[#B1F087] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {savingReminders ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>Save Reminder Schedule</span>
+            </button>
+          </div>
+        ) : (
+          workspaceRole !== null && (
+            <p className="text-[11px] text-[#4A5D52]">
+              View-only: only Workspace Owners and Admins can edit automated reminder schedules.
+            </p>
+          )
+        )}
       </section>
 
       <LateFeeConfigCard />

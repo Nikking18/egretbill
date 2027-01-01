@@ -578,7 +578,7 @@ export function BusinessSettings({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#9FE870] bg-[#112A1F] hover:bg-[#193B2C] rounded-lg transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>+ New Workspace</span>
+              <span>New Workspace</span>
             </button>
           </div>
         )}

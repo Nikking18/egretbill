@@ -570,6 +570,8 @@ export async function executeAutopilotJob(
       }
 
       const invoice = serializeInvoice(record.invoice, record.lineItems);
+      const pdfInvoice =
+        invoice.status === 'Draft' ? { ...invoice, status: 'Sent' as const } : invoice;
       const profile = applyIssuerSnapshot(
         serializeProfile(profileRow),
         record.invoice.issuerSnapshot
@@ -578,7 +580,7 @@ export async function executeAutopilotJob(
         ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
         : '';
       const pdfBuffer = await renderInvoicePdf(
-        invoice,
+        pdfInvoice,
         profile,
         policyFor(effectivePlan)
       );
