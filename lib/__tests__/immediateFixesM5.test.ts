@@ -576,7 +576,7 @@ describe('Milestone M5: Client Hub Payment Guidance (R4 Full Stack)', () => {
     );
     expect(zeroRes.status).toBe(409);
 
-    // 7. Valid payment-sent claim succeeds, snoozes open invoices, logs thread/audit/notification, sends email, NEVER marks paid
+    // 7a. Single-invoice payment-sent claim (invoiceId provided) snoozes ONLY that invoice, sets status='snoozed' & autoRemindersPaused=false, logs thread/audit/notification, sends email, NEVER marks paid
     const okRes = await PAYMENT_SENT_POST(
       jsonReq(
         `http://localhost:3000/api/s/${token}/payment-sent`,
@@ -585,9 +585,9 @@ describe('Milestone M5: Client Hub Payment Guidance (R4 Full Stack)', () => {
           senderName: 'Jordan AP',
           senderEmail: 'jordan@acme.test',
           method: 'interac',
-          amountNote: '$350.00',
+          amountNote: '$250.00',
           reference: 'INT-998877',
-          note: 'Sent combined e-Transfer for both invoices.',
+          note: 'Sent e-Transfer for INV-OPEN-1.',
           invoiceId: openInv1.id,
           sig: validSigned,
           exp: validExp,
@@ -603,10 +603,10 @@ describe('Milestone M5: Client Hub Payment Guidance (R4 Full Stack)', () => {
       snoozedUntil: string;
     };
     expect(okJson.ok).toBe(true);
-    expect(okJson.pausedInvoiceCount).toBe(2);
+    expect(okJson.pausedInvoiceCount).toBe(1);
     expect(okJson.snoozedUntil).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    // Verify invoices were NOT marked Paid and balances were NOT reduced
+    // Verify invoices were NOT marked Paid, balances NOT reduced, and ONLY openInv1 was snoozed
     const afterInvoices = await dbHandle.db
       .select()
       .from(schema.invoices)
@@ -614,16 +614,17 @@ describe('Milestone M5: Client Hub Payment Guidance (R4 Full Stack)', () => {
     expect(afterInvoices).toHaveLength(2);
     for (const inv of afterInvoices) {
       expect(inv.status).not.toBe('Paid');
-      expect(inv.reminderSnoozedUntil).toBe(okJson.snoozedUntil);
     }
     const inv1After = afterInvoices.find((i) => i.id === openInv1.id)!;
     const inv2After = afterInvoices.find((i) => i.id === openInv2.id)!;
     expect(inv1After.status).toBe('Overdue');
     expect(inv1After.amountPaidMu).toBe(5000);
     expect(inv1After.balanceDueMu).toBe(25000);
+    expect(inv1After.reminderSnoozedUntil).toBe(okJson.snoozedUntil);
     expect(inv2After.status).toBe('Sent');
     expect(inv2After.amountPaidMu).toBe(0);
     expect(inv2After.balanceDueMu).toBe(10000);
+    expect(inv2After.reminderSnoozedUntil).toBeNull();
 
     // Verify NO rows were inserted into payments
     const paymentRows = await dbHandle.db
@@ -632,14 +633,15 @@ describe('Milestone M5: Client Hub Payment Guidance (R4 Full Stack)', () => {
       .where(eq(schema.payments.organizationId, pro.organization.id));
     expect(paymentRows).toHaveLength(0);
 
-    // Verify AR inbox thread & message
+    // Verify AR inbox thread & message (14-day expiring pause: status='snoozed', autoRemindersPaused=false)
     const threads = await dbHandle.db
       .select()
       .from(schema.arInboxThreads)
       .where(eq(schema.arInboxThreads.organizationId, pro.organization.id));
     expect(threads).toHaveLength(1);
+    expect(threads[0].status).toBe('snoozed');
     expect(threads[0].lastIntent).toBe('payment_sent_claim');
-    expect(threads[0].autoRemindersPaused).toBe(true);
+    expect(threads[0].autoRemindersPaused).toBe(false);
     expect(threads[0].pauseReason).toBe('client_reported_payment');
     expect(threads[0].snoozedUntil).toBe(okJson.snoozedUntil);
 
@@ -672,6 +674,75 @@ describe('Milestone M5: Client Hub Payment Guidance (R4 Full Stack)', () => {
     expect(mailPayload.to).toBe('pro-owner@egretbill.test');
     expect(mailPayload.text).toContain('verify receipt in your bank');
     expect(mailPayload.text).toContain('NOT marked any invoice Paid');
+
+    // 7b. Full-balance payment-sent claim (invoiceId omitted) snoozes ALL open invoices (pausedInvoiceCount === 2)
+    const fullBalRes = await PAYMENT_SENT_POST(
+      jsonReq(
+        `http://localhost:3000/api/s/${token}/payment-sent`,
+        'POST',
+        {
+          senderName: 'Jordan AP',
+          senderEmail: 'jordan@acme.test',
+          method: 'ach',
+          amountNote: '$350.00',
+          reference: 'ACH-555111',
+          sig: validSigned,
+          exp: validExp,
+        },
+        { 'x-forwarded-for': '203.0.113.21' }
+      ),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(fullBalRes.status).toBe(200);
+    const fullBalJson = (await fullBalRes.json()) as {
+      ok: boolean;
+      pausedInvoiceCount: number;
+      snoozedUntil: string;
+    };
+    expect(fullBalJson.ok).toBe(true);
+    expect(fullBalJson.pausedInvoiceCount).toBe(2);
+
+    const afterFullInvoices = await dbHandle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.clientId, client.id));
+    for (const inv of afterFullInvoices) {
+      expect(inv.reminderSnoozedUntil).toBe(fullBalJson.snoozedUntil);
+    }
+    const [updatedFullThread] = await dbHandle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.invoiceId, openInv2.id));
+    expect(updatedFullThread.status).toBe('snoozed');
+    expect(updatedFullThread.autoRemindersPaused).toBe(false);
+
+    // 7c. Existing permanent pause & disputed status are preserved
+    await dbHandle.db
+      .update(schema.arInboxThreads)
+      .set({ status: 'disputed', autoRemindersPaused: true })
+      .where(eq(schema.arInboxThreads.id, threads[0].id));
+    const disputedRes = await PAYMENT_SENT_POST(
+      jsonReq(
+        `http://localhost:3000/api/s/${token}/payment-sent`,
+        'POST',
+        {
+          senderName: 'Jordan AP',
+          method: 'interac',
+          invoiceId: openInv1.id,
+          sig: validSigned,
+          exp: validExp,
+        },
+        { 'x-forwarded-for': '203.0.113.22' }
+      ),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(disputedRes.status).toBe(200);
+    const [afterDisputedThread] = await dbHandle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, threads[0].id));
+    expect(afterDisputedThread.status).toBe('disputed');
+    expect(afterDisputedThread.autoRemindersPaused).toBe(true);
 
     // 8. Rate limit (limit 5 per 900s per IP): 4 more succeed, 6th from same IP returns 429
     for (let i = 0; i < 4; i += 1) {

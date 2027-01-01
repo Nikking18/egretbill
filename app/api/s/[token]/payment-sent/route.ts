@@ -155,22 +155,25 @@ export async function POST(
     const sortedOpen = [...bundle.openInvoices].sort((a, b) =>
       b.issueDate.localeCompare(a.issueDate)
     );
-    let targetInvoice = sortedOpen[0] ?? null;
+    let selectedInvoice: (typeof bundle.openInvoices)[number] | null = null;
     if (input.invoiceId) {
       const matched = sortedOpen.find((inv) => inv.id === input.invoiceId);
       if (!matched) {
         throw new ApiError(404, 'not_found', 'Open invoice not found on this statement.');
       }
-      targetInvoice = matched;
+      selectedInvoice = matched;
     }
+    const targetInvoice = selectedInvoice ?? sortedOpen[0] ?? null;
 
     const now = new Date();
     const snoozeUntil = addDaysIso(now, 14);
-    const openIds = bundle.openInvoices.map((inv) => inv.id);
+    const targetInvoiceIds = selectedInvoice
+      ? [selectedInvoice.id]
+      : bundle.openInvoices.map((inv) => inv.id);
     const fromEmail = (input.senderEmail || bundle.client.email || '').trim().toLowerCase();
     const methodLabel = METHOD_LABELS[input.method];
-    const subjectLine = targetInvoice
-      ? `Client Reported Payment: ${methodLabel} (${targetInvoice.invoiceNumber})`
+    const subjectLine = selectedInvoice
+      ? `Client Reported Payment: ${methodLabel} (${selectedInvoice.invoiceNumber})`
       : `Client Reported Payment: ${methodLabel} (${bundle.client.name})`;
 
     const summaryLines = [
@@ -204,10 +207,10 @@ export async function POST(
         [thread] = await tx
           .update(schema.arInboxThreads)
           .set({
-            status: thread.status === 'disputed' ? 'disputed' : 'open',
+            status: thread.status === 'disputed' ? 'disputed' : 'snoozed',
             lastIntent: 'payment_sent_claim',
             snoozedUntil: snoozeUntil,
-            autoRemindersPaused: true,
+            autoRemindersPaused: thread.autoRemindersPaused === true,
             pauseReason: 'client_reported_payment',
             lastMessageAt: now,
             updatedAt: now,
@@ -223,10 +226,10 @@ export async function POST(
             clientId: bundle.client.id,
             clientEmail: fromEmail,
             subject: subjectLine.slice(0, 200),
-            status: 'open',
+            status: 'snoozed',
             lastIntent: 'payment_sent_claim',
             snoozedUntil: snoozeUntil,
-            autoRemindersPaused: true,
+            autoRemindersPaused: false,
             pauseReason: 'client_reported_payment',
             lastMessageAt: now,
             createdAt: now,
@@ -257,7 +260,7 @@ export async function POST(
         .where(
           and(
             eq(schema.invoices.organizationId, bundle.organizationId),
-            inArray(schema.invoices.id, openIds),
+            inArray(schema.invoices.id, targetInvoiceIds),
             isNull(schema.invoices.voidedAt),
             ne(schema.invoices.status, 'Paid'),
             ne(schema.invoices.status, 'Cancelled')
@@ -272,8 +275,8 @@ export async function POST(
           actorType: 'system',
           actorRole: 'client_portal',
           action: 'client_hub.payment_sent_reported',
-          entityType: targetInvoice ? 'invoice' : 'client',
-          entityId: targetInvoice?.id ?? bundle.client.id,
+          entityType: selectedInvoice ? 'invoice' : 'client',
+          entityId: selectedInvoice?.id ?? bundle.client.id,
           diff: {
             threadId: thread.id,
             method: input.method,
@@ -290,7 +293,7 @@ export async function POST(
 
       await tx.insert(schema.notifications).values({
         organizationId: bundle.organizationId,
-        invoiceId: targetInvoice?.id ?? null,
+        invoiceId: selectedInvoice?.id ?? null,
         channel: 'in_app',
         eventType: 'client_hub.payment_sent_reported',
         recipient: bundle.profile.email || bundle.organizationName,
@@ -324,7 +327,9 @@ export async function POST(
               sanitizeEmailHeaderValue(subjectLine, 180) || 'Client Reported Payment',
             text: [
               `${input.senderName}${fromEmail ? ` <${fromEmail}>` : ''} reported that they sent a payment from your Client Hub:`,
-              targetInvoice ? `Invoice: ${targetInvoice.invoiceNumber}` : '',
+              selectedInvoice
+                ? `Invoice: ${selectedInvoice.invoiceNumber}`
+                : `Scope: Full open statement balance (${bundle.openInvoices.length} open ${bundle.openInvoices.length === 1 ? 'invoice' : 'invoices'})`,
               ...summaryLines,
               '',
               'Action required: Please verify receipt in your bank account or payment app, then record and confirm the payment inside EgretBill. EgretBill has NOT marked any invoice Paid automatically.',

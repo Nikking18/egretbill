@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -72,7 +72,13 @@ export function ChangeOrderModal({
   }
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useDialogA11y(open, onClose, dialogRef);
+  const handleSafeClose = useCallback(() => {
+    if (!submitting && !approving) {
+      onClose();
+    }
+  }, [submitting, approving, onClose]);
+
+  useDialogA11y(open, handleSafeClose, dialogRef);
 
   useEffect(() => {
     if (!open) return undefined;

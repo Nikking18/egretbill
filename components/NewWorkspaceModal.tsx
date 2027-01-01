@@ -70,7 +70,9 @@ export function NewWorkspaceModal({
   }
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useDialogA11y(open, onClose, dialogRef);
+  useDialogA11y(open, () => {
+    if (!submitting) onClose();
+  }, dialogRef);
 
   useEffect(() => {
     if (!open) return undefined;

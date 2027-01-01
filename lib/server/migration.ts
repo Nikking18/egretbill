@@ -48,10 +48,23 @@ const PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,14}-?$/;
 
 function readOptionalProfileString(
   profile: MigrationProfileInput,
-  key: 'defaultPaymentLink' | 'brandAccentColor' | 'invoiceNumberPrefix'
+  key:
+    | 'defaultPaymentLink'
+    | 'defaultPaymentInstructions'
+    | 'brandAccentColor'
+    | 'invoiceNumberPrefix'
 ): string | undefined {
   const val = (profile as Record<string, unknown>)[key];
   return typeof val === 'string' ? val : undefined;
+}
+
+function sanitizeMigrationPaymentInstructions(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
+    .trim()
+    .slice(0, 3000);
 }
 
 function sanitizeProfileAccentColor(raw: string | undefined): string | undefined {
@@ -200,6 +213,12 @@ export function isProfileCustomized(
     readOptionalProfileString(profile, 'defaultPaymentLink')
   );
   if (paymentLinkCheck.value && paymentLinkCheck.value.length > 0) {
+    return true;
+  }
+  const paymentInstructions = sanitizeMigrationPaymentInstructions(
+    readOptionalProfileString(profile, 'defaultPaymentInstructions')
+  );
+  if (paymentInstructions && paymentInstructions.length > 0) {
     return true;
   }
   const accentColor = sanitizeProfileAccentColor(
@@ -408,6 +427,12 @@ export async function runMigrationImport(
         }
         const nextDefaultPaymentLink =
           paymentLinkCheck.value ?? defaultProfile?.defaultPaymentLink ?? '';
+        const nextDefaultPaymentInstructions =
+          sanitizeMigrationPaymentInstructions(
+            readOptionalProfileString(p, 'defaultPaymentInstructions')
+          ) ??
+          defaultProfile?.defaultPaymentInstructions ??
+          '';
         const currentAccent = (defaultProfile?.brandAccentColor ?? '#111827').toLowerCase();
         const currentPrefix = defaultProfile?.invoiceNumberPrefix ?? 'INV-';
         const candidateAccent =
@@ -492,6 +517,7 @@ export async function runMigrationImport(
                 (p.defaultInvoiceLanguage as InvoiceLanguage | undefined) ??
                 defaultProfile.defaultInvoiceLanguage,
               defaultPaymentLink: nextDefaultPaymentLink,
+              defaultPaymentInstructions: nextDefaultPaymentInstructions,
               brandAccentColor: nextBrandAccentColor,
               invoiceNumberPrefix: nextInvoiceNumberPrefix,
               ...(emailChanged
@@ -536,6 +562,7 @@ export async function runMigrationImport(
               defaultTemplateStyle: p.defaultTemplateStyle ?? 'classic',
               defaultInvoiceLanguage: p.defaultInvoiceLanguage ?? 'en',
               defaultPaymentLink: nextDefaultPaymentLink,
+              defaultPaymentInstructions: nextDefaultPaymentInstructions,
               brandAccentColor: nextBrandAccentColor,
               invoiceNumberPrefix: nextInvoiceNumberPrefix,
               emailVerified: matchesSignedInEmail,

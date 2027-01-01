@@ -31,20 +31,65 @@ export interface XRechnungChecklistReport {
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const IBAN_MATCH_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?)\b/;
-const IBAN_COMPACT_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
+const IBAN_CANDIDATE_RE = /\b([A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?)\b/g;
+
+// ISO 13616 IBAN lengths by 2-letter country code
+const IBAN_COUNTRY_LENGTHS: Readonly<Record<string, number>> = {
+  AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22,
+  BI: 27, BR: 29, BY: 28, CH: 21, CR: 22, CY: 28, CZ: 24, DE: 22, DJ: 27,
+  DK: 18, DO: 28, EE: 20, EG: 29, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22,
+  GE: 22, GI: 23, GL: 18, GR: 27, GT: 28, HR: 21, HU: 28, IE: 22, IL: 23,
+  IQ: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LC: 32, LI: 21,
+  LT: 20, LU: 20, LV: 21, LY: 25, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27,
+  MT: 31, MU: 30, NL: 18, NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29,
+  RO: 24, RS: 22, RU: 33, SA: 24, SC: 31, SD: 18, SE: 24, SI: 19, SK: 24,
+  SM: 27, SO: 23, ST: 25, SV: 28, TL: 23, TN: 24, TR: 26, UA: 29, VA: 22,
+  VG: 24, XK: 20, YE: 30,
+};
+
+export function isValidIban(rawIban: string): boolean {
+  const compact = rawIban.replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) {
+    return false;
+  }
+  const expectedLen = IBAN_COUNTRY_LENGTHS[compact.slice(0, 2)];
+  if (expectedLen === undefined || compact.length !== expectedLen) {
+    return false;
+  }
+  const rearranged = compact.slice(4) + compact.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i += 1) {
+    const code = rearranged.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      remainder = (remainder * 10 + (code - 48)) % 97;
+    } else if (code >= 65 && code <= 90) {
+      remainder = (remainder * 100 + (code - 55)) % 97;
+    } else {
+      return false;
+    }
+  }
+  return remainder === 1;
+}
 
 export function evaluateXRechnungChecklist(
   invoice: Invoice,
   profile: BusinessProfile
 ): XRechnungChecklistReport {
-  // 1. Seller Identity, Contact & Tax ID (BT-41 / BT-31)
+  // 1. Seller Identity, Contact & Tax ID (BT-41 / BT-31 / BR-DE-6 / BR-DE-7)
   const hasSellerName = Boolean((profile.name || profile.ownerName || '').trim());
   const hasSellerAddress = Boolean((profile.address || '').trim());
   const hasSellerTaxId = Boolean((profile.taxId || '').trim());
+  const hasSellerPhone = Boolean((profile.phone || '').trim());
+  const hasSellerEmail = Boolean((profile.email || '').trim());
   const sellerDetails: string[] = [];
   if (!hasSellerName) {
     sellerDetails.push('Add your business or contact name (BT-41) in From / Business Settings.');
+  }
+  if (!hasSellerPhone) {
+    sellerDetails.push('Add a seller contact phone number (BR-DE-6) in Business Settings.');
+  }
+  if (!hasSellerEmail) {
+    sellerDetails.push('Add a seller contact email address (BR-DE-7) in Business Settings.');
   }
   if (!hasSellerAddress) {
     sellerDetails.push('Add your seller street, postal code, and city address.');
@@ -52,9 +97,16 @@ export function evaluateXRechnungChecklist(
   if (!hasSellerTaxId) {
     sellerDetails.push('Add your VAT / Tax ID (BT-31) in Business Settings.');
   }
-  const sellerPassed = hasSellerName && hasSellerAddress && hasSellerTaxId;
+  const sellerPassed =
+    hasSellerName &&
+    hasSellerAddress &&
+    hasSellerTaxId &&
+    hasSellerPhone &&
+    hasSellerEmail;
   if (sellerPassed) {
-    sellerDetails.push('Seller name/contact, postal address, and Tax ID are filled in.');
+    sellerDetails.push(
+      'Seller name/contact, phone, email, postal address, and Tax ID are filled in.'
+    );
   }
 
   // 2. Buyer Address & Reference / Leitweg-ID (BT-10)
@@ -80,9 +132,15 @@ export function evaluateXRechnungChecklist(
 
   // 3. SEPA IBAN, Supply Date (BT-72) & VAT Rule
   const instructions = (invoice.paymentInstructions || '').toUpperCase();
-  const ibanMatch = IBAN_MATCH_RE.exec(instructions);
-  const compactIban = ibanMatch ? ibanMatch[1].replace(/\s+/g, '') : '';
-  const hasValidIban = IBAN_COMPACT_RE.test(compactIban);
+  let detectedValidIban: string | null = null;
+  for (const match of instructions.matchAll(IBAN_CANDIDATE_RE)) {
+    const compact = match[1].replace(/\s+/g, '');
+    if (isValidIban(compact)) {
+      detectedValidIban = compact;
+      break;
+    }
+  }
+  const hasValidIban = detectedValidIban !== null;
   const hasServiceDate = ISO_DATE_RE.test((invoice.serviceDate || '').trim());
   const hasSecondaryTaxWarning =
     typeof invoice.secondaryTaxRate === 'number' &&
@@ -92,7 +150,7 @@ export function evaluateXRechnungChecklist(
   const sepaVatDetails: string[] = [];
   if (!hasValidIban) {
     sepaVatDetails.push(
-      'Add a valid SEPA IBAN inside Payment Instructions for automated bank routing.'
+      'Add a valid SEPA IBAN (verified ISO 13616 checksum and length) inside Payment Instructions.'
     );
   }
   if (!hasServiceDate) {
@@ -142,7 +200,7 @@ export function evaluateXRechnungChecklist(
     checks,
     passedCount,
     allPassed: passedCount === checks.length,
-    ibanDetected: hasValidIban ? compactIban : null,
+    ibanDetected: detectedValidIban,
     hasSecondaryTaxWarning,
   };
 }

@@ -19,6 +19,7 @@ import {
   TaxPrepOutboundContractorsCard,
   formatExportBytes,
   isPlanRequired403Response,
+  resolveContractorDefaultDate,
 } from '../../components/TaxPrepClient';
 
 const ROOT = resolve(__dirname, '../..');
@@ -472,6 +473,50 @@ describe('Immediate Fixes M4 — Expenses & Tax Prep UI (R2, R3, R7a)', () => {
       );
       expect(splitHtml).toContain('40 PDFs · 10.0 MB');
       expect(splitHtml).toContain('100 PDFs · 20.0 MB');
+    });
+
+    it('resolveContractorDefaultDate returns today when inside [periodStart, periodEnd] and falls back to periodStart for out-of-range UK/AU/NZ fiscal periods', () => {
+      // Inside UK 2026/27 fiscal period (2026-04-06 .. 2027-04-05)
+      expect(
+        resolveContractorDefaultDate({
+          today: '2026-08-15',
+          periodStart: '2026-04-06',
+          periodEnd: '2027-04-05',
+          taxYear: 2026,
+          taxRegime: 'uk',
+        })
+      ).toBe('2026-08-15');
+
+      // Early Jan 2026 is BEFORE UK 2026/27 start (2026-04-06) — taxYear-01-15 would be out of range!
+      expect(
+        resolveContractorDefaultDate({
+          today: '2026-01-15',
+          periodStart: '2026-04-06',
+          periodEnd: '2027-04-05',
+          taxYear: 2026,
+          taxRegime: 'uk',
+        })
+      ).toBe('2026-04-06');
+
+      // Out-of-range prior AU fiscal period (2025-07-01 .. 2026-06-30) when today is 2027-01-01
+      expect(
+        resolveContractorDefaultDate({
+          today: '2027-01-01',
+          periodStart: '2025-07-01',
+          periodEnd: '2026-06-30',
+          taxYear: 2025,
+          taxRegime: 'au',
+        })
+      ).toBe('2025-07-01');
+
+      // Fallback bounds when summary period hasn't loaded yet (NZ 2025: 2025-04-01 .. 2026-03-31)
+      expect(
+        resolveContractorDefaultDate({
+          today: '2027-01-01',
+          taxYear: 2025,
+          taxRegime: 'nz',
+        })
+      ).toBe('2025-04-01');
     });
 
     it('TaxPrepClient wires quick-log POST /api/v1/expenses -> loadSummary(), preserves statutory 2026 rule, uses dynamic empty-state year button, and renders logged-out SSR cleanly', () => {

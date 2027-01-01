@@ -93,6 +93,7 @@ function sampleGermanProfile(over: Partial<BusinessProfile> = {}): BusinessProfi
     name: 'Muster Studio GmbH',
     ownerName: 'Lena Weber',
     email: 'hello@muster.de',
+    phone: '+49 30 1234567',
     address: 'Torstraße 42\n10119 Berlin\nGermany',
     taxId: 'DE123456789',
     defaultCurrency: 'EUR',
@@ -158,6 +159,8 @@ describe('Immediate Fixes M2 — R1 Change Orders & R7b XRechnung Pre-Check UI',
       expect(src).toContain('Approve as Draft Invoice');
       expect(src).toContain('/api/v1/autopilot/drafts/${encodeURIComponent(result.draft.id)}/approve');
       expect(src).toContain('queueSendWithCancelWindow: false');
+      expect(src).toMatch(/useDialogA11y\(open,\s*handleSafeClose,\s*dialogRef\)/);
+      expect(src).toMatch(/if\s*\(!submitting\s*&&\s*!approving\)\s*\{\s*onClose\(\);/);
     });
 
     it('SavedInvoices exposes a directly visible Add Change Order button on saved non-voided, non-Cancelled Quotes, Estimates, and Invoices (desktop & mobile) and hides it for invalid/read-only docs', () => {
@@ -212,14 +215,14 @@ describe('Immediate Fixes M2 — R1 Change Orders & R7b XRechnung Pre-Check UI',
         )
       );
 
-      // 3 eligible docs × 2 viewports (desktop table + mobile card) = 6 buttons
+      // 3 eligible docs × 2 viewports (desktop table + mobile card) = 6 exact buttons
       expect(html).toContain('aria-label="Add Change Order for QTE-101"');
       expect(html).toContain('aria-label="Add Change Order for EST-102"');
       expect(html).toContain('aria-label="Add Change Order for INV-103"');
       expect(html).not.toContain('aria-label="Add Change Order for INV-104"');
       expect(html).not.toContain('aria-label="Add Change Order for INV-105"');
-      const buttonMatches = html.match(/Add Change Order/g) ?? [];
-      expect(buttonMatches.length).toBeGreaterThanOrEqual(6);
+      const renderedButtons = html.match(/<button\b[^>]*aria-label="Add Change Order for [^"]+"[^>]*>/g) ?? [];
+      expect(renderedButtons).toHaveLength(6);
 
       // Read-only viewer should not see Add Change Order
       const viewerHtml = renderToStaticMarkup(
@@ -325,7 +328,38 @@ describe('Immediate Fixes M2 — R1 Change Orders & R7b XRechnung Pre-Check UI',
       expect(report.checks.every((c) => c.passed)).toBe(true);
     });
 
-    it('evaluateXRechnungChecklist flags missing seller Tax ID (BT-31), missing Leitweg-ID (BT-10), missing IBAN / BT-72, and secondaryTaxRate > 0 (BR-S-08)', () => {
+    it('evaluateXRechnungChecklist flags missing seller phone/email (BR-DE-6/7), Tax ID (BT-31), missing Leitweg-ID (BT-10), truncated/invalid IBAN / BT-72, and secondaryTaxRate > 0 (BR-S-08)', () => {
+      const missingPhoneReport = evaluateXRechnungChecklist(
+        sampleInvoice(),
+        sampleGermanProfile({ phone: '' })
+      );
+      expect(missingPhoneReport.checks[0].passed).toBe(false);
+      expect(missingPhoneReport.checks[0].details.join(' ')).toContain('phone');
+      expect(missingPhoneReport.checks[0].details.join(' ')).toContain('BR-DE-6');
+
+      const missingEmailReport = evaluateXRechnungChecklist(
+        sampleInvoice(),
+        sampleGermanProfile({ email: '' })
+      );
+      expect(missingEmailReport.checks[0].passed).toBe(false);
+      expect(missingEmailReport.checks[0].details.join(' ')).toContain('email');
+      expect(missingEmailReport.checks[0].details.join(' ')).toContain('BR-DE-7');
+
+      const truncatedIbanReport = evaluateXRechnungChecklist(
+        sampleInvoice({ paymentInstructions: 'SEPA IBAN DE89 3704 0044 0532' }),
+        sampleGermanProfile()
+      );
+      expect(truncatedIbanReport.ibanDetected).toBeNull();
+      expect(truncatedIbanReport.checks[2].passed).toBe(false);
+      expect(truncatedIbanReport.checks[2].details.join(' ')).toContain('IBAN');
+
+      const badChecksumIbanReport = evaluateXRechnungChecklist(
+        sampleInvoice({ paymentInstructions: 'SEPA IBAN DE00 3704 0044 0532 0130 00' }),
+        sampleGermanProfile()
+      );
+      expect(badChecksumIbanReport.ibanDetected).toBeNull();
+      expect(badChecksumIbanReport.checks[2].passed).toBe(false);
+
       const report = evaluateXRechnungChecklist(
         sampleInvoice({
           clientAddress: '',
@@ -334,7 +368,7 @@ describe('Immediate Fixes M2 — R1 Change Orders & R7b XRechnung Pre-Check UI',
           paymentInstructions: 'Pay via bank transfer',
           secondaryTaxRate: 9.975,
         }),
-        sampleGermanProfile({ taxId: '', address: '' })
+        sampleGermanProfile({ taxId: '', address: '', phone: '', email: '' })
       );
 
       expect(report.allPassed).toBe(false);
@@ -345,6 +379,8 @@ describe('Immediate Fixes M2 — R1 Change Orders & R7b XRechnung Pre-Check UI',
       expect(sellerCheck.passed).toBe(false);
       expect(sellerCheck.details.join(' ')).toContain('Tax ID');
       expect(sellerCheck.details.join(' ')).toContain('address');
+      expect(sellerCheck.details.join(' ')).toContain('phone');
+      expect(sellerCheck.details.join(' ')).toContain('email');
 
       expect(buyerCheck.passed).toBe(false);
       expect(buyerCheck.details.join(' ')).toContain('Leitweg-ID');

@@ -1508,6 +1508,7 @@ export async function buildWorkspaceTaxSummary(
     .limit(50_000);
 
   for (const exp of periodExpenses) {
+    ensureCurrency(exp.currencyCode);
     if (exp.isContractorPayment) {
       addOutboundVendor(exp.currencyCode, exp.vendor, Math.max(0, exp.amountMu));
     }
@@ -1624,7 +1625,7 @@ export async function buildWorkspaceTaxSummary(
             paymentCount: v.paymentCount,
             totalPaidMu: v.totalPaidMu,
             totalPaid: fromMinorUnits(v.totalPaidMu, code),
-            meets1099Threshold: v.totalPaidMu >= threshold1099Mu,
+            meets1099Threshold: code === 'USD' ? v.totalPaidMu >= threshold1099Mu : false,
           }))
       : [];
     const vendorOutbound1099Count = vendorOutboundSummaries.filter(

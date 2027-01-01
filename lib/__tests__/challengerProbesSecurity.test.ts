@@ -620,13 +620,15 @@ describe('Gate 2 Security & Tenant Isolation Probes (R4, R5, R2)', () => {
         .where(eq(schema.payments.organizationId, org1.organization.id));
       expect(paymentsRows).toHaveLength(0);
 
-      // Single AR thread reused cleanly across duplicate submissions
+      // Single AR thread reused cleanly across duplicate submissions (14-day expiring snooze)
       const threads = await dbHandle.db
         .select()
         .from(schema.arInboxThreads)
         .where(eq(schema.arInboxThreads.invoiceId, openInv.id));
       expect(threads).toHaveLength(1);
-      expect(threads[0].autoRemindersPaused).toBe(true);
+      expect(threads[0].status).toBe('snoozed');
+      expect(threads[0].autoRemindersPaused).toBe(false);
+      expect(threads[0].snoozedUntil).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
   });
 

@@ -537,6 +537,10 @@ describe('Milestone M6: Self-Serve "+ New Workspace" (R5 Full Stack)', () => {
     expect(bkSrc.match(/\+ New Workspace/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(bkSrc).toContain('NewWorkspaceModal');
 
+    // 3b. NewWorkspaceModal guards Escape close via useDialogA11y while submitting
+    const modalSrc = readRepoFile('components/NewWorkspaceModal.tsx');
+    expect(modalSrc).toMatch(/useDialogA11y\(\s*open,\s*\(\)\s*=>\s*\{\s*if\s*\(!submitting\)\s*onClose\(\);/);
+
     // 4. VoltAppSidebar keeps 4 main + 8 More when workspaceCount === 1, and reveals All Client Workspaces when workspaceCount > 1
     const singleSidebarHtml = renderToStaticMarkup(
       React.createElement(VoltAppSidebar, {

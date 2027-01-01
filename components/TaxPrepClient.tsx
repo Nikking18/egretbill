@@ -32,6 +32,7 @@ import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
 import {
   TAX_YEAR_REGIMES,
+  getTaxYearBounds,
   listTaxYears,
   type TaxYearRegime,
 } from '../lib/taxYear';
@@ -232,6 +233,22 @@ function toPeriodFilenameSlug(label: string | null | undefined, fallbackYear: nu
     .replace(/^-+|-+$/g, '')
     .toLowerCase();
   return slug || String(fallbackYear);
+}
+
+export function resolveContractorDefaultDate(params: {
+  today: string;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  taxYear: number;
+  taxRegime: TaxYearRegime;
+}): string {
+  const bounds = getTaxYearBounds(params.taxYear, params.taxRegime);
+  const periodStart = params.periodStart || bounds.startDate;
+  const periodEnd = params.periodEnd || bounds.endDate;
+  if (params.today >= periodStart && params.today <= periodEnd) {
+    return params.today;
+  }
+  return periodStart;
 }
 
 export function isPlanRequired403Response(
@@ -802,8 +819,13 @@ export function TaxPrepClient() {
   const activeCode = activeCurrency?.currencyCode ?? (filingProfile === 'ca' ? 'CAD' : 'USD');
 
   const openContractorModal = useCallback(() => {
-    const today = localToday();
-    const defaultDate = today.startsWith(`${taxYear}-`) ? today : `${taxYear}-01-15`;
+    const defaultDate = resolveContractorDefaultDate({
+      today: localToday(),
+      periodStart: summary?.period?.startDate,
+      periodEnd: summary?.period?.endDate,
+      taxYear,
+      taxRegime,
+    });
     setContractorDate(defaultDate);
     setContractorVendor('');
     setContractorAmount('');
@@ -812,7 +834,7 @@ export function TaxPrepClient() {
     setContractorError(null);
     setContractorPlanRequired(false);
     setContractorModalOpen(true);
-  }, [activeCode, taxYear]);
+  }, [activeCode, summary?.period?.startDate, summary?.period?.endDate, taxRegime, taxYear]);
 
   const handleSaveContractorPayment = async (e: React.FormEvent) => {
     e.preventDefault();

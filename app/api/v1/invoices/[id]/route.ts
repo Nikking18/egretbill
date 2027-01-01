@@ -348,6 +348,7 @@ export async function PUT(req: Request, context: RouteContext) {
       const serverManagedSnap = prevSnap
         ? {
             ...(prevSnap.progressDraw ? { progressDraw: prevSnap.progressDraw } : {}),
+            ...(prevSnap.isChangeOrder === true ? { isChangeOrder: true } : {}),
             ...(prevSnap.lateFeeRule ? { lateFeeRule: prevSnap.lateFeeRule } : {}),
             ...(!lateFeeDeletedByUser && prevSnap.lateFeeAppliedAt
               ? { lateFeeAppliedAt: prevSnap.lateFeeAppliedAt }

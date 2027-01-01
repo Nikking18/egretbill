@@ -12,6 +12,7 @@ import {
   POST as EXPENSES_POST,
 } from '../../app/api/v1/expenses/route';
 import { PATCH as EXPENSE_PATCH } from '../../app/api/v1/expenses/[id]/route';
+import { PUT as INVOICE_PUT } from '../../app/api/v1/invoices/[id]/route';
 import {
   DELETE as PROFILE_DELETE,
   GET as PROFILE_GET,
@@ -23,15 +24,20 @@ import {
   UTF8_BOM,
   serializeExpensesToCsv,
 } from '../csvExport';
+import { sanitizeBackupPayload } from '../invoiceDefaults';
 import { TaxSummaryDocument } from '../pdf/TaxSummaryDocument';
 import { renderTaxSummaryPdf } from '../pdf/render';
 import { buildBookkeeperOverview } from '../server/bookkeeperOverview';
 import { withOrgScope } from '../server/db/orgScope';
 import * as schema from '../server/db/schema';
+import { loadPublicInvoiceByToken } from '../server/delivery';
 import {
   EXPENSE_DEDUCTIBILITIES,
   computeDeductibleAmountMu,
 } from '../server/expenses';
+import { runMigrationImport } from '../server/migration';
+import { computeProgressDrawSummary } from '../server/progressDraws';
+import { MigrationImportSchema } from '../server/schemas';
 import { resetRateLimitStoreForTests } from '../server/rateLimit';
 import * as sessionMod from '../server/session';
 import { LocalDevObjectStorage, setObjectStorageForTests } from '../server/storage';
@@ -723,5 +729,239 @@ describe('Immediate Fixes — Milestone M1 (Schema & Backend Core)', () => {
     expect(p2Names.some((n) => n.startsWith('receipts/2026-08-15-London-Rail-'))).toBe(true);
     const p2Readme = p2Entries.find((e) => e.name === 'README_EXPORT_SUMMARY.txt')?.data.toString('utf8');
     expect(p2Readme).toContain('Part 2 of 2');
+  });
+
+  it('PR #71 review fixes: preserves isChangeOrder on PUT invoice, ordinary-expense currency & JPY 1099 guard in taxSummary, omits defaultPaymentInstructions on public invoice, and preserves it in backup/migration', async () => {
+    const ws = await seedWorkspace(handle.db, { email: 'pr71-fixes@test.local', plan: 'pro' });
+    mockOrgSession(handle, ws, 'pro');
+
+    // (a) Change Order PUT /api/v1/invoices/[id] preserves issuerSnapshot.isChangeOrder: true
+    const [quoteRow] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        invoiceNumber: 'QUO-100',
+        publicToken: 'tok_quo_100_pr71',
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        clientSnapshot: { name: 'Build Client', address: '1 Main St' },
+        issuerSnapshot: {
+          name: 'Builder Co',
+          ownerName: 'Alex',
+          email: ws.user.email,
+          phone: '',
+          website: '',
+          address: '',
+          documentType: 'quote',
+        },
+        subtotalMu: 100_000,
+        grandTotalMu: 100_000,
+        balanceDueMu: 100_000,
+      })
+      .returning();
+
+    const [coInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        convertedFromId: quoteRow.id,
+        invoiceNumber: 'CO-101',
+        publicToken: 'tok_co_101_pr71',
+        status: 'Draft',
+        issueDate: '2026-06-10',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        clientSnapshot: { name: 'Build Client', address: '1 Main St' },
+        issuerSnapshot: {
+          name: 'Builder Co',
+          ownerName: 'Alex',
+          email: ws.user.email,
+          phone: '',
+          website: '',
+          address: '',
+          documentType: 'invoice',
+          isChangeOrder: true,
+        },
+        subtotalMu: 25_000,
+        grandTotalMu: 25_000,
+        balanceDueMu: 25_000,
+      })
+      .returning();
+
+    const putInvRes = await INVOICE_PUT(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${coInv.id}`, 'PUT', {
+        invoiceNumber: 'CO-101',
+        date: '2026-06-10',
+        dueDate: '2026-06-25',
+        paymentTerms: 'Net 15 Days',
+        status: 'Draft',
+        clientName: 'Build Client',
+        clientAddress: '1 Main St',
+        documentType: 'invoice',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        lineItems: [
+          {
+            description: 'Extra Electrical Panel',
+            quantity: 1,
+            unitType: 'flat',
+            unitPrice: 300,
+            discount: 0,
+            taxable: false,
+          },
+        ],
+        invoiceDiscountType: 'flat',
+        invoiceDiscountValue: 0,
+        taxRate: 0,
+        shippingFee: 0,
+        amountPaid: 0,
+        notes: 'Updated scope in Builder',
+        paymentInstructions: '',
+        terms: '',
+      }),
+      { params: Promise.resolve({ id: coInv.id }) }
+    );
+    expect(putInvRes.status).toBe(200);
+
+    const [reloadedCo] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, coInv.id));
+    expect(reloadedCo.issuerSnapshot?.isChangeOrder).toBe(true);
+    expect(reloadedCo.grandTotalMu).toBe(30_000);
+
+    const progressSummary = computeProgressDrawSummary(quoteRow, [reloadedCo]);
+    expect(progressSummary.billedTotalMu).toBe(0);
+    expect(progressSummary.fullyConverted).toBe(false);
+    expect(progressSummary.draws).toHaveLength(0);
+
+    // (b) Ordinary expense in EUR with 0 invoices/payments + (c) JPY 2100 contractor payment
+    await handle.db.insert(schema.expenses).values([
+      {
+        organizationId: ws.organization.id,
+        expenseDate: '2026-05-05',
+        vendor: 'Berlin Coworking',
+        category: 'Office & Equipment',
+        currencyCode: 'EUR',
+        amountMu: 15_000, // EUR 150.00
+        taxMu: 0,
+        isContractorPayment: false,
+        deductibility: 'yes',
+      },
+      {
+        organizationId: ws.organization.id,
+        expenseDate: '2026-05-06',
+        vendor: 'Tokyo Designer',
+        category: 'Contractors & Freelancers',
+        currencyCode: 'JPY',
+        amountMu: 2100, // JPY 2,100 (0-decimal currency, NOT USD >= $2,000!)
+        taxMu: 0,
+        isContractorPayment: true,
+        deductibility: 'yes',
+      },
+    ]);
+
+    const taxSummary = await buildWorkspaceTaxSummary(handle.db, ws.organization.id, {
+      taxYear: 2026,
+      regime: 'calendar',
+    });
+
+    expect(taxSummary.byCurrency.EUR).toBeDefined();
+    expect(taxSummary.byCurrency.EUR.expenseSummary).toMatchObject({
+      count: 1,
+      total: 150,
+      deductibleTotal: 150,
+      contractorCount: 0,
+    });
+    const eurMarkup = renderToStaticMarkup(
+      React.createElement(TaxSummaryDocument, {
+        profile: taxSummary.businessProfileSummary,
+        period: taxSummary.period,
+        filingProfile: 'us',
+        byCurrency: taxSummary.byCurrency,
+        readinessChecks: taxSummary.readinessChecks,
+        craGstCliff: taxSummary.craGstCliff,
+        generatedAtIso: '2026-12-20T00:00:00.000Z',
+      })
+    );
+    expect(eurMarkup).toContain('Currency Ledger: EUR');
+    expect(eurMarkup).toContain('Logged &amp; Deductible Expenses (EUR)');
+
+    expect(taxSummary.byCurrency.JPY).toBeDefined();
+    expect(taxSummary.byCurrency.JPY.vendorOutbound1099Count).toBe(0);
+    expect(taxSummary.byCurrency.JPY.vendorOutboundSummaries).toEqual([
+      {
+        vendorKey: 'tokyo designer',
+        vendorName: 'Tokyo Designer',
+        paymentCount: 1,
+        totalPaidMu: 2100,
+        totalPaid: 2100,
+        meets1099Threshold: false,
+      },
+    ]);
+
+    // (d) Public single-invoice bundle omits defaultPaymentInstructions (CWE-200)
+    await handle.db
+      .update(schema.businessProfiles)
+      .set({ defaultPaymentInstructions: 'SECRET ZELLE: owner@private.test' })
+      .where(eq(schema.businessProfiles.organizationId, ws.organization.id));
+
+    await handle.db.insert(schema.invoices).values({
+      organizationId: ws.organization.id,
+      invoiceNumber: 'INV-PUB-71',
+      publicToken: 'tok_pub_71_secret_check',
+      status: 'Sent',
+      sentAt: new Date('2026-06-01T12:00:00.000Z'),
+      issueDate: '2026-06-01',
+      currencyCode: 'USD',
+      currencySymbol: '$',
+      clientSnapshot: { name: 'Public Client', address: '' },
+      grandTotalMu: 10_000,
+      balanceDueMu: 10_000,
+    });
+
+    const pubBundle = await loadPublicInvoiceByToken('tok_pub_71_secret_check');
+    expect(pubBundle).not.toBeNull();
+    expect('defaultPaymentInstructions' in pubBundle!.profile).toBe(false);
+    expect(pubBundle!.profile.defaultPaymentInstructions).toBeUndefined();
+
+    // (e) Backup sanitization + runMigrationImport preserve defaultPaymentInstructions
+    const backupCheck = sanitizeBackupPayload({
+      version: '1.0',
+      exportedAt: '2026-06-01T00:00:00.000Z',
+      businessProfile: {
+        name: 'Migrated Studio',
+        defaultPaymentInstructions: 'Interac:\u0000 pay@studio.test\r\nACH: 1234',
+      },
+      clients: [],
+      items: [],
+      invoices: [],
+    });
+    expect(backupCheck.sanitized.businessProfile?.defaultPaymentInstructions).toBe(
+      'Interac: pay@studio.test\nACH: 1234'
+    );
+
+    const freshWs = await seedWorkspace(handle.db, { email: 'mig-guidance@test.local', plan: 'pro' });
+    const parsedImport = MigrationImportSchema.parse({
+      source: 'json_backup',
+      chunkIndex: 0,
+      businessProfile: backupCheck.sanitized.businessProfile,
+      clients: [],
+      items: [],
+      invoices: [],
+    });
+    const migRes = await runMigrationImport(freshWs, parsedImport);
+    expect(migRes.imported.profile).toBe(true);
+    const [migratedProfile] = await handle.db
+      .select()
+      .from(schema.businessProfiles)
+      .where(eq(schema.businessProfiles.organizationId, freshWs.organization.id));
+    expect(migratedProfile.defaultPaymentInstructions).toBe(
+      'Interac: pay@studio.test\nACH: 1234'
+    );
   });
 });
