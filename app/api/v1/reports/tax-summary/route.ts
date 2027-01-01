@@ -1,4 +1,5 @@
 import { ensureDbReady } from '../../../../../lib/server/db';
+import { summarizeWorkspaceExpensesByCurrencyInPeriod } from '../../../../../lib/server/expenses';
 import { handleApiError, jsonNoStore } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
@@ -30,10 +31,27 @@ export async function GET(req: Request) {
       includeDrafts: searchParams.get('includeDrafts') === 'true',
     });
 
+    const expensesByCurrency = await summarizeWorkspaceExpensesByCurrencyInPeriod(
+      db,
+      ctx.organization.id,
+      summary.period.startDate,
+      summary.period.endDate
+    );
+
+    const byCurrency = { ...summary.byCurrency };
+    for (const [cc, expSummary] of Object.entries(expensesByCurrency)) {
+      if (byCurrency[cc]) {
+        byCurrency[cc] = {
+          ...byCurrency[cc],
+          expenseSummary: expSummary,
+        };
+      }
+    }
+
     return jsonNoStore({
       period: summary.period,
-      byCurrency: summary.byCurrency,
-      expensesByCurrency: summary.expensesByCurrency,
+      byCurrency,
+      expensesByCurrency,
       invoiceCount: summary.matchingInvoiceIds.length,
       businessProfileSummary: summary.businessProfileSummary,
       readinessChecks: summary.readinessChecks,

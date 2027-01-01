@@ -205,7 +205,10 @@ export async function POST(
     const result = await db.transaction(async (tx) => {
       // Lock target open, non-voided, unpaid invoices first to serialize concurrent claims and prevent Paid/Void TOCTOU.
       const lockedOpenRows = await tx
-        .select({ id: schema.invoices.id })
+        .select({
+          id: schema.invoices.id,
+          reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
+        })
         .from(schema.invoices)
         .where(
           and(
@@ -216,6 +219,7 @@ export async function POST(
             ne(schema.invoices.status, 'Cancelled')
           )
         )
+        .orderBy(asc(schema.invoices.id))
         .for('update');
 
       if (lockedOpenRows.length === 0) {
@@ -263,7 +267,9 @@ export async function POST(
             pauseReason: isDisputed
               ? thread.pauseReason
               : isOpen
-                ? thread.pauseReason || 'client_hub_message'
+                ? thread.pauseReason === 'client_hub_message'
+                  ? 'client_hub_message'
+                  : 'client_reported_payment'
                 : 'client_reported_payment',
             lastMessageAt: now,
             updatedAt: now,
@@ -324,6 +330,14 @@ export async function POST(
           reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
         });
 
+      const priorSnoozeById = new Map(
+        lockedOpenRows.map((r) => [r.id, r.reminderSnoozedUntil ?? null])
+      );
+      const previousSnoozeByInvoiceId: Record<string, string | null> = {};
+      for (const row of pausedRows) {
+        previousSnoozeByInvoiceId[row.id] = priorSnoozeById.get(row.id) ?? null;
+      }
+
       const effectiveSnoozeUntil = pausedRows.reduce((earliest, row) => {
         const val = row.reminderSnoozedUntil;
         if (!val) return earliest;
@@ -369,6 +383,8 @@ export async function POST(
           resumeInvoiceIds: pausedRows.map((r) => r.id),
           selectedInvoiceId: input.invoiceId ?? null,
           threadId: thread.id,
+          appliedSnoozeUntil: snoozeUntil,
+          previousSnoozeByInvoiceId,
         },
         auditLogId: auditRow.id,
         status: 'executed',

@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, ne, or } from 'drizzle-orm';
 import { utcIsoDate } from '../../../../../../../lib/server/arAutomation';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { getDb, type DbOrTx } from '../../../../../../../lib/server/db';
@@ -380,6 +380,8 @@ export async function POST(
       const undoPayload = (action.undoPayloadJson ?? {}) as {
         resumeInvoiceIds?: string[];
         threadId?: string;
+        appliedSnoozeUntil?: string;
+        previousSnoozeByInvoiceId?: Record<string, string | null>;
       };
       if (
         action.actionType === 'ar.auto_pause_on_reply' &&
@@ -489,7 +491,11 @@ export async function POST(
             : null;
         if (threadId) {
           const [thread] = await tx
-            .select({ id: schema.arInboxThreads.id, status: schema.arInboxThreads.status })
+            .select({
+              id: schema.arInboxThreads.id,
+              status: schema.arInboxThreads.status,
+              lastMessageAt: schema.arInboxThreads.lastMessageAt,
+            })
             .from(schema.arInboxThreads)
             .where(
               and(
@@ -512,6 +518,44 @@ export async function POST(
             };
           }
           if (thread) {
+            const [newerPauseAction] = await tx
+              .select({ id: schema.agentActions.id })
+              .from(schema.agentActions)
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(schema.agentActions.entityType, 'ar_inbox_thread'),
+                  eq(schema.agentActions.entityId, thread.id),
+                  inArray(schema.agentActions.actionType, [
+                    'ar.auto_pause_on_reply',
+                    'ar.payment_sent_snooze',
+                    'ar.client_hub_snooze',
+                  ]),
+                  eq(schema.agentActions.status, 'executed'),
+                  gt(schema.agentActions.createdAt, action.createdAt)
+                )
+              )
+              .limit(1);
+
+            const hasNewerClientActivity =
+              (thread.status === 'open' && action.actionType === 'ar.payment_sent_snooze') ||
+              (thread.lastMessageAt !== null &&
+                thread.lastMessageAt.getTime() > action.createdAt.getTime()) ||
+              Boolean(newerPauseAction);
+
+            if (hasNewerClientActivity) {
+              return {
+                payload: {
+                  undone: false,
+                  irreversible: false,
+                  autoPausedRule: false,
+                  message:
+                    'A newer client message or pause is active on this thread. Resolve it from AR Inbox.',
+                },
+                qstashMessageIdToCancel: null,
+              };
+            }
+
             await tx
               .update(schema.arInboxThreads)
               .set({
@@ -550,41 +594,167 @@ export async function POST(
         let resumedCount = 0;
         if (candidateIds.length > 0) {
           const todayIso = utcIsoDate(now);
-          const coveringThreads = await tx
-            .select({ invoiceId: schema.arInboxThreads.invoiceId })
-            .from(schema.arInboxThreads)
-            .where(
-              and(
-                eq(schema.arInboxThreads.organizationId, ctx.organization.id),
-                inArray(schema.arInboxThreads.invoiceId, candidateIds),
-                ...(threadId ? [ne(schema.arInboxThreads.id, threadId)] : []),
-                or(
-                  inArray(schema.arInboxThreads.status, ['open', 'disputed']),
-                  and(
-                    eq(schema.arInboxThreads.status, 'snoozed'),
-                    gte(schema.arInboxThreads.snoozedUntil, todayIso)
+          const [coveringThreads, otherPauseActions] = await Promise.all([
+            tx
+              .select({ invoiceId: schema.arInboxThreads.invoiceId })
+              .from(schema.arInboxThreads)
+              .where(
+                and(
+                  eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                  inArray(schema.arInboxThreads.invoiceId, candidateIds),
+                  ...(threadId ? [ne(schema.arInboxThreads.id, threadId)] : []),
+                  or(
+                    inArray(schema.arInboxThreads.status, ['open', 'disputed']),
+                    and(
+                      eq(schema.arInboxThreads.status, 'snoozed'),
+                      gte(schema.arInboxThreads.snoozedUntil, todayIso)
+                    )
                   )
                 )
+              ),
+            tx
+              .select({
+                id: schema.agentActions.id,
+                status: schema.agentActions.status,
+                createdAt: schema.agentActions.createdAt,
+                undoPayloadJson: schema.agentActions.undoPayloadJson,
+              })
+              .from(schema.agentActions)
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  ne(schema.agentActions.id, action.id),
+                  inArray(schema.agentActions.status, ['executed', 'undone']),
+                  inArray(schema.agentActions.actionType, [
+                    'ar.auto_pause_on_reply',
+                    'ar.payment_sent_snooze',
+                    'ar.client_hub_snooze',
+                  ])
+                )
               )
-            );
+              .orderBy(desc(schema.agentActions.createdAt)),
+          ]);
           const coveredIds = new Set(
             coveringThreads
               .map((t) => t.invoiceId)
               .filter((invId): invId is string => typeof invId === 'string')
           );
+          const undonePriorPauses: typeof otherPauseActions = [];
+          for (const otherAct of otherPauseActions) {
+            if (otherAct.status === 'executed') {
+              const otherIds = (
+                otherAct.undoPayloadJson as { resumeInvoiceIds?: unknown } | null
+              )?.resumeInvoiceIds;
+              if (Array.isArray(otherIds)) {
+                for (const rawId of otherIds) {
+                  if (typeof rawId === 'string' && isUuid(rawId)) {
+                    coveredIds.add(rawId);
+                  }
+                }
+              }
+            } else if (
+              otherAct.status === 'undone' &&
+              otherAct.createdAt.getTime() <= action.createdAt.getTime()
+            ) {
+              undonePriorPauses.push(otherAct);
+            }
+          }
           const resumableIds = candidateIds.filter((invId) => !coveredIds.has(invId));
           if (resumableIds.length > 0) {
-            const updatedInvoices = await tx
-              .update(schema.invoices)
-              .set({ reminderSnoozedUntil: null, updatedAt: now })
+            const appliedSnoozeUntil =
+              typeof undoPayload.appliedSnoozeUntil === 'string' &&
+              undoPayload.appliedSnoozeUntil.trim()
+                ? undoPayload.appliedSnoozeUntil.trim()
+                : null;
+            const prevSnoozeMap =
+              undoPayload.previousSnoozeByInvoiceId &&
+              typeof undoPayload.previousSnoozeByInvoiceId === 'object' &&
+              !Array.isArray(undoPayload.previousSnoozeByInvoiceId)
+                ? undoPayload.previousSnoozeByInvoiceId
+                : null;
+
+            const currentInvoices = await tx
+              .select({
+                id: schema.invoices.id,
+                reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
+              })
+              .from(schema.invoices)
               .where(
                 and(
                   eq(schema.invoices.organizationId, ctx.organization.id),
                   inArray(schema.invoices.id, resumableIds)
                 )
-              )
-              .returning({ id: schema.invoices.id });
-            resumedCount = updatedInvoices.length;
+              );
+
+            const idsByTargetSnooze = new Map<string | null, string[]>();
+            for (const invRow of currentInvoices) {
+              if (
+                appliedSnoozeUntil &&
+                invRow.reminderSnoozedUntil &&
+                invRow.reminderSnoozedUntil > appliedSnoozeUntil
+              ) {
+                continue;
+              }
+              const rawPrev =
+                prevSnoozeMap &&
+                Object.prototype.hasOwnProperty.call(prevSnoozeMap, invRow.id)
+                  ? prevSnoozeMap[invRow.id]
+                  : null;
+              let targetSnooze =
+                typeof rawPrev === 'string' && rawPrev.trim() ? rawPrev.trim() : null;
+              if (targetSnooze) {
+                for (const priorUndone of undonePriorPauses) {
+                  if (!targetSnooze) break;
+                  const pPayload = (priorUndone.undoPayloadJson ?? {}) as {
+                    resumeInvoiceIds?: unknown;
+                    appliedSnoozeUntil?: unknown;
+                    previousSnoozeByInvoiceId?: Record<string, string | null>;
+                  };
+                  if (
+                    !Array.isArray(pPayload.resumeInvoiceIds) ||
+                    !pPayload.resumeInvoiceIds.includes(invRow.id)
+                  ) {
+                    continue;
+                  }
+                  const priorApplied =
+                    typeof pPayload.appliedSnoozeUntil === 'string' &&
+                    pPayload.appliedSnoozeUntil.trim()
+                      ? pPayload.appliedSnoozeUntil.trim()
+                      : null;
+                  if (priorApplied === targetSnooze) {
+                    const pPrevMap = pPayload.previousSnoozeByInvoiceId;
+                    const pRawPrev =
+                      pPrevMap &&
+                      typeof pPrevMap === 'object' &&
+                      !Array.isArray(pPrevMap) &&
+                      Object.prototype.hasOwnProperty.call(pPrevMap, invRow.id)
+                        ? pPrevMap[invRow.id]
+                        : null;
+                    targetSnooze =
+                      typeof pRawPrev === 'string' && pRawPrev.trim()
+                        ? pRawPrev.trim()
+                        : null;
+                  }
+                }
+              }
+              const bucket = idsByTargetSnooze.get(targetSnooze) ?? [];
+              bucket.push(invRow.id);
+              idsByTargetSnooze.set(targetSnooze, bucket);
+            }
+
+            for (const [targetSnooze, groupIds] of idsByTargetSnooze) {
+              const updatedInvoices = await tx
+                .update(schema.invoices)
+                .set({ reminderSnoozedUntil: targetSnooze, updatedAt: now })
+                .where(
+                  and(
+                    eq(schema.invoices.organizationId, ctx.organization.id),
+                    inArray(schema.invoices.id, groupIds)
+                  )
+                )
+                .returning({ id: schema.invoices.id });
+              resumedCount += updatedInvoices.length;
+            }
           }
         }
 

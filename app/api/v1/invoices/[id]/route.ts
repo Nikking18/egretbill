@@ -70,6 +70,95 @@ function haveLineItemsChanged(
   return false;
 }
 
+function haveClientSnapshotsChanged(
+  a: schema.ClientSnapshot | null | undefined,
+  b: schema.ClientSnapshot | null | undefined
+): boolean {
+  return (
+    (a?.name ?? '') !== (b?.name ?? '') ||
+    (a?.company ?? '') !== (b?.company ?? '') ||
+    (a?.email ?? '') !== (b?.email ?? '') ||
+    (a?.phone ?? '') !== (b?.phone ?? '') ||
+    (a?.taxId ?? '') !== (b?.taxId ?? '') ||
+    (a?.address ?? '') !== (b?.address ?? '')
+  );
+}
+
+const ISSUER_SERVER_MANAGED_EXCLUDED_KEYS = new Set([
+  'lateFeeAppliedAt',
+  'lateFeeLineItemId',
+  'lateFeeAmountMu',
+  'lateFeeWaivedAt',
+  'agreementAcceptedAt',
+]);
+
+function normalizeIssuerSnapshotForMaterialCheck(
+  snap: schema.IssuerSnapshot | null | undefined
+): string {
+  if (!snap) {
+    return JSON.stringify({
+      name: '',
+      ownerName: '',
+      email: '',
+      phone: '',
+      website: '',
+      address: '',
+      taxId: '',
+      documentType: 'invoice',
+      serviceDate: '',
+      reverseCharge: false,
+      smallBusinessExempt: false,
+      secondaryTaxLabel: '',
+      secondaryTaxRate: 0,
+      lateFeeOptOut: false,
+      agreementTitle: '',
+      agreementBody: '',
+      isChangeOrder: false,
+      progressDraw: null,
+      lateFeeRule: null,
+    });
+  }
+  const normalized: Record<string, unknown> = {
+    name: snap.name ?? '',
+    ownerName: snap.ownerName ?? '',
+    email: snap.email ?? '',
+    phone: snap.phone ?? '',
+    website: snap.website ?? '',
+    address: snap.address ?? '',
+    taxId: snap.taxId ?? '',
+    documentType: snap.documentType ?? 'invoice',
+    serviceDate: snap.serviceDate ?? '',
+    reverseCharge: Boolean(snap.reverseCharge),
+    smallBusinessExempt: Boolean(snap.smallBusinessExempt),
+    secondaryTaxLabel: snap.secondaryTaxLabel ?? '',
+    secondaryTaxRate:
+      typeof snap.secondaryTaxRate === 'number' && Number.isFinite(snap.secondaryTaxRate)
+        ? snap.secondaryTaxRate
+        : 0,
+    lateFeeOptOut: Boolean(snap.lateFeeOptOut),
+    agreementTitle: snap.agreementTitle ?? '',
+    agreementBody: snap.agreementBody ?? '',
+    isChangeOrder: Boolean(snap.isChangeOrder),
+    progressDraw: snap.progressDraw ?? null,
+    lateFeeRule: snap.lateFeeRule ?? null,
+  };
+  for (const key of Object.keys(snap).sort()) {
+    if (ISSUER_SERVER_MANAGED_EXCLUDED_KEYS.has(key) || key in normalized) continue;
+    normalized[key] = (snap as unknown as Record<string, unknown>)[key];
+  }
+  return JSON.stringify(normalized);
+}
+
+function haveIssuerSnapshotsChanged(
+  a: schema.IssuerSnapshot | null | undefined,
+  b: schema.IssuerSnapshot | null | undefined
+): boolean {
+  return (
+    normalizeIssuerSnapshotForMaterialCheck(a) !==
+    normalizeIssuerSnapshotForMaterialCheck(b)
+  );
+}
+
 async function hasLedgerRows(
   tx: DbOrTx,
   organizationId: string,
@@ -699,6 +788,57 @@ export async function PUT(req: Request, context: RouteContext) {
         );
       }
 
+      const hasMaterialChanges =
+        haveLineItemsChanged(existing.lineItems, encoded.lineItemValues) ||
+        (encoded.invoiceValues.invoiceNumber ?? '') !==
+          (existing.invoice.invoiceNumber ?? '') ||
+        (encoded.invoiceValues.clientId ?? null) !== (existing.invoice.clientId ?? null) ||
+        (encoded.invoiceValues.issueDate ?? '') !== (existing.invoice.issueDate ?? '') ||
+        (encoded.invoiceValues.dueDate ?? null) !== (existing.invoice.dueDate ?? null) ||
+        (encoded.invoiceValues.paymentTerms ?? '') !==
+          (existing.invoice.paymentTerms ?? '') ||
+        targetCurrency.trim().toUpperCase() !== existingCurrency.trim().toUpperCase() ||
+        (encoded.invoiceValues.taxRateBps ?? 0) !== (existing.invoice.taxRateBps ?? 0) ||
+        (encoded.invoiceValues.taxRatePpm ??
+          (encoded.invoiceValues.taxRateBps ?? 0) * 100) !==
+          (existing.invoice.taxRatePpm ?? existing.invoice.taxRateBps * 100) ||
+        (encoded.invoiceValues.discountType ?? 'flat') !==
+          (existing.invoice.discountType ?? 'flat') ||
+        (encoded.invoiceValues.discountValue ?? 0) !==
+          (existing.invoice.discountValue ?? 0) ||
+        (encoded.invoiceValues.shippingFeeMu ?? 0) !==
+          (existing.invoice.shippingFeeMu ?? 0) ||
+        (encoded.invoiceValues.withholdingRateBps ?? 0) !==
+          (existing.invoice.withholdingRateBps ?? 0) ||
+        (encoded.invoiceValues.depositRequiredMu ?? null) !==
+          (existing.invoice.depositRequiredMu ?? null) ||
+        finalInv.grandTotalMu !== existing.invoice.grandTotalMu ||
+        finalInv.taxTotalMu !== existing.invoice.taxTotalMu ||
+        finalInv.subtotalMu !== existing.invoice.subtotalMu ||
+        (encoded.invoiceValues.notes ?? '') !== (existing.invoice.notes ?? '') ||
+        (encoded.invoiceValues.terms ?? '') !== (existing.invoice.terms ?? '') ||
+        (encoded.invoiceValues.paymentInstructions ?? '') !==
+          (existing.invoice.paymentInstructions ?? '') ||
+        (encoded.invoiceValues.paymentLink ?? '') !==
+          (existing.invoice.paymentLink ?? '') ||
+        (encoded.invoiceValues.templateStyle ?? 'classic') !==
+          (existing.invoice.templateStyle ?? 'classic') ||
+        (encoded.invoiceValues.invoiceLanguage?.trim() || 'en') !==
+          (existing.invoice.invoiceLanguage?.trim() || 'en') ||
+        (encoded.invoiceValues.projectTitle ?? '') !==
+          (existing.invoice.projectTitle ?? '') ||
+        (encoded.invoiceValues.poNumber ?? '') !== (existing.invoice.poNumber ?? '') ||
+        (encoded.invoiceValues.taxMode ?? 'exclusive') !==
+          (existing.invoice.taxMode ?? 'exclusive') ||
+        haveClientSnapshotsChanged(
+          existing.invoice.clientSnapshot,
+          encoded.invoiceValues.clientSnapshot
+        ) ||
+        haveIssuerSnapshotsChanged(
+          existing.invoice.issuerSnapshot,
+          finalInv.issuerSnapshot
+        );
+
       await writeAuditLog(
         {
           organizationId: ctx.organization.id,
@@ -716,6 +856,7 @@ export async function PUT(req: Request, context: RouteContext) {
             nextGrandTotalMu: finalInv.grandTotalMu,
             previousAmountPaidMu: existing.invoice.amountPaidMu,
             nextAmountPaidMu: finalInv.amountPaidMu,
+            statusOrPaymentOnly: !hasMaterialChanges,
           },
           req,
         },
@@ -1069,6 +1210,7 @@ export async function PATCH(req: Request, context: RouteContext) {
             nextAmountPaidMu,
             previousBalanceDueMu: existing.balanceDueMu,
             nextBalanceDueMu,
+            statusOrPaymentOnly: true,
             ...(input.reason ? { reason: input.reason } : {}),
           },
           req,

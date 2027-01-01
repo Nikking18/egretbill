@@ -803,7 +803,10 @@ export async function POST(req: Request) {
           let clientHubStatementToken: string | null = null;
           if (lockedEntitlements.clientHub && freshRecord.invoice.clientId) {
             const [cRow] = await tx
-              .select({ statementToken: schema.clients.statementToken })
+              .select({
+                statementToken: schema.clients.statementToken,
+                email: schema.clients.email,
+              })
               .from(schema.clients)
               .where(
                 and(
@@ -812,7 +815,13 @@ export async function POST(req: Request) {
                 )
               )
               .limit(1);
-            clientHubStatementToken = cRow?.statementToken ?? null;
+            if (
+              cRow?.statementToken &&
+              cRow.email &&
+              cRow.email.trim().toLowerCase() === freshRecipient.trim().toLowerCase()
+            ) {
+              clientHubStatementToken = cRow.statementToken;
+            }
           }
 
           const [inserted] = await tx

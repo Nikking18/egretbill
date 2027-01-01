@@ -21,6 +21,7 @@ import { POST as INVOICE_SEND_EMAIL_POST } from '../../app/api/v1/invoices/[id]/
 import { POST as INVOICE_SHARE_EVENT_POST } from '../../app/api/v1/invoices/[id]/share-event/route';
 import { POST as INVOICES_BATCH_POST } from '../../app/api/v1/invoices/batch/route';
 import { POST as INVOICES_POST } from '../../app/api/v1/invoices/route';
+import { GET as TAX_SUMMARY_GET } from '../../app/api/v1/reports/tax-summary/route';
 import { GET as WORKSPACE_GET } from '../../app/api/v1/workspace/route';
 import { ClassicTemplate } from '../../components/templates/ClassicTemplate';
 import { normalizeDodoSubscription, setBillingProviderForTests } from '../billing/dodo';
@@ -46,6 +47,7 @@ import {
 } from '../server/dualApproval';
 import * as emailMod from '../server/email';
 import { setResendClientForTests } from '../server/email';
+import { utcIsoDate } from '../server/arAutomation';
 import { ApiError } from '../server/http';
 import {
   buildOrgInboundAddress,
@@ -792,9 +794,24 @@ describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
           nextAmountPaidMu: 200_000,
           previousGrandTotalMu: 200_000,
           nextGrandTotalMu: 200_000,
+          statusOrPaymentOnly: true,
         },
       })
     ).toBe(true);
+    expect(
+      isNonMaterialStatusOrPaymentAuditRow({
+        action: 'invoice.updated',
+        diffJson: {
+          previousStatus: 'Sent',
+          nextStatus: 'Paid',
+          previousAmountPaidMu: 0,
+          nextAmountPaidMu: 200_000,
+          previousGrandTotalMu: 200_000,
+          nextGrandTotalMu: 200_000,
+          statusOrPaymentOnly: false,
+        },
+      })
+    ).toBe(false);
 
     // 3. batch/route.ts renders Draft PDF with status 'Sent' and forwards clientHubUrl
     const [batchDraftInv] = await handle.db
@@ -870,6 +887,173 @@ describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
       lastEditorUserId: latestEditorId,
     });
     expect(dualCheck.ok).toBe(true);
+
+    // 4. CWE-863: Mixed PUT changing a line-item description AND status while keeping grandTotalMu unchanged
+    //    must set statusOrPaymentOnly: false, keep actor in getLatestInvoiceEditorUserId, and block self-approval
+    mockOrgSession(handle, ws, 'business', {
+      organization: { metadata: policyMeta },
+    });
+    const mixedCreateRes = await INVOICES_POST(
+      jsonReq('http://localhost:3000/api/v1/invoices', 'POST', {
+        ...basePayload,
+        invoiceNumber: 'INV-DUAL-MIXED',
+      })
+    );
+    expect(mixedCreateRes.status).toBe(201);
+    const { invoice: mixedInv } = await mixedCreateRes.json();
+
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver@biz.test', name: 'Approver User' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+    const mixedApproveRes = await INVOICE_APPROVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${mixedInv.id}/approve`, 'POST', {
+        note: 'Initial approval',
+      }),
+      { params: Promise.resolve({ id: mixedInv.id }) }
+    );
+    expect(mixedApproveRes.status).toBe(200);
+
+    // Creator sends the approved invoice
+    mockOrgSession(handle, ws, 'business', {
+      organization: { metadata: policyMeta },
+    });
+    const mixedSentRes = await INVOICE_PUT(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${mixedInv.id}`, 'PUT', {
+        ...basePayload,
+        invoiceNumber: 'INV-DUAL-MIXED',
+        status: 'Sent',
+      }),
+      { params: Promise.resolve({ id: mixedInv.id }) }
+    );
+    expect(mixedSentRes.status).toBe(200);
+
+    // Approver executes mixed PUT changing status (Sent -> Draft) AND line-item description while keeping grandTotalMu unchanged
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver@biz.test', name: 'Approver User' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+    const mixedPutRes = await INVOICE_PUT(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${mixedInv.id}`, 'PUT', {
+        ...basePayload,
+        invoiceNumber: 'INV-DUAL-MIXED',
+        status: 'Draft',
+        lineItems: [
+          {
+            description: 'Enterprise License (Amended Scope)',
+            quantity: 1,
+            unitType: 'item',
+            unitPrice: 2000,
+            discount: 0,
+            taxable: false,
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: mixedInv.id }) }
+    );
+    expect(mixedPutRes.status).toBe(200);
+
+    const [mixedAudit] = await handle.db
+      .select()
+      .from(schema.auditLogs)
+      .where(
+        and(
+          eq(schema.auditLogs.action, 'invoice.updated'),
+          eq(schema.auditLogs.entityId, mixedInv.id)
+        )
+      )
+      .orderBy(desc(schema.auditLogs.createdAt))
+      .limit(1);
+    expect(mixedAudit).toBeDefined();
+    expect((mixedAudit.diffJson as Record<string, unknown>).statusOrPaymentOnly).toBe(false);
+    expect(isNonMaterialStatusOrPaymentAuditRow(mixedAudit)).toBe(false);
+
+    const mixedEditorId = await getLatestInvoiceEditorUserId(
+      handle.db,
+      ws.organization.id,
+      mixedInv.id
+    );
+    expect(mixedEditorId).toBe(approverId);
+
+    // Approver is blocked from self-approving their own mixed edit
+    const selfApproveAfterMixedRes = await INVOICE_APPROVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${mixedInv.id}/approve`, 'POST', {
+        note: 'Self-approve amended invoice',
+      }),
+      { params: Promise.resolve({ id: mixedInv.id }) }
+    );
+    expect(selfApproveAfterMixedRes.status).toBe(403);
+
+    const mixedApprovals = await getLatestInvoiceApprovals(
+      handle.db,
+      ws.organization.id,
+      [mixedInv.id]
+    );
+    const [mixedUpdatedInv] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, mixedInv.id));
+    const mixedLines = await handle.db
+      .select()
+      .from(schema.invoiceLineItems)
+      .where(eq(schema.invoiceLineItems.invoiceId, mixedInv.id));
+    const mixedDualCheck = checkDualApprovalForSend({
+      policy: dualPolicy,
+      invoice: mixedUpdatedInv,
+      defaultCurrencyCode: 'USD',
+      lineItems: mixedLines,
+      latestApproval: mixedApprovals.get(mixedInv.id),
+      lastEditorUserId: mixedEditorId,
+    });
+    expect(mixedDualCheck.ok).toBe(false);
+
+    const mixedSendRes = await INVOICE_SEND_EMAIL_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${mixedInv.id}/send-email`, 'POST', {
+        to: 'ap@ent.test',
+      }),
+      { params: Promise.resolve({ id: mixedInv.id }) }
+    );
+    expect(mixedSendRes.status).toBe(403);
+    expect((await mixedSendRes.json()).error).toBe('dual_approval_required');
+
+    // 5. CWE-200: batch/route.ts omits clientHubUrl when clientSnapshot.email differs from clients.email
+    mockOrgSession(handle, ws, 'business', {
+      organization: { metadata: policyMeta },
+    });
+    const [batchMismatchInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-BATCH-MISMATCH',
+        publicToken: randomUUID(),
+        status: 'Draft',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 5_000,
+        taxTotalMu: 0,
+        grandTotalMu: 5_000,
+        balanceDueMu: 5_000,
+        clientSnapshot: { name: 'Other Contact', email: 'other@ent.test', address: '100 Ent Ave' },
+      })
+      .returning();
+
+    sendSpy.mockClear();
+    const mismatchBatchRes = await INVOICES_BATCH_POST(
+      jsonReq('http://localhost:3000/api/v1/invoices/batch', 'POST', {
+        action: 'send',
+        invoiceIds: [batchMismatchInv.id],
+      })
+    );
+    expect(mismatchBatchRes.status).toBe(200);
+    expect((await mismatchBatchRes.json()).succeeded).toEqual([batchMismatchInv.id]);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(sendSpy.mock.calls[0][0].clientHubUrl).toBeUndefined();
   });
 
   it('Credits (?invoiceId= filter + Draft/quote/estimate guards), Time Tracking (by_project qty & defaultPaymentInstructions), and Expense receipt DELETE audit log', async () => {
@@ -1148,7 +1332,7 @@ describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
         currencyCode: 'USD',
         currencySymbol: '$',
         discountType: 'percent',
-        discountValue: 10,
+        discountValue: 1_000,
         subtotalMu: 11_000,
         discountTotalMu: 1_000, // 10% of $100 service only ($10 late fee exempt)
         taxableSubtotalMu: 0,
@@ -1215,9 +1399,31 @@ describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
         })
       )
     );
-    // $100 - 10% ($10) + $10 exempt custom late fee = $100.00 (NOT $99.00)
-    expect(tplHtml).toContain('$100.00');
+    // $100 - 10% ($10) + $10 exempt custom late fee = $100.00 (NOT $99.00 unexempted, NOT $109.90)
+    expect(tplHtml).toContain('-$10.00');
+    expect(tplHtml).not.toContain('-$11.00');
+    expect(tplHtml).toMatch(/Total<\/span><span[^>]*>\$100\.00<\/span>/);
     expect(tplHtml).not.toContain('$99.00');
+    expect(tplHtml).not.toContain('$109.90');
+    expect(tplHtml).not.toContain('$109.89');
+
+    // Without lateFeeLineItemId exemption, 10% applies to $110 -> -$11.00 discount & $99.00 Total
+    const { lateFeeLineItemId: _omittedLfId, ...unexemptLf } = serializedLf as typeof serializedLf & {
+      lateFeeLineItemId?: string;
+    };
+    void _omittedLfId;
+    const unexemptHtml = renderToStaticMarkup(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(ClassicTemplate, {
+          invoice: unexemptLf,
+          businessProfile: DEFAULT_BUSINESS_PROFILE,
+        })
+      )
+    );
+    expect(unexemptHtml).toContain('-$11.00');
+    expect(unexemptHtml).toMatch(/Total<\/span><span[^>]*>\$99\.00<\/span>/);
 
     // 2. Cancelled invoice: balanceDue === 0 and signature block hidden in InvoiceDocument
     const cancelledTotals = calculateInvoiceTotals(
@@ -1524,5 +1730,530 @@ describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
       metadata: { organizationId: ws.organization.id, plan: 'pro', interval: 'month' },
     } as never);
     expect(subBeyond.subscriptionStatus).toBe('active');
+  });
+
+  it('Client Hub & Autopilot PR #74 regressions: payment-sent pauseReason, undo activity/sibling/previousSnooze guards, and resolve reminderEnabled with timed snooze', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const token = 'hub_tok_pr74_1234567890abcdef';
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'PR74 Hub Co',
+        email: 'ap@pr74hub.test',
+        address: '42 Hub St',
+        statementToken: token,
+      })
+      .returning();
+
+    // 1. payment-sent on an open thread with pauseReason: null sets client_reported_payment (not client_hub_message),
+    //    and undo refuses to resolve an open thread for ar.payment_sent_snooze
+    const [invOpen] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-PR74-OPEN',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 20_000,
+        taxTotalMu: 0,
+        grandTotalMu: 20_000,
+        balanceDueMu: 20_000,
+        reminderEnabled: true,
+        clientSnapshot: { name: 'PR74 Hub Co', email: 'ap@pr74hub.test', address: '42 Hub St' },
+      })
+      .returning();
+
+    const [openThreadNullPause] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceId: invOpen.id,
+        clientId: client.id,
+        clientEmail: 'ap@pr74hub.test',
+        subject: 'Question on INV-PR74-OPEN',
+        status: 'open',
+        lastIntent: 'general_question',
+        autoRemindersPaused: false,
+        pauseReason: null,
+        lastMessageAt: new Date(Date.now() - 10_000),
+      })
+      .returning();
+
+    const signed1 = signStatementAction(token, 'payment_sent');
+    const [exp1, sig1] = signed1.split('.');
+    const payOpenRes = await CLIENT_HUB_PAYMENT_SENT_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/payment-sent`, 'POST', {
+        senderName: 'AP Team',
+        senderEmail: 'ap@pr74hub.test',
+        method: 'ach',
+        invoiceId: invOpen.id,
+        sig: sig1,
+        exp: exp1,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(payOpenRes.status).toBe(200);
+
+    const [updatedOpenThread] = await handle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, openThreadNullPause.id));
+    expect(updatedOpenThread.status).toBe('open');
+    expect(updatedOpenThread.pauseReason).toBe('client_reported_payment');
+
+    const [openPayAction] = await handle.db
+      .select()
+      .from(schema.agentActions)
+      .where(
+        and(
+          eq(schema.agentActions.entityId, openThreadNullPause.id),
+          eq(schema.agentActions.actionType, 'ar.payment_sent_snooze')
+        )
+      )
+      .orderBy(desc(schema.agentActions.createdAt))
+      .limit(1);
+    expect(openPayAction).toBeDefined();
+
+    const undoOpenRes = await AUTOPILOT_UNDO_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/actions/${openPayAction.id}/undo`, 'POST', {}),
+      { params: Promise.resolve({ id: openPayAction.id }) }
+    );
+    expect(undoOpenRes.status).toBe(200);
+    expect((await undoOpenRes.json()).undone).toBe(false);
+
+    const [threadStillOpen] = await handle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, openThreadNullPause.id));
+    expect(threadStillOpen.status).toBe('open');
+
+    // Close openThreadNullPause so subsequent client-level tests start clean
+    await handle.db
+      .update(schema.arInboxThreads)
+      .set({ status: 'resolved', snoozedUntil: null, pauseReason: null })
+      .where(eq(schema.arInboxThreads.id, openThreadNullPause.id));
+    await handle.db
+      .update(schema.agentActions)
+      .set({ status: 'undone' })
+      .where(eq(schema.agentActions.id, openPayAction.id));
+    await handle.db
+      .update(schema.invoices)
+      .set({ status: 'Paid', balanceDueMu: 0, reminderSnoozedUntil: null })
+      .where(eq(schema.invoices.id, invOpen.id));
+
+    // 2. undo refuses when thread has a newer client message, checks sibling resumeInvoiceIds,
+    //    and restores previousSnoozeByInvoiceId when not extended
+    const priorThreeDaysIso = utcIsoDate(new Date(Date.now() + 3 * 86_400_000));
+    const [invRestore] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-PR74-RESTORE',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 30_000,
+        taxTotalMu: 0,
+        grandTotalMu: 30_000,
+        balanceDueMu: 30_000,
+        reminderEnabled: true,
+        reminderSnoozedUntil: priorThreeDaysIso,
+        clientSnapshot: { name: 'PR74 Hub Co', email: 'ap@pr74hub.test', address: '42 Hub St' },
+      })
+      .returning();
+
+    const [invSibling] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-PR74-SIBLING',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 25_000,
+        taxTotalMu: 0,
+        grandTotalMu: 25_000,
+        balanceDueMu: 25_000,
+        reminderEnabled: true,
+        clientSnapshot: { name: 'PR74 Hub Co', email: 'ap@pr74hub.test', address: '42 Hub St' },
+      })
+      .returning();
+
+    const signed2 = signStatementAction(token, 'payment_sent');
+    const [exp2, sig2] = signed2.split('.');
+    const payRestoreRes = await CLIENT_HUB_PAYMENT_SENT_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/payment-sent`, 'POST', {
+        senderName: 'AP Team',
+        senderEmail: 'ap@pr74hub.test',
+        method: 'bank_transfer',
+        sig: sig2,
+        exp: exp2,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(payRestoreRes.status).toBe(200);
+
+    const [restoreAction] = await handle.db
+      .select()
+      .from(schema.agentActions)
+      .where(
+        and(
+          eq(schema.agentActions.organizationId, ws.organization.id),
+          eq(schema.agentActions.actionType, 'ar.payment_sent_snooze'),
+          eq(schema.agentActions.status, 'executed')
+        )
+      )
+      .orderBy(desc(schema.agentActions.createdAt))
+      .limit(1);
+    expect(restoreAction).toBeDefined();
+    const restorePayload = restoreAction.undoPayloadJson as {
+      threadId: string;
+      appliedSnoozeUntil: string;
+      previousSnoozeByInvoiceId: Record<string, string | null>;
+      resumeInvoiceIds: string[];
+    };
+    expect(restorePayload.previousSnoozeByInvoiceId[invRestore.id]).toBe(priorThreeDaysIso);
+    expect(restorePayload.resumeInvoiceIds).toContain(invRestore.id);
+    expect(restorePayload.resumeInvoiceIds).toContain(invSibling.id);
+
+    // Backdate restoreAction slightly and post a newer client message on the same thread -> undo must refuse
+    const pastActionTime = new Date(Date.now() - 5_000);
+    await handle.db
+      .update(schema.agentActions)
+      .set({ createdAt: pastActionTime })
+      .where(eq(schema.agentActions.id, restoreAction.id));
+    const [otherPauseThread] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceId: null,
+        clientId: client.id,
+        clientEmail: 'ap@pr74hub.test',
+        subject: 'Sibling active pause thread',
+        status: 'open',
+        lastIntent: 'general_question',
+        autoRemindersPaused: true,
+        pauseReason: 'client_hub_message',
+      })
+      .returning();
+    const [siblingPauseAction] = await handle.db
+      .insert(schema.agentActions)
+      .values({
+        organizationId: ws.organization.id,
+        actionType: 'ar.auto_pause_on_reply',
+        entityType: 'ar_inbox_thread',
+        entityId: otherPauseThread.id,
+        status: 'executed',
+        undoPayloadJson: {
+          threadId: otherPauseThread.id,
+          resumeInvoiceIds: [invSibling.id],
+        },
+        createdAt: pastActionTime,
+      })
+      .returning();
+
+    // Update restore thread's lastMessageAt to simulate a newer client message after restoreAction
+    await handle.db
+      .update(schema.arInboxThreads)
+      .set({ lastMessageAt: new Date(Date.now() + 1_000) })
+      .where(eq(schema.arInboxThreads.id, restorePayload.threadId));
+
+    const blockedByNewMsgRes = await AUTOPILOT_UNDO_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/actions/${restoreAction.id}/undo`, 'POST', {}),
+      { params: Promise.resolve({ id: restoreAction.id }) }
+    );
+    expect(blockedByNewMsgRes.status).toBe(200);
+    expect((await blockedByNewMsgRes.json()).undone).toBe(false);
+
+    // Now set lastMessageAt <= restoreAction.createdAt so undo succeeds, and verify:
+    // - invRestore gets priorThreeDaysIso restored (not null, since not extended)
+    // - invSibling stays snoozed because siblingPauseAction's resumeInvoiceIds covers invSibling.id
+    await handle.db
+      .update(schema.arInboxThreads)
+      .set({ lastMessageAt: new Date(pastActionTime.getTime() - 1_000) })
+      .where(eq(schema.arInboxThreads.id, restorePayload.threadId));
+
+    const allowedUndoRes = await AUTOPILOT_UNDO_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/actions/${restoreAction.id}/undo`, 'POST', {}),
+      { params: Promise.resolve({ id: restoreAction.id }) }
+    );
+    expect(allowedUndoRes.status).toBe(200);
+    expect((await allowedUndoRes.json()).undone).toBe(true);
+
+    const [invRestoreAfter] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, invRestore.id));
+    const [invSiblingAfter] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, invSibling.id));
+    expect(invRestoreAfter.reminderSnoozedUntil).toBe(priorThreeDaysIso);
+    expect(invSiblingAfter.reminderSnoozedUntil).toBe(restorePayload.appliedSnoozeUntil);
+
+    // Clean up siblingPauseAction so it doesn't interfere with resolve test
+    await handle.db
+      .update(schema.agentActions)
+      .set({ status: 'undone' })
+      .where(eq(schema.agentActions.id, siblingPauseAction.id));
+    await handle.db
+      .update(schema.arInboxThreads)
+      .set({ status: 'resolved', autoRemindersPaused: false, pauseReason: null })
+      .where(eq(schema.arInboxThreads.id, otherPauseThread.id));
+
+    // 3. resolve restores reminderEnabled: true while keeping reminderSnoozedUntil
+    //    when only a timed non-auto-paused snooze thread remains
+    const [invTimed] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-PR74-TIMED',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 15_000,
+        taxTotalMu: 0,
+        grandTotalMu: 15_000,
+        balanceDueMu: 15_000,
+        reminderEnabled: false,
+        reminderSnoozedUntil: '2099-06-01',
+        clientSnapshot: { name: 'PR74 Hub Co', email: 'ap@pr74hub.test', address: '42 Hub St' },
+      })
+      .returning();
+
+    const [threadToResolve] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceId: invTimed.id,
+        clientId: client.id,
+        clientEmail: 'ap@pr74hub.test',
+        subject: 'Auto-paused thread to resolve',
+        status: 'open',
+        lastIntent: 'dispute',
+        autoRemindersPaused: true,
+        pauseReason: 'inbound_reply',
+      })
+      .returning();
+
+    await handle.db.insert(schema.arInboxThreads).values({
+      organizationId: ws.organization.id,
+      invoiceId: invTimed.id,
+      clientId: client.id,
+      clientEmail: 'ap@pr74hub.test',
+      subject: 'Timed non-auto-paused snooze thread',
+      status: 'snoozed',
+      snoozedUntil: '2099-06-01',
+      lastIntent: 'payment_sent_claim',
+      autoRemindersPaused: false,
+      pauseReason: 'client_reported_payment',
+    });
+
+    const resolveTimedRes = await INBOX_RESOLVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/inbox/${threadToResolve.id}/resolve`, 'POST', {
+        status: 'resolved',
+        resumeReminders: true,
+      }),
+      { params: Promise.resolve({ id: threadToResolve.id }) }
+    );
+    expect(resolveTimedRes.status).toBe(200);
+
+    const [invTimedAfter] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, invTimed.id));
+    expect(invTimedAfter.reminderEnabled).toBe(true);
+    expect(invTimedAfter.reminderSnoozedUntil).toBe('2099-06-01');
+  });
+
+  it('GET /api/v1/reports/tax-summary returns accurate expensesByCurrency via SQL aggregation', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const [usdInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceNumber: 'INV-TAX-USD-1',
+        publicToken: randomUUID(),
+        status: 'Paid',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 100_000,
+        taxTotalMu: 0,
+        grandTotalMu: 100_000,
+        amountPaidMu: 100_000,
+        balanceDueMu: 0,
+        clientSnapshot: { name: 'USD Client', address: '1 Main St' },
+      })
+      .returning();
+
+    await handle.db.insert(schema.invoices).values({
+      organizationId: ws.organization.id,
+      invoiceNumber: 'INV-TAX-EUR-1',
+      publicToken: randomUUID(),
+      status: 'Paid',
+      issueDate: '2026-06-02',
+      dueDate: '2026-06-16',
+      currencyCode: 'EUR',
+      currencySymbol: '€',
+      subtotalMu: 50_000,
+      taxTotalMu: 0,
+      grandTotalMu: 50_000,
+      amountPaidMu: 50_000,
+      balanceDueMu: 0,
+      clientSnapshot: { name: 'EUR Client', address: '2 Main Str' },
+    });
+
+    await handle.db.insert(schema.expenses).values([
+      {
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        vendor: 'Figma',
+        description: 'Design seats',
+        category: 'Software & Subscriptions',
+        expenseDate: '2026-06-05',
+        amountMu: 10_000,
+        taxMu: 800,
+        currencyCode: 'USD',
+        deductibility: 'yes',
+        isContractorPayment: false,
+        isBillable: true,
+        rebilledInvoiceId: null,
+        receiptStorageKey: 'org/r1.pdf',
+      },
+      {
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        vendor: 'Bistro',
+        description: 'Client lunch',
+        category: 'Travel & Meals',
+        expenseDate: '2026-06-06',
+        amountMu: 5_001, // 50% rounded => 2_501
+        taxMu: 0,
+        currencyCode: 'USD',
+        deductibility: '50_meals',
+        isContractorPayment: false,
+        isBillable: false,
+        rebilledInvoiceId: null,
+        receiptStorageKey: null,
+      },
+      {
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        vendor: 'Dev Contractor',
+        description: 'Sprint subcontract',
+        category: 'Contractors & Freelancers',
+        expenseDate: '2026-06-07',
+        amountMu: 20_000,
+        taxMu: 0,
+        currencyCode: 'USD',
+        deductibility: 'no',
+        isContractorPayment: true,
+        isBillable: true,
+        rebilledInvoiceId: usdInv.id,
+        receiptStorageKey: 'org/r3.pdf',
+      },
+      {
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        vendor: 'EU Legal',
+        description: 'VAT advisory',
+        category: 'Professional Services',
+        expenseDate: '2026-06-08',
+        amountMu: 12_000,
+        taxMu: 2_000,
+        currencyCode: 'EUR',
+        deductibility: 'yes',
+        isContractorPayment: true,
+        isBillable: false,
+        rebilledInvoiceId: null,
+        receiptStorageKey: null,
+      },
+      {
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        vendor: 'Prior Year Vendor',
+        description: 'Excluded 2025 expense',
+        category: 'Other',
+        expenseDate: '2025-12-31',
+        amountMu: 99_900,
+        taxMu: 9_900,
+        currencyCode: 'USD',
+        deductibility: 'yes',
+        isContractorPayment: false,
+        isBillable: false,
+        rebilledInvoiceId: null,
+        receiptStorageKey: 'org/r5.pdf',
+      },
+    ]);
+
+    const res = await TAX_SUMMARY_GET(
+      new Request('http://localhost:3000/api/v1/reports/tax-summary?taxYear=2026&regime=calendar')
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(body.expensesByCurrency.USD).toMatchObject({
+      currencyCode: 'USD',
+      count: 3,
+      totalMu: 35_001,
+      total: 350.01,
+      deductibleTotalMu: 12_501,
+      deductibleTotal: 125.01,
+      contractorCount: 1,
+      contractorTotalMu: 20_000,
+      contractorTotal: 200,
+      taxMu: 800,
+      tax: 8,
+      billableUnbilledCount: 1,
+      billableUnbilledMu: 10_000,
+      billableUnbilled: 100,
+      receiptCount: 2,
+    });
+    expect(body.expensesByCurrency.USD.byCategory['Software & Subscriptions']).toEqual({
+      count: 1,
+      totalMu: 10_000,
+      total: 100,
+    });
+    expect(body.expensesByCurrency.EUR).toMatchObject({
+      currencyCode: 'EUR',
+      count: 1,
+      totalMu: 12_000,
+      total: 120,
+      deductibleTotalMu: 12_000,
+      deductibleTotal: 120,
+      contractorCount: 1,
+      contractorTotalMu: 12_000,
+      taxMu: 2_000,
+      billableUnbilledCount: 0,
+      receiptCount: 0,
+    });
+    expect(body.byCurrency.USD.expenseSummary).toEqual(body.expensesByCurrency.USD);
+    expect(body.byCurrency.EUR.expenseSummary).toEqual(body.expensesByCurrency.EUR);
   });
 });

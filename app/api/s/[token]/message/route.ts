@@ -252,13 +252,14 @@ export async function POST(
       });
 
       let pausedInvoiceIds: string[] = [];
+      const previousSnoozeByInvoiceId: Record<string, string | null> = {};
       if (openIds.length > 0) {
-        const pausedRows = await tx
-          .update(schema.invoices)
-          .set({
-            reminderSnoozedUntil: sql`CASE WHEN ${schema.invoices.reminderSnoozedUntil} IS NOT NULL AND ${schema.invoices.reminderSnoozedUntil} > ${snoozeUntil} THEN ${schema.invoices.reminderSnoozedUntil} ELSE ${snoozeUntil} END`,
-            updatedAt: now,
+        const lockedOpenRows = await tx
+          .select({
+            id: schema.invoices.id,
+            reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
           })
+          .from(schema.invoices)
           .where(
             and(
               eq(schema.invoices.organizationId, bundle.organizationId),
@@ -268,8 +269,34 @@ export async function POST(
               ne(schema.invoices.status, 'Cancelled')
             )
           )
-          .returning({ id: schema.invoices.id });
-        pausedInvoiceIds = pausedRows.map((r) => r.id);
+          .orderBy(asc(schema.invoices.id))
+          .for('update');
+        const priorSnoozeById = new Map(
+          lockedOpenRows.map((r) => [r.id, r.reminderSnoozedUntil ?? null])
+        );
+        const activeOpenIds = lockedOpenRows.map((r) => r.id);
+        if (activeOpenIds.length > 0) {
+          const pausedRows = await tx
+            .update(schema.invoices)
+            .set({
+              reminderSnoozedUntil: sql`CASE WHEN ${schema.invoices.reminderSnoozedUntil} IS NOT NULL AND ${schema.invoices.reminderSnoozedUntil} > ${snoozeUntil} THEN ${schema.invoices.reminderSnoozedUntil} ELSE ${snoozeUntil} END`,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(schema.invoices.organizationId, bundle.organizationId),
+                inArray(schema.invoices.id, activeOpenIds),
+                isNull(schema.invoices.voidedAt),
+                ne(schema.invoices.status, 'Paid'),
+                ne(schema.invoices.status, 'Cancelled')
+              )
+            )
+            .returning({ id: schema.invoices.id });
+          pausedInvoiceIds = pausedRows.map((r) => r.id);
+          for (const invId of pausedInvoiceIds) {
+            previousSnoozeByInvoiceId[invId] = priorSnoozeById.get(invId) ?? null;
+          }
+        }
       }
 
       const auditRow = await writeAuditLog(
@@ -309,6 +336,8 @@ export async function POST(
           undoPayloadJson: {
             resumeInvoiceIds: pausedInvoiceIds,
             threadId: thread.id,
+            appliedSnoozeUntil: snoozeUntil,
+            previousSnoozeByInvoiceId,
           },
           auditLogId: auditRow.id,
           status: 'executed',

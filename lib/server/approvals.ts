@@ -193,6 +193,9 @@ export function isNonMaterialStatusOrPaymentAuditRow(row: {
     !Array.isArray(row.diffJson)
   ) {
     const d = row.diffJson as Record<string, unknown>;
+    if (d.statusOrPaymentOnly !== true) {
+      return false;
+    }
     const hasStatusDiff =
       'previousStatus' in d &&
       'nextStatus' in d &&
