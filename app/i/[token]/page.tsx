@@ -23,6 +23,7 @@ import { ensureDbReady } from '../../../lib/server/db';
 import * as schema from '../../../lib/server/db/schema';
 import { verifyClientActionSig } from '../../../lib/server/clientActions';
 import { loadPublicInvoiceByToken } from '../../../lib/server/delivery';
+import { sanitizeErrorForLog } from '../../../lib/server/http';
 import { claimOnce, enforceRateLimit, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
 import { sanitizeSafeUrl } from '../../../lib/server/schemas';
 import { getAuthenticatedIdentity } from '../../../lib/server/session';
@@ -34,6 +35,26 @@ export const dynamic = 'force-dynamic';
 
 const getCachedPublicInvoice = cache(async (token: string) => {
   return loadPublicInvoiceByToken(token);
+});
+
+const enforceCachedInvoiceRateLimit = cache(async (token: string) => {
+  let hdrs: Headers | null = null;
+  try {
+    hdrs = await headers();
+  } catch {
+    return null;
+  }
+  if (!hdrs) return null;
+  const rateReq = new Request('https://www.egretbill.com/i/' + encodeURIComponent(token), {
+    headers: hdrs,
+  });
+  await enforceRateLimit({
+    key: `pubpage:${ipRateLimitIdentifier(rateReq)}`,
+    limit: 60,
+    windowSeconds: 60,
+    req: rateReq,
+  });
+  return hdrs;
 });
 
 const LINK_PREVIEW_BOT_RE =
@@ -67,6 +88,7 @@ export async function generateMetadata(context: {
   params: Promise<{ token: string }>;
 }): Promise<Metadata> {
   const { token } = await context.params;
+  await enforceCachedInvoiceRateLimit(token);
   const bundle = await getCachedPublicInvoice(token);
   const title = bundle
     ? `Invoice ${bundle.invoice.invoiceNumber} — ${bundle.profile.name || 'EgretBill'}`
@@ -155,23 +177,7 @@ export default async function PublicInvoicePage(context: {
   searchParams?: Promise<{ pay?: string; action?: string; sig?: string; exp?: string }>;
 }) {
   const { token } = await context.params;
-  let hdrs: Headers | null = null;
-  try {
-    hdrs = await headers();
-  } catch {
-    // Allow direct Vitest server-component calls outside Next.js request scope
-  }
-  if (hdrs) {
-    const rateReq = new Request('https://www.egretbill.com/i/' + encodeURIComponent(token), {
-      headers: hdrs,
-    });
-    await enforceRateLimit({
-      key: `pubpage:${ipRateLimitIdentifier(rateReq)}`,
-      limit: 60,
-      windowSeconds: 60,
-      req: rateReq,
-    });
-  }
+  const hdrs = await enforceCachedInvoiceRateLimit(token);
   const query = context.searchParams ? await context.searchParams : {};
   const bundle = await getCachedPublicInvoice(token);
 
@@ -232,7 +238,7 @@ export default async function PublicInvoicePage(context: {
         }
       }
     } catch (err) {
-      console.error('[public-invoice] view tracking error:', err);
+      console.error('[public-invoice] view tracking error:', sanitizeErrorForLog(err));
     }
   }
 

@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -18,6 +18,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  sanitizeErrorForLog,
 } from '../../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../lib/server/schemas';
@@ -126,6 +127,17 @@ export async function POST(
       throw new ApiError(404, 'not_found', 'Client Hub link not found.');
     }
 
+    // Parse & verify HMAC signature BEFORE statement/entitlement lookups to prevent plan/status enumeration (SEC-03-F3).
+    const input = await parseJsonBody(req, PaymentSentSchema, 8_000);
+
+    if (!verifyStatementActionSig(token, 'payment_sent', input.sig, input.exp)) {
+      throw new ApiError(
+        403,
+        'forbidden',
+        'This payment confirmation link has expired or is invalid. Please refresh the Client Hub page and try again.'
+      );
+    }
+
     const bundle = await loadPublicStatementByToken(token);
     if (!bundle) {
       throw new ApiError(404, 'not_found', 'Client Hub link not found.');
@@ -138,15 +150,19 @@ export async function POST(
       );
     }
 
-    const input = await parseJsonBody(req, PaymentSentSchema, 8_000);
-
-    if (!verifyStatementActionSig(token, 'payment_sent', input.sig, input.exp)) {
-      throw new ApiError(
-        403,
-        'forbidden',
-        'This payment confirmation link has expired or is invalid. Please refresh the Client Hub page and try again.'
-      );
-    }
+    const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 24);
+    await enforceRateLimit({
+      key: `pub-hub-paid-tok:${tokenHash}`,
+      limit: 10,
+      windowSeconds: 3600,
+      req,
+    });
+    await enforceRateLimit({
+      key: `pub-hub-paid-org:${bundle.organizationId}`,
+      limit: 30,
+      windowSeconds: 3600,
+      req,
+    });
 
     if (bundle.openInvoices.length === 0) {
       throw new ApiError(409, 'conflict', 'This statement has no open balance due.');
@@ -187,31 +203,59 @@ export async function POST(
     const db = await ensureDbReady();
 
     const result = await db.transaction(async (tx) => {
+      // Lock target open, non-voided, unpaid invoices first to serialize concurrent claims and prevent Paid/Void TOCTOU.
+      const lockedOpenRows = await tx
+        .select({ id: schema.invoices.id })
+        .from(schema.invoices)
+        .where(
+          and(
+            eq(schema.invoices.organizationId, bundle.organizationId),
+            inArray(schema.invoices.id, targetInvoiceIds),
+            isNull(schema.invoices.voidedAt),
+            ne(schema.invoices.status, 'Paid'),
+            ne(schema.invoices.status, 'Cancelled')
+          )
+        )
+        .for('update');
+
+      if (lockedOpenRows.length === 0) {
+        throw new ApiError(409, 'conflict', 'This statement has no open balance due.');
+      }
+
+      const activeTargetIds = lockedOpenRows.map((r) => r.id);
+      const effectiveTargetInvoiceId =
+        targetInvoice && activeTargetIds.includes(targetInvoice.id)
+          ? targetInvoice.id
+          : activeTargetIds[0];
+
       let thread: typeof schema.arInboxThreads.$inferSelect | null = null;
 
-      if (targetInvoice) {
+      if (effectiveTargetInvoiceId) {
         const [existing] = await tx
           .select()
           .from(schema.arInboxThreads)
           .where(
             and(
               eq(schema.arInboxThreads.organizationId, bundle.organizationId),
-              eq(schema.arInboxThreads.invoiceId, targetInvoice.id)
+              eq(schema.arInboxThreads.invoiceId, effectiveTargetInvoiceId)
             )
           )
+          .orderBy(asc(schema.arInboxThreads.createdAt))
+          .for('update')
           .limit(1);
         thread = existing ?? null;
       }
 
       if (thread) {
+        const isDisputed = thread.status === 'disputed';
         [thread] = await tx
           .update(schema.arInboxThreads)
           .set({
-            status: thread.status === 'disputed' ? 'disputed' : 'snoozed',
+            status: isDisputed ? 'disputed' : 'snoozed',
             lastIntent: 'payment_sent_claim',
             snoozedUntil: snoozeUntil,
-            autoRemindersPaused: thread.autoRemindersPaused === true,
-            pauseReason: 'client_reported_payment',
+            autoRemindersPaused: isDisputed ? true : thread.autoRemindersPaused === true,
+            pauseReason: isDisputed ? thread.pauseReason : 'client_reported_payment',
             lastMessageAt: now,
             updatedAt: now,
           })
@@ -222,7 +266,7 @@ export async function POST(
           .insert(schema.arInboxThreads)
           .values({
             organizationId: bundle.organizationId,
-            invoiceId: targetInvoice?.id ?? null,
+            invoiceId: effectiveTargetInvoiceId ?? null,
             clientId: bundle.client.id,
             clientEmail: fromEmail,
             subject: subjectLine.slice(0, 200),
@@ -260,7 +304,7 @@ export async function POST(
         .where(
           and(
             eq(schema.invoices.organizationId, bundle.organizationId),
-            inArray(schema.invoices.id, targetInvoiceIds),
+            inArray(schema.invoices.id, activeTargetIds),
             isNull(schema.invoices.voidedAt),
             ne(schema.invoices.status, 'Paid'),
             ne(schema.invoices.status, 'Cancelled')
@@ -329,31 +373,68 @@ export async function POST(
       return { threadId: thread.id, pausedInvoiceCount: pausedRows.length };
     });
 
-    // Best-effort email alert to the business owner (never marks paid; asks owner to verify bank receipt).
+    // Best-effort email alert to the verified business owner (never marks paid; asks owner to verify bank receipt).
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    let notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
-    if (apiKey && !notifyTo) {
-      const [ownerMember] = await db
-        .select({ email: schema.user.email })
-        .from(schema.member)
-        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
-        .where(
-          and(
-            eq(schema.member.organizationId, bundle.organizationId),
-            eq(schema.member.role, 'owner')
+    const [orgRow] = apiKey
+      ? await db
+          .select({ emailSendingPaused: schema.organization.emailSendingPaused })
+          .from(schema.organization)
+          .where(eq(schema.organization.id, bundle.organizationId))
+          .limit(1)
+      : [];
+
+    let notifyTo: string | null = null;
+    if (apiKey && !orgRow?.emailSendingPaused) {
+      if (bundle.profile.emailVerified === true) {
+        notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+      } else {
+        const [verifiedProfile] = await db
+          .select({
+            email: schema.businessProfiles.email,
+            emailVerified: schema.businessProfiles.emailVerified,
+          })
+          .from(schema.businessProfiles)
+          .where(
+            and(
+              eq(schema.businessProfiles.organizationId, bundle.organizationId),
+              eq(schema.businessProfiles.isDefault, true),
+              eq(schema.businessProfiles.emailVerified, true)
+            )
           )
-        )
-        .limit(1);
-      notifyTo = normalizeSingleRecipientEmail(ownerMember?.email?.trim());
+          .limit(1);
+        notifyTo = normalizeSingleRecipientEmail(verifiedProfile?.email?.trim());
+      }
+
+      if (!notifyTo) {
+        const [ownerMember] = await db
+          .select({ email: schema.user.email })
+          .from(schema.member)
+          .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+          .where(
+            and(
+              eq(schema.member.organizationId, bundle.organizationId),
+              eq(schema.member.role, 'owner'),
+              eq(schema.user.emailVerified, true)
+            )
+          )
+          .limit(1);
+        notifyTo = normalizeSingleRecipientEmail(ownerMember?.email?.trim());
+      }
     }
-    if (apiKey && notifyTo) {
+
+    if (apiKey && !orgRow?.emailSendingPaused && notifyTo) {
       try {
         const resend = getResendClient(apiKey);
         const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
         const from =
           process.env.RESEND_FROM_EMAIL?.trim() ||
           `EgretBill Alerts <invoices@${fromDomain}>`;
-        const replyTo = normalizeSingleRecipientEmail(fromEmail) ?? undefined;
+        const clientEmailNorm = bundle.client.email.trim().toLowerCase();
+        const inputEmailNorm = input.senderEmail.trim().toLowerCase();
+        const replyTo =
+          inputEmailNorm && clientEmailNorm && inputEmailNorm === clientEmailNorm
+            ? (normalizeSingleRecipientEmail(clientEmailNorm) ?? undefined)
+            : undefined;
         const { error } = await withResendTimeout(
           resend.emails.send({
             from,
@@ -390,7 +471,7 @@ export async function POST(
       } catch (mailErr) {
         console.warn(
           '[client-hub] non-fatal payment-sent email alert failure:',
-          mailErr instanceof Error ? mailErr.message : String(mailErr)
+          sanitizeErrorForLog(mailErr)
         );
       }
     }

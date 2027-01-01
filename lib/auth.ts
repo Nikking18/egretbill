@@ -29,7 +29,11 @@ function resolveBetterAuthSecret(): string {
   if (configured && configured.length >= 16) {
     return configured;
   }
-  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+  if (
+    process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
+    !process.env.VERCEL_ENV
+  ) {
     return 'test-only-better-auth-secret-change-me-32chars';
   }
   if (process.env.NODE_ENV === 'development' && !process.env.VERCEL_ENV) {
@@ -165,7 +169,12 @@ function buildAuth(db: AppDb) {
       cookiePrefix: SESSION_COOKIE_PREFIX,
       useSecureCookies: process.env.NODE_ENV === 'production',
       ipAddress: {
-        ipAddressHeaders: ['x-vercel-forwarded-for', 'x-real-ip', 'x-forwarded-for'],
+        ipAddressHeaders:
+          process.env.VERCEL === '1'
+            ? ['x-vercel-forwarded-for', 'x-real-ip']
+            : process.env.TRUST_X_REAL_IP === 'true'
+              ? ['x-real-ip']
+              : [],
       },
     },
     rateLimit: {

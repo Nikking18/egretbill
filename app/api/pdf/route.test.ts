@@ -195,7 +195,12 @@ describe('POST /api/pdf & GET /api/pdf/quota (signed-in plans)', () => {
     expect(renderSpy).toHaveBeenCalledTimes(1);
     const [, passedProfile, passedPolicy] = renderSpy.mock.calls[0];
     expect(passedProfile.logoBase64).toBe('');
-    expect(passedPolicy).toEqual({ plan: 'free', watermark: false, logoOnExport: false });
+    expect(passedPolicy).toEqual({
+      plan: 'free',
+      watermark: false,
+      logoOnExport: false,
+      estimateAgreements: false,
+    });
 
     // Consume remaining 9 exports cleanly (fast stub for loop speed)
     renderSpy.mockResolvedValue(Buffer.from('%PDF-1.4\n'));
@@ -265,7 +270,12 @@ describe('POST /api/pdf & GET /api/pdf/quota (signed-in plans)', () => {
     expect(passedProfile.logoBase64).toBe(
       `data:image/png;base64,${pngBuf.toString('base64')}`
     );
-    expect(passedPolicy).toEqual({ plan: 'pro', watermark: false, logoOnExport: true });
+    expect(passedPolicy).toEqual({
+      plan: 'pro',
+      watermark: false,
+      logoOnExport: true,
+      estimateAgreements: true,
+    });
 
     const qRes = await GET_QUOTA(new Request('http://localhost/api/pdf/quota'));
     const qBody = await qRes.json();
@@ -305,6 +315,11 @@ describe('POST /api/pdf & GET /api/pdf/quota (signed-in plans)', () => {
 
     const [, passedProfile, passedPolicy] = renderSpy.mock.calls[0];
     expect(passedProfile.logoBase64).toBe('');
-    expect(passedPolicy).toEqual({ plan: 'free', watermark: false, logoOnExport: false });
+    expect(passedPolicy).toEqual({
+      plan: 'free',
+      watermark: false,
+      logoOnExport: false,
+      estimateAgreements: false,
+    });
   });
 });

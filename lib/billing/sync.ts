@@ -726,7 +726,8 @@ export async function syncOrgFromCheckoutSession(
       }
     }
     if (
-      lockedOrg.billingSubscriptionId === incomingSubId &&
+      (lockedOrg.billingSubscriptionId === incomingSubId ||
+        lockedOrg.billingSubscriptionId === null) &&
       lockedOrg.updatedAt.getTime() > syncStartedAt.getTime()
     ) {
       return lockedOrg;

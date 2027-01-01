@@ -165,6 +165,13 @@ export async function POST(req: Request, context: RouteContext) {
           'This quote has already been fully converted to an invoice.'
         );
       }
+      if (priorSummary.billedTotalMu >= source.grandTotalMu || priorSummary.remainingTotalMu <= 0) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'This quote has already been fully billed across existing progress draws.'
+        );
+      }
 
       const requestedPercentBps = Math.round(input.percent * 100);
       if (requestedPercentBps < 1 || requestedPercentBps > priorSummary.remainingPercentBps) {
@@ -176,7 +183,11 @@ export async function POST(req: Request, context: RouteContext) {
       }
 
       const activeDrawRows = linked.filter(
-        (inv) => !inv.voidedAt && inv.status !== 'Cancelled' && Boolean(inv.issuerSnapshot?.progressDraw)
+        (inv) =>
+          !inv.voidedAt &&
+          inv.status !== 'Cancelled' &&
+          inv.issuerSnapshot?.isChangeOrder !== true &&
+          Boolean(inv.issuerSnapshot?.progressDraw)
       );
       const maxPriorIndex = activeDrawRows.reduce(
         (max, d) => Math.max(max, d.issuerSnapshot?.progressDraw?.drawIndex ?? 0),
@@ -193,6 +204,7 @@ export async function POST(req: Request, context: RouteContext) {
           taxableSubtotalMu: d.taxableSubtotalMu,
           taxTotalMu: d.taxTotalMu,
           shippingFeeMu: d.shippingFeeMu,
+          grandTotalMu: d.grandTotalMu,
         })),
         requestedPercentBps,
         drawIndex,
@@ -204,6 +216,13 @@ export async function POST(req: Request, context: RouteContext) {
           400,
           'validation_error',
           'Progress draw percentage is too small and rounds to zero. Increase the percentage to bill a non-zero amount.'
+        );
+      }
+      if (priorSummary.billedTotalMu + computed.grandTotalMu > source.grandTotalMu) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Requested progress draw would exceed the total value of the source quote.'
         );
       }
 
@@ -329,6 +348,7 @@ export async function POST(req: Request, context: RouteContext) {
           diff: {
             sourceQuoteId: source.id,
             sourceQuoteNumber: source.invoiceNumber,
+            sourceQuoteAuthorUserId: source.createdByUserId ?? null,
             invoiceNumber: created.invoiceNumber,
             drawIndex,
             percentBps: requestedPercentBps,

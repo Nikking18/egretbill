@@ -26,10 +26,31 @@ const getCachedPublicStatement = cache(async (token: string, paidYear?: number) 
   return loadPublicStatementByToken(token, paidYear ? { paidYear } : undefined);
 });
 
+const enforceCachedStatementRateLimit = cache(async (token: string) => {
+  let hdrs: Headers | null = null;
+  try {
+    hdrs = await headers();
+  } catch {
+    return null;
+  }
+  if (!hdrs) return null;
+  const rateReq = new Request('https://www.egretbill.com/s/' + encodeURIComponent(token), {
+    headers: hdrs,
+  });
+  await enforceRateLimit({
+    key: `pubpage:${ipRateLimitIdentifier(rateReq)}`,
+    limit: 60,
+    windowSeconds: 60,
+    req: rateReq,
+  });
+  return hdrs;
+});
+
 export async function generateMetadata(context: {
   params: Promise<{ token: string }>;
 }): Promise<Metadata> {
   const { token } = await context.params;
+  await enforceCachedStatementRateLimit(token);
   const bundle = await getCachedPublicStatement(token);
   const title = bundle
     ? `Client Statement — ${bundle.client.name || 'Client'} | ${bundle.profile.name || bundle.organizationName || 'EgretBill'}`
@@ -53,23 +74,7 @@ export default async function PublicStatementPage(context: {
   searchParams?: Promise<{ payment?: string; tab?: string; year?: string }>;
 }) {
   const { token } = await context.params;
-  let hdrs: Headers | null = null;
-  try {
-    hdrs = await headers();
-  } catch {
-    // Allow direct Vitest server-component calls outside Next.js request scope
-  }
-  if (hdrs) {
-    const rateReq = new Request('https://www.egretbill.com/s/' + encodeURIComponent(token), {
-      headers: hdrs,
-    });
-    await enforceRateLimit({
-      key: `pubpage:${ipRateLimitIdentifier(rateReq)}`,
-      limit: 60,
-      windowSeconds: 60,
-      req: rateReq,
-    });
-  }
+  await enforceCachedStatementRateLimit(token);
   const query = context.searchParams ? await context.searchParams : {};
   const parsedYear =
     query.year && /^\d{4}$/.test(query.year) ? Number(query.year) : undefined;

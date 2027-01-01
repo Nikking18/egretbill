@@ -52,6 +52,41 @@ function toDosDateTime(date: Date): { dosTime: number; dosDate: number } {
   return { dosTime, dosDate };
 }
 
+function safeSlice(str: string, maxLen: number): string {
+  if (maxLen <= 0) return '';
+  if (str.length <= maxLen) return str;
+  let sliced = str.slice(0, maxLen);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    sliced = sliced.slice(0, -1);
+  }
+  return sliced;
+}
+
+function truncatePreservingExtension(cleaned: string, maxLen = 240): string {
+  if (cleaned.length <= maxLen) return cleaned;
+  const slashIdx = cleaned.lastIndexOf('/');
+  const dir = slashIdx >= 0 ? cleaned.slice(0, slashIdx + 1) : '';
+  const base = slashIdx >= 0 ? cleaned.slice(slashIdx + 1) : cleaned;
+  const dotIdx = base.lastIndexOf('.');
+  const ext = dotIdx > 0 && base.length - dotIdx <= 16 ? base.slice(dotIdx) : '';
+  const stem = ext ? base.slice(0, dotIdx) : base;
+
+  if (dir.length + ext.length < maxLen - 8) {
+    const availStem = maxLen - dir.length - ext.length;
+    const truncStem = safeSlice(stem, availStem) || 'f';
+    return `${dir}${truncStem}${ext}`;
+  }
+
+  const availStem = Math.max(1, maxLen - ext.length);
+  const truncStem = safeSlice(stem, availStem) || 'file';
+  return `${truncStem}${ext}`;
+}
+
+function normalizeEntryKey(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
 /**
  * Strips path traversal segments, backslashes, leading slashes, and control characters
  * so extracted ZIP entries can never escape the extraction folder.
@@ -66,33 +101,56 @@ export function sanitizeZipEntryName(rawName: string): string {
     .map((seg) => seg.replace(/[:*?"<>|]/g, '_'))
     .join('/');
 
-  return cleaned.slice(0, 240) || 'file.bin';
+  if (!cleaned) return 'file.bin';
+  return truncatePreservingExtension(cleaned, 240).replace(/\/+$/, '') || 'file.bin';
 }
 
-function deduplicateEntryName(candidate: string, used: Set<string>): string {
-  if (!used.has(candidate)) {
-    used.add(candidate);
+export function sanitizeZipSegment(rawSegment: string, fallback = 'item'): string {
+  const cleaned = rawSegment
+    .replace(/[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[\\/]+/g, '_')
+    .replace(/[:*?"<>|]/g, '_')
+    .trim()
+    .replace(/^\.+|\.+$/g, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(cleaned)) {
+    return `_${cleaned}`;
+  }
+  return safeSlice(cleaned, 120) || fallback;
+}
+
+function deduplicateEntryName(
+  candidate: string,
+  usedLower: Set<string>,
+  nextCounterByKey?: Map<string, number>
+): string {
+  const candidateKey = normalizeEntryKey(candidate);
+  if (!usedLower.has(candidateKey)) {
+    usedLower.add(candidateKey);
     return candidate;
   }
   const slashIdx = candidate.lastIndexOf('/');
   const dir = slashIdx >= 0 ? candidate.slice(0, slashIdx + 1) : '';
   const base = slashIdx >= 0 ? candidate.slice(slashIdx + 1) : candidate;
   const dotIdx = base.lastIndexOf('.');
-  const stem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
-  const ext = dotIdx > 0 ? base.slice(dotIdx) : '';
+  const stem = dotIdx > 0 && base.length - dotIdx <= 16 ? base.slice(0, dotIdx) : base;
+  const ext = dotIdx > 0 && base.length - dotIdx <= 16 ? base.slice(dotIdx) : '';
 
-  let counter = 2;
-  while (counter < 10_000) {
-    const next = `${dir}${stem} (${counter})${ext}`;
-    if (!used.has(next)) {
-      used.add(next);
+  const basePatternKey = normalizeEntryKey(`${dir}${stem}${ext}`);
+  let counter = nextCounterByKey?.get(basePatternKey) ?? 2;
+  while (true) {
+    const suffix = ` (${counter})`;
+    const maxStemLen = Math.max(1, 240 - dir.length - suffix.length - ext.length);
+    const truncStem = safeSlice(stem, maxStemLen) || 'f';
+    const next = `${dir}${truncStem}${suffix}${ext}`;
+    const nextKey = normalizeEntryKey(next);
+    if (!usedLower.has(nextKey)) {
+      usedLower.add(nextKey);
+      nextCounterByKey?.set(basePatternKey, counter + 1);
       return next;
     }
     counter += 1;
   }
-  const fallback = `${dir}${stem}_${Date.now()}${ext}`;
-  used.add(fallback);
-  return fallback;
 }
 
 const LOCAL_FILE_HEADER_SIG = 0x04034b50;
@@ -108,13 +166,19 @@ export function createStoreZip(entries: readonly ZipEntryInput[]): Buffer {
     throw new Error(`ZIP archive exceeds maximum entry count (${MAX_ZIP_ENTRIES}).`);
   }
 
-  const usedNames = new Set<string>();
+  const usedNamesLower = new Set<string>();
+  const nextCounterByKey = new Map<string, number>();
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
   let offset = 0;
+  let centralDirSize = 0;
 
   for (const entry of entries) {
-    const safeName = deduplicateEntryName(sanitizeZipEntryName(entry.name), usedNames);
+    const safeName = deduplicateEntryName(
+      sanitizeZipEntryName(entry.name),
+      usedNamesLower,
+      nextCounterByKey
+    );
     const nameBuf = Buffer.from(safeName, 'utf8');
     const dataBuf =
       typeof entry.data === 'string'
@@ -125,7 +189,12 @@ export function createStoreZip(entries: readonly ZipEntryInput[]): Buffer {
 
     const checksum = crc32(dataBuf);
     const size = dataBuf.byteLength;
-    if (size > MAX_ZIP_UINT32 || offset + 30 + nameBuf.byteLength + size > MAX_ZIP_UINT32) {
+    const nextOffset = offset + 30 + nameBuf.byteLength + size;
+    const nextCentralDirSize = centralDirSize + 46 + nameBuf.byteLength;
+    if (
+      size > MAX_ZIP_UINT32 ||
+      nextOffset + nextCentralDirSize + 22 > MAX_ZIP_UINT32
+    ) {
       throw new Error('ZIP archive exceeds 4 GiB standard ZIP32 limit.');
     }
     const { dosTime, dosDate } = toDosDateTime(entry.mtime ?? new Date());
@@ -167,10 +236,10 @@ export function createStoreZip(entries: readonly ZipEntryInput[]): Buffer {
     centralHeader.writeUInt32LE(offset, 42); // relative offset of local header
 
     centralParts.push(centralHeader, nameBuf);
-    offset += 30 + nameBuf.byteLength + size;
+    offset = nextOffset;
+    centralDirSize = nextCentralDirSize;
   }
 
-  const centralDirSize = centralParts.reduce((acc, b) => acc + b.byteLength, 0);
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(EOCD_SIG, 0);
   eocd.writeUInt16LE(0, 4); // disk number

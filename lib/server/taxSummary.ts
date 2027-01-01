@@ -186,12 +186,14 @@ export interface ExportPartitionPart {
 
 export const MAX_EXPORT_PACK_PDFS = 100;
 export const MAX_EXPORT_ATTACHMENTS_BYTES = 25 * 1024 * 1024; // 25 MB per ZIP
+export const MAX_EXPORT_PACK_ENTRIES = 5_000;
+export const MAX_EXPORT_SCAN_ROWS = 50_000;
 
 /**
  * Shared deterministic partitioner for CPA export packs.
  * Assigns every invoice PDF, invoice attachment, and standalone expense receipt
- * to exactly one disjoint part respecting <= 100 invoice PDFs and <= 25 MB combined
- * attachment + receipt bytes per part.
+ * to exactly one disjoint part respecting <= 100 invoice PDFs, <= 25 MB combined
+ * attachment + receipt bytes, and <= 5,000 asset entries per part (< 65,535 ZIP32 limit).
  */
 export function partitionExportAssets(input: {
   invoices: readonly ExportPartitionInvoiceInput[];
@@ -225,18 +227,25 @@ export function partitionExportAssets(input: {
     p.invoiceIds.length === 0 &&
     p.attachmentIds.length === 0 &&
     p.receiptIds.length === 0;
+  const partEntryCount = (p: MutablePart): number =>
+    p.invoiceIds.length + p.attachmentIds.length + p.receiptIds.length;
 
   for (const inv of input.invoices) {
     const invAttBytes = inv.attachments.reduce(
       (sum, a) => sum + Math.max(0, a.sizeBytes),
       0
     );
+    const invEntryCount = 1 + inv.attachments.length;
 
-    if (invAttBytes <= MAX_EXPORT_ATTACHMENTS_BYTES) {
+    if (
+      invAttBytes <= MAX_EXPORT_ATTACHMENTS_BYTES &&
+      invEntryCount <= MAX_EXPORT_PACK_ENTRIES
+    ) {
       let p = currentOrNewPart();
       const wouldExceedPdfs = p.invoiceIds.length + 1 > MAX_EXPORT_PACK_PDFS;
       const wouldExceedBytes = p.attachmentBytes + invAttBytes > MAX_EXPORT_ATTACHMENTS_BYTES;
-      if (!isPartEmpty(p) && (wouldExceedPdfs || wouldExceedBytes)) {
+      const wouldExceedEntries = partEntryCount(p) + invEntryCount > MAX_EXPORT_PACK_ENTRIES;
+      if (!isPartEmpty(p) && (wouldExceedPdfs || wouldExceedBytes || wouldExceedEntries)) {
         p = openNewPart();
       }
       p.invoiceIds.push(inv.id);
@@ -247,9 +256,11 @@ export function partitionExportAssets(input: {
     } else {
       let p = currentOrNewPart();
       const firstAttBytes = Math.max(0, inv.attachments[0]?.sizeBytes ?? 0);
+      const firstEntries = 1 + (inv.attachments.length > 0 ? 1 : 0);
       if (
         !isPartEmpty(p) &&
         (p.invoiceIds.length + 1 > MAX_EXPORT_PACK_PDFS ||
+          partEntryCount(p) + firstEntries > MAX_EXPORT_PACK_ENTRIES ||
           (p.attachmentBytes > 0 && p.attachmentBytes + firstAttBytes > MAX_EXPORT_ATTACHMENTS_BYTES))
       ) {
         p = openNewPart();
@@ -265,7 +276,11 @@ export function partitionExportAssets(input: {
           p.attachmentBytes += sz;
           p.oversizedItemCount += 1;
         } else {
-          if (!isPartEmpty(p) && p.attachmentBytes + sz > MAX_EXPORT_ATTACHMENTS_BYTES) {
+          if (
+            !isPartEmpty(p) &&
+            (p.attachmentBytes + sz > MAX_EXPORT_ATTACHMENTS_BYTES ||
+              partEntryCount(p) + 1 > MAX_EXPORT_PACK_ENTRIES)
+          ) {
             p = openNewPart();
           }
           p.attachmentIds.push(att.id);
@@ -286,7 +301,11 @@ export function partitionExportAssets(input: {
       p.attachmentBytes += sz;
       p.oversizedItemCount += 1;
     } else {
-      if (!isPartEmpty(p) && p.attachmentBytes + sz > MAX_EXPORT_ATTACHMENTS_BYTES) {
+      if (
+        !isPartEmpty(p) &&
+        (p.attachmentBytes + sz > MAX_EXPORT_ATTACHMENTS_BYTES ||
+          partEntryCount(p) + 1 > MAX_EXPORT_PACK_ENTRIES)
+      ) {
         p = openNewPart();
       }
       p.receiptIds.push(rec.id);
@@ -1518,7 +1537,7 @@ export async function buildWorkspaceTaxSummary(
       asc(schema.expenses.createdAt),
       asc(schema.expenses.id)
     )
-    .limit(50_000);
+    .limit(MAX_EXPORT_SCAN_ROWS);
 
   for (const exp of periodExpenses) {
     ensureCurrency(exp.currencyCode);

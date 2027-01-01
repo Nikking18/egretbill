@@ -141,7 +141,12 @@ function pepper(): string {
   if (p && p.length >= 16) return p;
 
   const forceStrict = process.env.IP_HASH_STRICT === 'true';
-  if (!forceStrict && process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+  if (
+    !forceStrict &&
+    process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
+    !process.env.VERCEL_ENV
+  ) {
     return TEST_PEPPER;
   }
   if (!forceStrict && process.env.NODE_ENV === 'development' && !process.env.VERCEL_ENV) {

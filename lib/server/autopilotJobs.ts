@@ -15,6 +15,7 @@ import {
   resolveSourceQuoteGrandTotalMu,
 } from './dualApproval';
 import { sendInvoiceEmail } from './email';
+import { sanitizeErrorForLog } from './http';
 import { loadOrgLogoDataUri } from './logo';
 import { utcMonth } from './monthlyQuota';
 import { cancelQStashMessage, isQStashConfigured, publishDelayedJob } from './qstash';
@@ -25,17 +26,7 @@ import { applyIssuerSnapshot, serializeInvoice, serializeProfile } from './seria
 export const AUTOPILOT_JOB_LEASE_MS = 120_000;
 
 function scrubErrorForLog(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const noQuery = raw.replace(/Failed query:[\s\S]*/i, 'Database query error');
-  return noQuery
-    .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^@\s/]+@/g, '$1[redacted]@')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
-    .replace(
-      /\b(api[_-]?key|token|secret|password)\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
-      '$1=[redacted]'
-    )
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
-    .slice(0, 300);
+  return sanitizeErrorForLog(err);
 }
 
 export async function publishQueuedAutopilotJobToQStash(
@@ -569,24 +560,6 @@ export async function executeAutopilotJob(
         }
       }
 
-      const invoice = serializeInvoice(record.invoice, record.lineItems);
-      const pdfInvoice =
-        invoice.status === 'Draft' ? { ...invoice, status: 'Sent' as const } : invoice;
-      const profile = applyIssuerSnapshot(
-        serializeProfile(profileRow),
-        record.invoice.issuerSnapshot
-      );
-      profile.logoBase64 = entitlements.logoOnExport
-        ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
-        : '';
-      const pdfBuffer = await renderInvoicePdf(
-        pdfInvoice,
-        profile,
-        policyFor(effectivePlan)
-      );
-      const { code, symbol } = getInvoiceCurrency(invoice, profile);
-      const hostedUrl = `${appOrigin}/i/${record.invoice.publicToken}`;
-
       const reservation = await db.transaction(async (tx) => {
         const txScoped = withOrgScope(org.id, tx);
         const lockedOrg = await txScoped.lockOrgForUpdate();
@@ -615,7 +588,8 @@ export async function executeAutopilotJob(
         }
 
         const lockedPlan = getEffectivePlan(lockedOrg, now);
-        if (!getEntitlements(lockedPlan).email) {
+        const lockedEntitlements = getEntitlements(lockedPlan);
+        if (!lockedEntitlements.email) {
           return {
             kind: 'blocked' as const,
             blockedReason: 'Plan no longer includes direct invoice emailing.',
@@ -623,6 +597,11 @@ export async function executeAutopilotJob(
           };
         }
 
+        const lockedProfile = await txScoped.getDefaultProfile();
+        const lockedDefaultCurrency = (lockedProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        const lockedDualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
         const lockedSourceQuoteGrandTotalMu =
           lockedPlan === 'business'
             ? await resolveSourceQuoteGrandTotalMu(tx, org.id, lockedRecord.invoice)
@@ -630,11 +609,11 @@ export async function executeAutopilotJob(
         if (
           lockedPlan === 'business' &&
           requiresDualApproval(
-            dualPolicy,
+            lockedDualPolicy,
             lockedRecord.invoice.grandTotalMu,
             lockedRecord.invoice.issuerSnapshot?.documentType,
             lockedRecord.invoice.currencyCode,
-            defaultCurrencyCode,
+            lockedDefaultCurrency,
             lockedSourceQuoteGrandTotalMu
           )
         ) {
@@ -642,9 +621,9 @@ export async function executeAutopilotJob(
             lockedRecord.invoice.id,
           ]);
           const check = checkDualApprovalForSend({
-            policy: dualPolicy,
+            policy: lockedDualPolicy,
             invoice: lockedRecord.invoice,
-            defaultCurrencyCode,
+            defaultCurrencyCode: lockedDefaultCurrency,
             lineItems: lockedRecord.lineItems,
             latestApproval: latestApprovals.get(lockedRecord.invoice.id),
             sourceQuoteGrandTotalMu: lockedSourceQuoteGrandTotalMu,
@@ -702,7 +681,16 @@ export async function executeAutopilotJob(
             updatedAt: now,
           })
           .returning();
-        return { kind: 'reserved' as const, delivery: insertedDelivery };
+        return {
+          kind: 'reserved' as const,
+          delivery: insertedDelivery,
+          lockedRecord,
+          lockedProfile,
+          lockedPlan,
+          lockedEntitlements,
+          lockedOrgName: lockedOrg.name,
+          reservedUpdatedAt: lockedRecord.invoice.updatedAt,
+        };
       });
 
       if (reservation.kind === 'lease_lost') {
@@ -723,22 +711,44 @@ export async function executeAutopilotJob(
         return { status: 'skipped' };
       }
 
+      const lockedInvoiceRow = reservation.lockedRecord.invoice;
+      const invoice = serializeInvoice(
+        lockedInvoiceRow,
+        reservation.lockedRecord.lineItems
+      );
+      const pdfInvoice =
+        invoice.status === 'Draft' ? { ...invoice, status: 'Sent' as const } : invoice;
+      const profile = applyIssuerSnapshot(
+        serializeProfile(reservation.lockedProfile),
+        lockedInvoiceRow.issuerSnapshot
+      );
+      const { code, symbol } = getInvoiceCurrency(invoice, profile);
+      const hostedUrl = `${appOrigin}/i/${lockedInvoiceRow.publicToken}`;
+
       let sent: { id: string | null };
       const safePaymentLink =
         sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
           rejectPrivateHosts: true,
         }) || undefined;
       try {
+        profile.logoBase64 = reservation.lockedEntitlements.logoOnExport
+          ? await loadOrgLogoDataUri(reservation.lockedProfile?.logoStorageKey)
+          : '';
+        const pdfBuffer = await renderInvoicePdf(
+          pdfInvoice,
+          profile,
+          policyFor(reservation.lockedPlan)
+        );
         sent = await sendInvoiceEmail({
           to: recipient,
           replyTo: replyToVerified && businessEmail ? businessEmail : 'support@egretbill.com',
-          businessName: profile.name || org.name || 'EgretBill User',
+          businessName: profile.name || reservation.lockedOrgName || 'EgretBill User',
           invoiceNumber: invoice.invoiceNumber,
           documentType: invoice.documentType,
           amountFormatted: formatCurrency(Math.max(0, invoice.balanceDue), code, symbol),
           dueDateFormatted: invoice.dueDate ? formatDate(invoice.dueDate) : '',
           hostedUrl,
-          publicToken: record.invoice.publicToken,
+          publicToken: lockedInvoiceRow.publicToken,
           paymentLink: safePaymentLink,
           pdfFilename: safeFileName(invoice.invoiceNumber),
           pdfBuffer,
@@ -764,6 +774,7 @@ export async function executeAutopilotJob(
       // Separate post-send DB finalization errors from pre-send/Resend errors so a delivered email is NEVER re-queued or re-sent.
       try {
         await db.transaction(async (tx) => {
+          const txScoped = withOrgScope(org.id, tx);
           await tx
             .update(schema.invoiceDeliveries)
             .set({
@@ -776,17 +787,108 @@ export async function executeAutopilotJob(
                 eq(schema.invoiceDeliveries.id, reservation.delivery.id)
               )
             );
-          await tx
-            .update(schema.invoices)
-            .set({ status: 'Sent', sentAt: now, updatedAt: now })
-            .where(
-              and(
-                eq(schema.invoices.id, record.invoice.id),
-                eq(schema.invoices.organizationId, org.id),
-                eq(schema.invoices.status, 'Draft'),
-                isNull(schema.invoices.voidedAt)
-              )
+
+          const lockedOrg = await txScoped.lockOrgForUpdate();
+          const freshRecord = await txScoped.getInvoiceWithItems(lockedInvoiceRow.id, {
+            forUpdate: true,
+          });
+
+          let promotionAbortedReason: string | null = null;
+          if (
+            !freshRecord ||
+            freshRecord.invoice.voidedAt ||
+            freshRecord.invoice.status !== 'Draft'
+          ) {
+            promotionAbortedReason =
+              'Invoice was voided or changed status while delayed send was in flight.';
+          } else {
+            const modifiedMidFlight =
+              freshRecord.invoice.updatedAt.getTime() !==
+              reservation.reservedUpdatedAt.getTime();
+            let dualApprovalOk = true;
+            if (modifiedMidFlight) {
+              const finalizePlan = getEffectivePlan(lockedOrg ?? org, now);
+              if (finalizePlan === 'business') {
+                const finalizePolicy = parseDualApprovalPolicy(
+                  (lockedOrg ?? org).metadata
+                );
+                const finalizeProfile = await txScoped.getDefaultProfile();
+                const finalizeDefaultCurrency = (
+                  finalizeProfile?.defaultCurrency || 'USD'
+                )
+                  .trim()
+                  .toUpperCase();
+                const finalizeSourceQuoteTotalMu =
+                  await resolveSourceQuoteGrandTotalMu(
+                    tx,
+                    org.id,
+                    freshRecord.invoice
+                  );
+                if (
+                  requiresDualApproval(
+                    finalizePolicy,
+                    freshRecord.invoice.grandTotalMu,
+                    freshRecord.invoice.issuerSnapshot?.documentType,
+                    freshRecord.invoice.currencyCode,
+                    finalizeDefaultCurrency,
+                    finalizeSourceQuoteTotalMu
+                  )
+                ) {
+                  const latestApprovals = await getLatestInvoiceApprovals(
+                    tx,
+                    org.id,
+                    [freshRecord.invoice.id]
+                  );
+                  const check = checkDualApprovalForSend({
+                    policy: finalizePolicy,
+                    invoice: freshRecord.invoice,
+                    defaultCurrencyCode: finalizeDefaultCurrency,
+                    lineItems: freshRecord.lineItems,
+                    latestApproval: latestApprovals.get(freshRecord.invoice.id),
+                    sourceQuoteGrandTotalMu: finalizeSourceQuoteTotalMu,
+                  });
+                  if (!check.ok) {
+                    dualApprovalOk = false;
+                    promotionAbortedReason = check.reason.slice(0, 400);
+                  }
+                }
+              }
+            }
+
+            if (dualApprovalOk) {
+              await tx
+                .update(schema.invoices)
+                .set({ status: 'Sent', sentAt: now, updatedAt: now })
+                .where(
+                  and(
+                    eq(schema.invoices.id, freshRecord.invoice.id),
+                    eq(schema.invoices.organizationId, org.id),
+                    eq(schema.invoices.status, 'Draft'),
+                    isNull(schema.invoices.voidedAt)
+                  )
+                );
+            }
+          }
+
+          if (promotionAbortedReason) {
+            await writeAuditLog(
+              {
+                organizationId: org.id,
+                actorUserId: null,
+                actorType: 'system',
+                actorRole: 'autopilot',
+                action: 'autopilot.delayed_send_promotion_aborted',
+                entityType: 'invoice',
+                entityId: lockedInvoiceRow.id,
+                diff: {
+                  jobId: job.id,
+                  reason: promotionAbortedReason,
+                },
+              },
+              tx
             );
+          }
+
           if (draftId) {
             await tx
               .update(schema.inboundDrafts)
@@ -828,6 +930,7 @@ export async function executeAutopilotJob(
             .set({
               status: 'completed',
               leaseExpiresAt: null,
+              ...(promotionAbortedReason ? { lastError: promotionAbortedReason } : {}),
               completedAt: now,
               updatedAt: now,
             })

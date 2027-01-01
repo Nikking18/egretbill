@@ -32,46 +32,57 @@ export async function POST(req: Request) {
     const { organizationId } = await parseJsonBody(req, SwitchWorkspaceSchema, 4_000);
 
     const db = getDb();
-    const [membership] = await db
-      .select({
-        organizationId: schema.member.organizationId,
-        role: schema.member.role,
-      })
-      .from(schema.member)
-      .where(
-        and(
-          eq(schema.member.userId, ctx.user.id),
-          eq(schema.member.organizationId, organizationId)
-        )
-      )
-      .limit(1);
-
-    if (!membership) {
-      throw new ApiError(
-        403,
-        'forbidden',
-        'You do not belong to the requested workspace.'
-      );
-    }
-
     const now = new Date();
-    await db
-      .update(schema.user)
-      .set({
-        activeOrganizationId: organizationId,
-        updatedAt: now,
-      })
-      .where(eq(schema.user.id, ctx.user.id));
 
-    if (!ctx.sessionId.startsWith('clerk:')) {
-      await db
-        .update(schema.session)
+    const membership = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: schema.user.id })
+        .from(schema.user)
+        .where(eq(schema.user.id, ctx.user.id))
+        .for('update');
+
+      const [memberRow] = await tx
+        .select({
+          organizationId: schema.member.organizationId,
+          role: schema.member.role,
+        })
+        .from(schema.member)
+        .where(
+          and(
+            eq(schema.member.userId, ctx.user.id),
+            eq(schema.member.organizationId, organizationId)
+          )
+        )
+        .limit(1);
+
+      if (!memberRow) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'You do not belong to the requested workspace.'
+        );
+      }
+
+      await tx
+        .update(schema.user)
         .set({
           activeOrganizationId: organizationId,
           updatedAt: now,
         })
-        .where(eq(schema.session.id, ctx.sessionId));
-    }
+        .where(eq(schema.user.id, ctx.user.id));
+
+      if (!ctx.sessionId.startsWith('clerk:')) {
+        await tx
+          .update(schema.session)
+          .set({
+            activeOrganizationId: organizationId,
+            updatedAt: now,
+          })
+          .where(eq(schema.session.id, ctx.sessionId));
+      }
+
+      return memberRow;
+    });
 
     return jsonNoStore({ ok: true, organizationId, role: membership.role });
   } catch (err) {

@@ -1,6 +1,5 @@
 import { waitUntil } from '@vercel/functions';
 import { NextResponse } from 'next/server';
-import { ZodError } from 'zod';
 import type { BusinessProfile, Invoice } from '../../../lib/types';
 import { getEntitlements } from '../../../lib/entitlements';
 import { renderInvoicePdf, policyFor } from '../../../lib/pdf/render';
@@ -9,6 +8,7 @@ import {
   assertSameOrigin,
   handleApiError,
   readRequestTextWithLimit,
+  sanitizeErrorForLog,
 } from '../../../lib/server/http';
 import { clientIp, dailyIpHash } from '../../../lib/server/ip';
 import { loadOrgLogoDataUri } from '../../../lib/server/logo';
@@ -87,35 +87,28 @@ export async function POST(req: Request) {
       'Invoice is too large to render.'
     );
 
-    let parsed;
+    let rawJson: unknown;
     try {
-      parsed = RenderRequestSchema.parse(JSON.parse(raw));
-    } catch (err) {
-      const details =
-        err instanceof ZodError
-          ? err.issues
-              .slice(0, 5)
-              .map((i) => `${i.path.join('.')}: ${i.message}`)
-          : undefined;
+      rawJson = JSON.parse(raw);
+    } catch {
       return json(
         {
           error: 'validation_error',
           message: 'The invoice data is invalid.',
-          details,
         },
         400
       );
     }
 
-    const invoice = parsed.invoice as Invoice;
-    const profile = parsed.profile as BusinessProfile;
-
-    // Branch 1: Anonymous Guest (Stage 1 path — zero Postgres wake)
+    // For unauthenticated Guest callers, verify Turnstile BEFORE running full Zod/2.9MB logo regex validation.
     if (!ctx) {
-      const ip = guestIp!;
-      const ipHash = guestIpHash!;
-
-      const human = await verifyTurnstile(parsed.turnstileToken, ip);
+      const rawObj =
+        rawJson && typeof rawJson === 'object' && !Array.isArray(rawJson)
+          ? (rawJson as Record<string, unknown>)
+          : null;
+      const turnstileToken =
+        typeof rawObj?.turnstileToken === 'string' ? rawObj.turnstileToken : undefined;
+      const human = await verifyTurnstile(turnstileToken, guestIp!);
       if (!human) {
         return json(
           {
@@ -125,6 +118,30 @@ export async function POST(req: Request) {
           403
         );
       }
+    }
+
+    const parsedResult = RenderRequestSchema.safeParse(rawJson);
+    if (!parsedResult.success) {
+      const details = parsedResult.error.issues
+        .slice(0, 5)
+        .map((i) => `${i.path.join('.')}: ${i.message}`);
+      return json(
+        {
+          error: 'validation_error',
+          message: 'The invoice data is invalid.',
+          details,
+        },
+        400
+      );
+    }
+    const parsed = parsedResult.data;
+
+    const invoice = parsed.invoice as Invoice;
+    const profile = parsed.profile as BusinessProfile;
+
+    // Branch 1: Anonymous Guest (Stage 1 path — zero Postgres wake)
+    if (!ctx) {
+      const ipHash = guestIpHash!;
 
       if (invoice.estimateSignatureType === 'drawn' && invoice.estimateSignatureData) {
         invoice.estimateSignatureData = await validateAndSanitizeDrawnSignature(
@@ -181,7 +198,10 @@ export async function POST(req: Request) {
         return pdfResponse(pdf, invoice.invoiceNumber, quotaHeaders);
       } catch (err) {
         if (!quota.retry) await refundGuestQuota(ipHash, contentHash);
-        console.error('[pdf] render failed:', err);
+        if (err instanceof ApiError) {
+          return handleApiError(err);
+        }
+        console.error('[pdf] render failed:', sanitizeErrorForLog(err));
         return json(
           {
             error: 'server_error',
@@ -270,7 +290,10 @@ export async function POST(req: Request) {
         if (!quota.retry) {
           await refundFreeMonthlyQuota(ctx.organization.id, contentHash);
         }
-        console.error('[pdf] free render failed:', err);
+        if (err instanceof ApiError) {
+          return handleApiError(err);
+        }
+        console.error('[pdf] free render failed:', sanitizeErrorForLog(err));
         return json(
           {
             error: 'server_error',
@@ -304,7 +327,10 @@ export async function POST(req: Request) {
         'X-Plan': ctx.effectivePlan,
       });
     } catch (err) {
-      console.error('[pdf] pro render failed:', err);
+      if (err instanceof ApiError) {
+        return handleApiError(err);
+      }
+      console.error('[pdf] pro render failed:', sanitizeErrorForLog(err));
       return json(
         {
           error: 'server_error',

@@ -68,13 +68,30 @@ export function computeInvoiceApprovalFingerprint(
   const isActiveLateFee = Boolean(is?.lateFeeAppliedAt && !is?.lateFeeWaivedAt);
   const activeLateFeeLineItemId =
     isActiveLateFee && is?.lateFeeLineItemId ? is.lateFeeLineItemId : null;
-  const activeLateFeeMu =
+  const declaredLateFeeMu =
     isActiveLateFee &&
     typeof is?.lateFeeAmountMu === 'number' &&
     Number.isFinite(is.lateFeeAmountMu) &&
     is.lateFeeAmountMu > 0
       ? Math.round(is.lateFeeAmountMu)
       : 0;
+  const matchedLateFeeLine = activeLateFeeLineItemId
+    ? lineItems.find((li) => li.id && li.id === activeLateFeeLineItemId)
+    : undefined;
+  const matchedLateFeeLineMu = matchedLateFeeLine
+    ? Math.max(
+        0,
+        Math.round(
+          (matchedLateFeeLine.quantityMilli * matchedLateFeeLine.unitPriceMu) / 1000
+        ) - matchedLateFeeLine.discountMu
+      )
+    : 0;
+  const excludeActiveLateFeeLine = Boolean(
+    matchedLateFeeLine &&
+      declaredLateFeeMu > 0 &&
+      matchedLateFeeLineMu === declaredLateFeeMu
+  );
+  const activeLateFeeMu = excludeActiveLateFeeLine ? declaredLateFeeMu : 0;
   const effectiveGrandTotalMu = Math.max(0, invoiceRow.grandTotalMu - activeLateFeeMu);
 
   const payload = {
@@ -132,7 +149,15 @@ export function computeInvoiceApprovalFingerprint(
     paymentLink: invoiceRow.paymentLink ?? '',
     terms: invoiceRow.terms,
     lineItems: [...lineItems]
-      .filter((li) => !(activeLateFeeLineItemId && li.id && li.id === activeLateFeeLineItemId))
+      .filter(
+        (li) =>
+          !(
+            excludeActiveLateFeeLine &&
+            activeLateFeeLineItemId &&
+            li.id &&
+            li.id === activeLateFeeLineItemId
+          )
+      )
       .sort((a, b) => a.position - b.position)
       .map((li) => ({
         description: li.description,
@@ -211,7 +236,25 @@ const INVOICE_EDIT_AUDIT_ACTIONS = new Set([
   'invoice.updated',
   'invoice.attachment_added',
   'invoice.attachment_removed',
+  'autopilot.draft_approved',
+  'estimate.converted',
+  'estimate.progress_draw_created',
 ]);
+
+function extractDiffAuthorIds(diffJson: unknown): string[] {
+  if (!diffJson || typeof diffJson !== 'object' || Array.isArray(diffJson)) {
+    return [];
+  }
+  const d = diffJson as Record<string, unknown>;
+  const ids: string[] = [];
+  if (typeof d.originalAuthorUserId === 'string' && d.originalAuthorUserId.trim()) {
+    ids.push(d.originalAuthorUserId.trim());
+  }
+  if (typeof d.sourceQuoteAuthorUserId === 'string' && d.sourceQuoteAuthorUserId.trim()) {
+    ids.push(d.sourceQuoteAuthorUserId.trim());
+  }
+  return ids;
+}
 
 /**
  * Resolves the most recent `invoice.approved` audit log entry for each requested
@@ -252,6 +295,9 @@ export async function getLatestInvoiceApprovals(
           'invoice.updated',
           'invoice.attachment_added',
           'invoice.attachment_removed',
+          'autopilot.draft_approved',
+          'estimate.converted',
+          'estimate.progress_draw_created',
         ]),
         inArray(schema.auditLogs.entityId, [...invoiceIds])
       )
@@ -261,7 +307,6 @@ export async function getLatestInvoiceApprovals(
   const latestApprovalRows = new Map<string, (typeof rows)[number]>();
   const invalidatedInvoiceIds = new Set<string>();
   const latestEditorIds = new Map<string, string | null>();
-  const approvalSeenCount = new Map<string, number>();
   const materialEditorsByInvoice = new Map<string, Set<string>>();
 
   for (const row of rows) {
@@ -270,8 +315,6 @@ export async function getLatestInvoiceApprovals(
         invalidatedInvoiceIds.add(row.entityId);
       }
     } else if (row.action === 'invoice.approved') {
-      const seen = approvalSeenCount.get(row.entityId) ?? 0;
-      approvalSeenCount.set(row.entityId, seen + 1);
       if (!latestApprovalRows.has(row.entityId) && !invalidatedInvoiceIds.has(row.entityId)) {
         latestApprovalRows.set(row.entityId, row);
       }
@@ -279,17 +322,76 @@ export async function getLatestInvoiceApprovals(
       INVOICE_EDIT_AUDIT_ACTIONS.has(row.action) &&
       !isNonMaterialStatusOrPaymentAuditRow(row)
     ) {
+      const diffAuthors = extractDiffAuthorIds(row.diffJson);
       if (!latestEditorIds.has(row.entityId)) {
-        latestEditorIds.set(row.entityId, row.actorUserId ?? null);
+        latestEditorIds.set(row.entityId, row.actorUserId ?? diffAuthors[0] ?? null);
       }
-      const seen = approvalSeenCount.get(row.entityId) ?? 0;
-      if (seen <= 1 && row.actorUserId) {
+      if (row.actorUserId || diffAuthors.length > 0) {
         let bucket = materialEditorsByInvoice.get(row.entityId);
         if (!bucket) {
           bucket = new Set<string>();
           materialEditorsByInvoice.set(row.entityId, bucket);
         }
-        bucket.add(row.actorUserId);
+        if (row.actorUserId) {
+          bucket.add(row.actorUserId);
+        }
+        for (const authorId of diffAuthors) {
+          bucket.add(authorId);
+        }
+      }
+    }
+  }
+
+  // Also include source quote creators for converted / progress-draw invoices (non-Change Order)
+  const approvedInvoiceIds = Array.from(latestApprovalRows.keys());
+  if (approvedInvoiceIds.length > 0) {
+    const invOriginRows = await executor
+      .select({
+        id: schema.invoices.id,
+        convertedFromId: schema.invoices.convertedFromId,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
+      })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          inArray(schema.invoices.id, approvedInvoiceIds)
+        )
+      );
+    const sourceQuoteIds = Array.from(
+      new Set(
+        invOriginRows
+          .filter((r) => r.convertedFromId && r.issuerSnapshot?.isChangeOrder !== true)
+          .map((r) => r.convertedFromId as string)
+      )
+    );
+    if (sourceQuoteIds.length > 0) {
+      const sourceRows = await executor
+        .select({
+          id: schema.invoices.id,
+          createdByUserId: schema.invoices.createdByUserId,
+        })
+        .from(schema.invoices)
+        .where(
+          and(
+            eq(schema.invoices.organizationId, organizationId),
+            inArray(schema.invoices.id, sourceQuoteIds)
+          )
+        );
+      const sourceAuthorById = new Map(sourceRows.map((s) => [s.id, s.createdByUserId]));
+      for (const invOrigin of invOriginRows) {
+        if (!invOrigin.convertedFromId || invOrigin.issuerSnapshot?.isChangeOrder === true) {
+          continue;
+        }
+        const sourceAuthor = sourceAuthorById.get(invOrigin.convertedFromId);
+        if (sourceAuthor) {
+          let bucket = materialEditorsByInvoice.get(invOrigin.id);
+          if (!bucket) {
+            bucket = new Set<string>();
+            materialEditorsByInvoice.set(invOrigin.id, bucket);
+          }
+          bucket.add(sourceAuthor);
+        }
       }
     }
   }

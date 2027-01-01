@@ -298,13 +298,14 @@ export async function GET(req: Request) {
       const providerLabel = formatWebhookProviderLabel(ev.provider);
       const statusTone = classifyWebhookActivityStatus(ev);
       const ts = ev.processedAt ?? ev.receivedAt;
+      const safeLastError = scrubErrorPii(ev.lastError);
       recentActivity.push({
         id: `webhook:${ev.id}`,
         kind: 'webhook',
         title: `${providerLabel} webhook: ${ev.eventType}${ev.status === 'failed' ? ' (failed)' : ''}`,
         detail: `${ev.provider} · ${ev.status} · ${ev.providerEventId}${
           ev.attempts > 1 ? ` · ${ev.attempts} attempts` : ''
-        }${ev.lastError ? ` · ${ev.lastError}` : ''}`,
+        }${safeLastError ? ` · ${safeLastError}` : ''}`,
         organizationName: ev.organizationName || '—',
         status: statusTone,
         timestamp: ts.toISOString(),
@@ -391,7 +392,7 @@ export async function GET(req: Request) {
         status: ev.status,
         signatureValid: ev.signatureValid,
         attempts: ev.attempts,
-        lastError: ev.lastError,
+        lastError: scrubErrorPii(ev.lastError),
         receivedAt: ev.receivedAt.toISOString(),
         processedAt: ev.processedAt?.toISOString() ?? null,
         eventTimestamp: ev.eventTimestamp?.toISOString() ?? null,

@@ -11,6 +11,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  sanitizeErrorForLog,
 } from '../../../../lib/server/http';
 import { assertPermission, PAID_SEAT_ROLES } from '../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
     const provider = getBillingProvider();
     if (
       ctx.effectivePlan !== 'business' ||
+      ctx.organization.subscriptionStatus !== 'active' ||
       !ctx.organization.billingSubscriptionId ||
       ctx.organization.billingProvider !== provider.providerName
     ) {
@@ -94,6 +96,8 @@ export async function POST(req: Request) {
       }
 
       if (
+        lockedOrg.plan !== 'business' ||
+        lockedOrg.subscriptionStatus !== 'active' ||
         !lockedOrg.billingSubscriptionId ||
         lockedOrg.billingProvider !== provider.providerName
       ) {
@@ -147,6 +151,18 @@ export async function POST(req: Request) {
         .for('update');
       if (!lockedOrg) {
         throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+
+      if (
+        lockedOrg.billingSubscriptionId !== phase1.billingSubscriptionId ||
+        lockedOrg.subscriptionStatus !== 'active' ||
+        lockedOrg.plan !== 'business'
+      ) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Workspace subscription changed while updating seats. Please refresh and try again.'
+        );
       }
 
       const fresh = await countPaidAllocations(tx, ctx.organization.id, new Date());
@@ -215,7 +231,7 @@ export async function POST(req: Request) {
           console.error('[billing/seats] CRITICAL compensating updateSubscriptionSeats rollback failed:', {
             organizationId: ctx.organization.id,
             previousSeats: phase1.previousSeats,
-            error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+            error: sanitizeErrorForLog(rollbackErr),
           });
         }
       }

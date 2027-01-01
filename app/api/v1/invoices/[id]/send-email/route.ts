@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../../../../../../lib/calculations';
 import { getEffectivePlan, getEntitlements } from '../../../../../../lib/entitlements';
@@ -34,6 +34,7 @@ import {
   parseJsonBody,
   parseUuidParam,
   resolveAppOrigin,
+  sanitizeErrorForLog,
 } from '../../../../../../lib/server/http';
 import { utcMonth } from '../../../../../../lib/server/monthlyQuota';
 import { loadOrgLogoDataUri } from '../../../../../../lib/server/logo';
@@ -169,102 +170,12 @@ export async function POST(
     }
 
     const now = new Date();
-    const dailyLimit = getDailyEmailLimit(ctx.organization.createdAt, now);
-
-    const invoice = serializeInvoice(record.invoice, record.lineItems);
-    const pdfInvoice =
-      invoice.status === 'Draft' ? { ...invoice, status: 'Sent' as const } : invoice;
-    const profile = applyIssuerSnapshot(
-      serializeProfile(profileRow),
-      record.invoice.issuerSnapshot
-    );
-
-    // Fetch private logo so Pro/Business PDFs include the business logo
-    profile.logoBase64 = entitlements.logoOnExport
-      ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
-      : '';
-
-    const pdfBuffer = await renderInvoicePdf(pdfInvoice, profile, policyFor(ctx.effectivePlan));
-    const { code, symbol } = getInvoiceCurrency(invoice, profile);
-    const amountDue = invoice.status === 'Paid' ? 0 : Math.max(0, invoice.balanceDue);
-    const amountFormatted = formatCurrency(amountDue, code, symbol);
-    const dueDateFormatted = invoice.dueDate ? formatDate(invoice.dueDate) : '';
     const appOrigin = resolveAppOrigin(req);
-    const hostedUrl = `${appOrigin}/i/${record.invoice.publicToken}`;
     const cleanNote = sanitizePlainTextNote(input.note);
-    const safePaymentLink =
-      sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
-        rejectPrivateHosts: true,
-      }) || undefined;
 
-    // Load supporting invoice attachments: attach directly if combined <= 10 MB,
-    // otherwise include safe hosted download links in the email body.
-    const attachmentRows = await db
-      .select()
-      .from(schema.invoiceAttachments)
-      .where(
-        ctx.scoped.whereOrg(
-          schema.invoiceAttachments,
-          eq(schema.invoiceAttachments.invoiceId, record.invoice.id)
-        )
-      )
-      .orderBy(asc(schema.invoiceAttachments.createdAt));
-
-    let extraAttachments: InvoiceEmailAttachment[] = [];
-    let attachmentLinks: InvoiceEmailAttachmentLink[] = [];
-
-    if (attachmentRows.length > 0) {
-      const storage = getObjectStorage();
-      const expectedTotalBytes =
-        pdfBuffer.byteLength +
-        attachmentRows.reduce((sum, a) => sum + Math.max(0, a.sizeBytes), 0);
-
-      const buildFallbackLinks = (): InvoiceEmailAttachmentLink[] =>
-        attachmentRows.map((att) => ({
-          fileName: sanitizeAttachmentFileName(att.fileName),
-          url: `${appOrigin}/api/i/${encodeURIComponent(record.invoice.publicToken)}/attachments/${encodeURIComponent(att.id)}`,
-          sizeBytes: att.sizeBytes,
-        }));
-
-      if (expectedTotalBytes <= MAX_EMAIL_ATTACHMENTS_BYTES) {
-        const loaded: InvoiceEmailAttachment[] = [];
-        let actualTotalBytes = pdfBuffer.byteLength;
-        let loadFailed = false;
-
-        for (const att of attachmentRows) {
-          try {
-            const stored = await storage.get(att.storageKey);
-            if (!stored) {
-              loadFailed = true;
-              break;
-            }
-            actualTotalBytes += stored.body.byteLength;
-            if (actualTotalBytes > MAX_EMAIL_ATTACHMENTS_BYTES) {
-              loadFailed = true;
-              break;
-            }
-            loaded.push({
-              filename: sanitizeAttachmentFileName(att.fileName),
-              content: stored.body,
-            });
-          } catch {
-            loadFailed = true;
-            break;
-          }
-        }
-
-        if (!loadFailed && loaded.length === attachmentRows.length) {
-          extraAttachments = loaded;
-        } else {
-          attachmentLinks = buildFallbackLinks();
-        }
-      } else {
-        attachmentLinks = buildFallbackLinks();
-      }
-    }
-
-    // Atomically lock the workspace and reserve a daily warm-up slot BEFORE sending via Resend
-    // so parallel bursts cannot exceed the tiered daily cap (20/day wk1 -> 100/day -> 250/day).
+    // Atomically lock the workspace and reserve a daily warm-up slot BEFORE rendering/sending via Resend
+    // so parallel bursts cannot exceed the tiered daily cap (20/day wk1 -> 100/day -> 250/day)
+    // and PDF/metadata are rendered from the exact locked DB snapshot.
     const reservation = await db.transaction(async (tx) => {
       const txScoped = withOrgScope(ctx.organization.id, tx);
       const lockedOrg = await txScoped.lockOrgForUpdate();
@@ -272,7 +183,8 @@ export async function POST(
         throw new ApiError(404, 'not_found', 'Workspace not found.');
       }
       const lockedPlan = getEffectivePlan(lockedOrg, now);
-      if (!getEntitlements(lockedPlan).email) {
+      const lockedEntitlements = getEntitlements(lockedPlan);
+      if (!lockedEntitlements.email) {
         throw new ApiError(
           403,
           'plan_required',
@@ -300,9 +212,22 @@ export async function POST(
         );
       }
 
+      const lockedProfile = await txScoped.getDefaultProfile();
+      const lockedBusinessEmail = (lockedProfile?.email || ctx.user.email).trim().toLowerCase();
+      const lockedReplyToVerified =
+        (ctx.user.emailVerified && lockedBusinessEmail === ctx.user.email.trim().toLowerCase()) ||
+        Boolean(lockedProfile?.emailVerified);
+      if (!lockedReplyToVerified) {
+        throw new ApiError(
+          403,
+          'email_unverified',
+          `Please verify your business Reply-To email (${lockedBusinessEmail}) before sending client invoices.`,
+          { email: lockedBusinessEmail }
+        );
+      }
+
       if (lockedPlan === 'business') {
         const lockedDualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
-        const lockedProfile = await txScoped.getDefaultProfile();
         const lockedDefaultCurrency = (lockedProfile?.defaultCurrency || 'USD')
           .trim()
           .toUpperCase();
@@ -361,6 +286,32 @@ export async function POST(
         );
       }
 
+      const attachmentRows = await tx
+        .select()
+        .from(schema.invoiceAttachments)
+        .where(
+          txScoped.whereOrg(
+            schema.invoiceAttachments,
+            eq(schema.invoiceAttachments.invoiceId, lockedRecord.invoice.id)
+          )
+        )
+        .orderBy(asc(schema.invoiceAttachments.createdAt));
+
+      let clientHubStatementToken: string | null = null;
+      if (lockedEntitlements.clientHub && lockedRecord.invoice.clientId) {
+        const [cRow] = await tx
+          .select({ statementToken: schema.clients.statementToken })
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, ctx.organization.id),
+              eq(schema.clients.id, lockedRecord.invoice.clientId)
+            )
+          )
+          .limit(1);
+        clientHubStatementToken = cRow?.statementToken ?? null;
+      }
+
       const [inserted] = await tx
         .insert(schema.invoiceDeliveries)
         .values({
@@ -377,32 +328,140 @@ export async function POST(
         })
         .returning();
 
-      return { delivery: inserted, sentTodayAfterReserve: sentToday + 1 };
+      return {
+        delivery: inserted,
+        dailyLimit: effectiveDailyLimit,
+        sentTodayAfterReserve: sentToday + 1,
+        lockedRecord,
+        lockedProfile,
+        lockedPlan,
+        lockedEntitlements,
+        lockedOrgName: lockedOrg.name,
+        businessEmail: lockedBusinessEmail,
+        reservedUpdatedAt: lockedRecord.invoice.updatedAt,
+        attachmentRows,
+        clientHubStatementToken,
+      };
     });
 
-    let clientHubUrl: string | undefined;
-    if (entitlements.clientHub && record.invoice.clientId) {
-      const [cRow] = await db
-        .select({ statementToken: schema.clients.statementToken })
-        .from(schema.clients)
+    const refundReservedDelivery = async () => {
+      await db
+        .delete(schema.invoiceDeliveries)
         .where(
           and(
-            eq(schema.clients.organizationId, ctx.organization.id),
-            eq(schema.clients.id, record.invoice.clientId)
+            eq(schema.invoiceDeliveries.organizationId, ctx.organization.id),
+            eq(schema.invoiceDeliveries.id, reservation.delivery.id)
           )
         )
-        .limit(1);
-      if (cRow?.statementToken) {
-        clientHubUrl = `${appOrigin}/s/${encodeURIComponent(cRow.statementToken)}`;
+        .catch((cleanupErr) => {
+          console.error(
+            '[send-email] failed to refund reserved delivery row:',
+            sanitizeErrorForLog(cleanupErr)
+          );
+        });
+    };
+
+    const lockedInvoiceRow = reservation.lockedRecord.invoice;
+    const invoice = serializeInvoice(
+      lockedInvoiceRow,
+      reservation.lockedRecord.lineItems
+    );
+    const pdfInvoice =
+      invoice.status === 'Draft' ? { ...invoice, status: 'Sent' as const } : invoice;
+    const profile = applyIssuerSnapshot(
+      serializeProfile(reservation.lockedProfile),
+      lockedInvoiceRow.issuerSnapshot
+    );
+    const { code, symbol } = getInvoiceCurrency(invoice, profile);
+    const amountDue = invoice.status === 'Paid' ? 0 : Math.max(0, invoice.balanceDue);
+    const amountFormatted = formatCurrency(amountDue, code, symbol);
+    const dueDateFormatted = invoice.dueDate ? formatDate(invoice.dueDate) : '';
+    const hostedUrl = `${appOrigin}/i/${lockedInvoiceRow.publicToken}`;
+    const safePaymentLink =
+      sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
+        rejectPrivateHosts: true,
+      }) || undefined;
+    const clientHubUrl = reservation.clientHubStatementToken
+      ? `${appOrigin}/s/${encodeURIComponent(reservation.clientHubStatementToken)}`
+      : undefined;
+
+    let pdfBuffer: Buffer;
+    let extraAttachments: InvoiceEmailAttachment[] = [];
+    let attachmentLinks: InvoiceEmailAttachmentLink[] = [];
+    try {
+      // Fetch private logo so Pro/Business PDFs include the business logo
+      profile.logoBase64 = reservation.lockedEntitlements.logoOnExport
+        ? await loadOrgLogoDataUri(reservation.lockedProfile?.logoStorageKey)
+        : '';
+
+      pdfBuffer = await renderInvoicePdf(
+        pdfInvoice,
+        profile,
+        policyFor(reservation.lockedPlan)
+      );
+
+      // Load supporting invoice attachments: attach directly if combined <= 10 MB,
+      // otherwise include safe hosted download links in the email body.
+      if (reservation.attachmentRows.length > 0) {
+        const storage = getObjectStorage();
+        const expectedTotalBytes =
+          pdfBuffer.byteLength +
+          reservation.attachmentRows.reduce((sum, a) => sum + Math.max(0, a.sizeBytes), 0);
+
+        const buildFallbackLinks = (): InvoiceEmailAttachmentLink[] =>
+          reservation.attachmentRows.map((att) => ({
+            fileName: sanitizeAttachmentFileName(att.fileName),
+            url: `${appOrigin}/api/i/${encodeURIComponent(lockedInvoiceRow.publicToken)}/attachments/${encodeURIComponent(att.id)}`,
+            sizeBytes: att.sizeBytes,
+          }));
+
+        if (expectedTotalBytes <= MAX_EMAIL_ATTACHMENTS_BYTES) {
+          const loaded: InvoiceEmailAttachment[] = [];
+          let actualTotalBytes = pdfBuffer.byteLength;
+          let loadFailed = false;
+
+          for (const att of reservation.attachmentRows) {
+            try {
+              const stored = await storage.get(att.storageKey);
+              if (!stored) {
+                loadFailed = true;
+                break;
+              }
+              actualTotalBytes += stored.body.byteLength;
+              if (actualTotalBytes > MAX_EMAIL_ATTACHMENTS_BYTES) {
+                loadFailed = true;
+                break;
+              }
+              loaded.push({
+                filename: sanitizeAttachmentFileName(att.fileName),
+                content: stored.body,
+              });
+            } catch {
+              loadFailed = true;
+              break;
+            }
+          }
+
+          if (!loadFailed && loaded.length === reservation.attachmentRows.length) {
+            extraAttachments = loaded;
+          } else {
+            attachmentLinks = buildFallbackLinks();
+          }
+        } else {
+          attachmentLinks = buildFallbackLinks();
+        }
       }
+    } catch (prepErr) {
+      await refundReservedDelivery();
+      throw prepErr;
     }
 
     let providerMessageId: string | null;
     try {
       const sent = await sendInvoiceEmail({
         to: input.to,
-        replyTo: businessEmail,
-        businessName: profile.name || ctx.organization.name || 'EgretBill User',
+        replyTo: reservation.businessEmail,
+        businessName: profile.name || reservation.lockedOrgName || 'EgretBill User',
         invoiceNumber: invoice.invoiceNumber,
         documentType: invoice.documentType ?? 'invoice',
         amountFormatted,
@@ -419,21 +478,11 @@ export async function POST(
       providerMessageId = sent.id;
     } catch (sendErr) {
       // Refund the reserved daily slot cleanly if Resend fails
-      await db
-        .delete(schema.invoiceDeliveries)
-        .where(
-          and(
-            eq(schema.invoiceDeliveries.organizationId, ctx.organization.id),
-            eq(schema.invoiceDeliveries.id, reservation.delivery.id)
-          )
-        )
-        .catch((cleanupErr) => {
-          console.error('[send-email] failed to refund reserved delivery row:', cleanupErr);
-        });
+      await refundReservedDelivery();
       if (sendErr instanceof ApiError) {
         throw sendErr;
       }
-      console.error('[send-email] delivery failed:', sendErr);
+      console.error('[send-email] delivery failed:', sanitizeErrorForLog(sendErr));
       throw new ApiError(
         502,
         'email_delivery_failed' as ApiErrorCode,
@@ -443,10 +492,16 @@ export async function POST(
 
     const month = utcMonth(now);
 
-    let delivery: typeof schema.invoiceDeliveries.$inferSelect | undefined;
+    let finalizeResult: {
+      delivery: typeof schema.invoiceDeliveries.$inferSelect | undefined;
+      promotionAborted: 'voided' | 'dual_approval' | null;
+      promotionAbortedReason: string | null;
+      newStatus: string;
+    };
     try {
-      const [updatedDelivery] = await db.transaction(async (tx) => {
-        const updated = await tx
+      finalizeResult = await db.transaction(async (tx) => {
+        const txScoped = withOrgScope(ctx.organization.id, tx);
+        const [updatedDelivery] = await tx
           .update(schema.invoiceDeliveries)
           .set({
             providerMessageId,
@@ -460,20 +515,104 @@ export async function POST(
           )
           .returning();
 
-        // Update invoice status Draft -> Sent and record sentAt
-        await tx
-          .update(schema.invoices)
-          .set({
-            ...(record.invoice.status === 'Draft' ? { status: 'Sent' as const } : {}),
-            sentAt: now,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(schema.invoices.id, record.invoice.id),
-              eq(schema.invoices.organizationId, ctx.organization.id)
-            )
-          );
+        // Lock org -> invoice FOR UPDATE to verify state wasn't voided or modified mid-flight
+        const lockedOrg = await txScoped.lockOrgForUpdate();
+        const freshRecord = await txScoped.getInvoiceWithItems(lockedInvoiceRow.id, {
+          forUpdate: true,
+        });
+
+        let promotionAborted: 'voided' | 'dual_approval' | null = null;
+        let promotionAbortedReason: string | null = null;
+        let finalStatus: string = freshRecord?.invoice.status ?? lockedInvoiceRow.status;
+
+        if (
+          !freshRecord ||
+          freshRecord.invoice.voidedAt ||
+          freshRecord.invoice.status === 'Cancelled'
+        ) {
+          promotionAborted = 'voided';
+          promotionAbortedReason =
+            'Invoice was voided or cancelled while the email was sending.';
+        } else {
+          const modifiedMidFlight =
+            freshRecord.invoice.updatedAt.getTime() !==
+            reservation.reservedUpdatedAt.getTime();
+          let dualApprovalOk = true;
+          if (modifiedMidFlight && freshRecord.invoice.status === 'Draft') {
+            const finalizePlan = getEffectivePlan(lockedOrg ?? ctx.organization, now);
+            if (finalizePlan === 'business') {
+              const finalizeDualPolicy = parseDualApprovalPolicy(
+                (lockedOrg ?? ctx.organization).metadata
+              );
+              const finalizeProfile = await txScoped.getDefaultProfile();
+              const finalizeDefaultCurrency = (
+                finalizeProfile?.defaultCurrency || 'USD'
+              )
+                .trim()
+                .toUpperCase();
+              const finalizeSourceQuoteTotalMu =
+                await resolveSourceQuoteGrandTotalMu(
+                  tx,
+                  ctx.organization.id,
+                  freshRecord.invoice
+                );
+              if (
+                requiresDualApproval(
+                  finalizeDualPolicy,
+                  freshRecord.invoice.grandTotalMu,
+                  freshRecord.invoice.issuerSnapshot?.documentType,
+                  freshRecord.invoice.currencyCode,
+                  finalizeDefaultCurrency,
+                  finalizeSourceQuoteTotalMu
+                )
+              ) {
+                const latestApprovals = await getLatestInvoiceApprovals(
+                  tx,
+                  ctx.organization.id,
+                  [freshRecord.invoice.id]
+                );
+                const check = checkDualApprovalForSend({
+                  policy: finalizeDualPolicy,
+                  invoice: freshRecord.invoice,
+                  defaultCurrencyCode: finalizeDefaultCurrency,
+                  lineItems: freshRecord.lineItems,
+                  latestApproval: latestApprovals.get(freshRecord.invoice.id),
+                  sourceQuoteGrandTotalMu: finalizeSourceQuoteTotalMu,
+                });
+                if (!check.ok) {
+                  dualApprovalOk = false;
+                  promotionAborted = 'dual_approval';
+                  promotionAbortedReason = check.reason;
+                }
+              }
+            }
+          }
+
+          if (dualApprovalOk) {
+            const nextStatus =
+              freshRecord.invoice.status === 'Draft'
+                ? 'Sent'
+                : freshRecord.invoice.status;
+            await tx
+              .update(schema.invoices)
+              .set({
+                ...(freshRecord.invoice.status === 'Draft'
+                  ? { status: 'Sent' as const }
+                  : {}),
+                sentAt: now,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(schema.invoices.id, freshRecord.invoice.id),
+                  eq(schema.invoices.organizationId, ctx.organization.id),
+                  isNull(schema.invoices.voidedAt),
+                  ne(schema.invoices.status, 'Cancelled')
+                )
+              );
+            finalStatus = nextStatus;
+          }
+        }
 
         // Increment monthly emailsSentCount
         await tx
@@ -501,40 +640,64 @@ export async function POST(
             actorRole: ctx.role,
             action: 'invoice.sent_email',
             entityType: 'invoice',
-            entityId: record.invoice.id,
+            entityId: lockedInvoiceRow.id,
             diff: {
-              invoiceNumber: record.invoice.invoiceNumber,
+              invoiceNumber: lockedInvoiceRow.invoiceNumber,
               channel: 'email',
-              previousStatus: record.invoice.status,
-              nextStatus:
-                record.invoice.status === 'Draft' ? 'Sent' : record.invoice.status,
+              previousStatus: lockedInvoiceRow.status,
+              nextStatus: finalStatus,
+              ...(promotionAborted ? { promotionAborted } : {}),
             },
             req,
           },
           tx
         );
 
-        return updated;
+        return {
+          delivery: updatedDelivery,
+          promotionAborted,
+          promotionAbortedReason,
+          newStatus: finalStatus,
+        };
       });
-      delivery = updatedDelivery;
     } catch (finalizeErr) {
       // Email already sent: do NOT delete invoiceDeliveries row; log for reconciliation.
       console.error('[send-email] critical_reconciliation_needed: email sent but DB finalize failed', {
         organizationId: ctx.organization.id,
-        invoiceId: record.invoice.id,
+        invoiceId: lockedInvoiceRow.id,
         deliveryId: reservation.delivery.id,
         providerMessageId,
-        error: finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr),
+        error: sanitizeErrorForLog(finalizeErr),
       });
       throw finalizeErr;
     }
 
-    const finalDelivery = delivery ?? reservation.delivery;
+    if (finalizeResult.promotionAborted === 'voided') {
+      throw new ApiError(
+        409,
+        'already_voided',
+        finalizeResult.promotionAbortedReason ||
+          'Invoice was voided or cancelled while the email was sending.'
+      );
+    }
+    if (finalizeResult.promotionAborted === 'dual_approval') {
+      throw new ApiError(
+        403,
+        'forbidden',
+        finalizeResult.promotionAbortedReason ||
+          'Invoice was modified mid-flight and requires Dual Approval before sending.'
+      );
+    }
+
+    const finalDelivery = finalizeResult.delivery ?? reservation.delivery;
 
     return jsonNoStore({
       ok: true,
       hostedUrl,
-      dailyRemaining: Math.max(0, dailyLimit - reservation.sentTodayAfterReserve),
+      dailyRemaining: Math.max(
+        0,
+        reservation.dailyLimit - reservation.sentTodayAfterReserve
+      ),
       delivery: {
         id: finalDelivery.id,
         channel: finalDelivery.channel,
@@ -543,7 +706,7 @@ export async function POST(
         note: finalDelivery.note,
         createdAt: finalDelivery.createdAt.toISOString(),
       },
-      newStatus: record.invoice.status === 'Draft' ? 'Sent' : record.invoice.status,
+      newStatus: finalizeResult.newStatus,
     });
   } catch (err) {
     return handleApiError(err);

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../../../../../lib/calculations';
 import { serializeInvoicesCsvByFormat, type CsvExportFormat } from '../../../../../lib/csvExport';
@@ -31,6 +31,7 @@ import {
   jsonNoStore,
   parseJsonBody,
   resolveAppOrigin,
+  sanitizeErrorForLog,
 } from '../../../../../lib/server/http';
 import { utcMonth } from '../../../../../lib/server/monthlyQuota';
 import {
@@ -703,6 +704,7 @@ export async function POST(req: Request) {
         Awaited<ReturnType<ReturnType<typeof withOrgScope>['getInvoiceWithItems']>>
       >;
       let lockedRecipient: string;
+      let reservedUpdatedAt: Date;
       try {
         const reserved = await db.transaction(async (tx) => {
           const txScoped = withOrgScope(ctx.organization.id, tx);
@@ -797,11 +799,13 @@ export async function POST(req: Request) {
             deliveryId: inserted.id,
             freshRecord,
             freshRecipient,
+            reservedUpdatedAt: freshRecord.invoice.updatedAt,
           };
         });
         deliveryId = reserved.deliveryId;
         lockedRow = reserved.freshRecord;
         lockedRecipient = reserved.freshRecipient;
+        reservedUpdatedAt = reserved.reservedUpdatedAt;
       } catch (reserveErr) {
         failed.push({
           id,
@@ -898,7 +902,8 @@ export async function POST(req: Request) {
       }
 
       try {
-        await db.transaction(async (tx) => {
+        const finalizeOutcome = await db.transaction(async (tx) => {
+          const txScoped = withOrgScope(ctx.organization.id, tx);
           await tx
             .update(schema.invoiceDeliveries)
             .set({ providerMessageId: sent.id, updatedAt: new Date() })
@@ -909,19 +914,93 @@ export async function POST(req: Request) {
               )
             );
 
-          await tx
-            .update(schema.invoices)
-            .set({
-              ...(row.status === 'Draft' ? { status: 'Sent' as const } : {}),
-              sentAt: now,
-              updatedAt: now,
-            })
-            .where(
-              and(
-                eq(schema.invoices.id, row.id),
-                eq(schema.invoices.organizationId, ctx.organization.id)
-              )
-            );
+          const lockedOrg = await txScoped.lockOrgForUpdate();
+          const freshRecord = await txScoped.getInvoiceWithItems(lockedRow.invoice.id, {
+            forUpdate: true,
+          });
+
+          let promotionAborted: 'voided_or_cancelled' | 'dual_approval_required' | null =
+            null;
+          let finalStatus: string = freshRecord?.invoice.status ?? lockedRow.invoice.status;
+
+          if (
+            !freshRecord ||
+            freshRecord.invoice.voidedAt ||
+            freshRecord.invoice.status === 'Cancelled'
+          ) {
+            promotionAborted = 'voided_or_cancelled';
+          } else {
+            const modifiedMidFlight =
+              freshRecord.invoice.updatedAt.getTime() !== reservedUpdatedAt.getTime();
+            let dualApprovalOk = true;
+            if (modifiedMidFlight && freshRecord.invoice.status === 'Draft') {
+              const finalizePlan = getEffectivePlan(lockedOrg ?? ctx.organization, now);
+              if (finalizePlan === 'business') {
+                const finalizeDualPolicy = parseDualApprovalPolicy(
+                  (lockedOrg ?? ctx.organization).metadata
+                );
+                const finalizeSourceQuoteTotalMu =
+                  await resolveSourceQuoteGrandTotalMu(
+                    tx,
+                    ctx.organization.id,
+                    freshRecord.invoice
+                  );
+                if (
+                  requiresDualApproval(
+                    finalizeDualPolicy,
+                    freshRecord.invoice.grandTotalMu,
+                    freshRecord.invoice.issuerSnapshot?.documentType,
+                    freshRecord.invoice.currencyCode,
+                    defaultCurrencyCode,
+                    finalizeSourceQuoteTotalMu
+                  )
+                ) {
+                  const freshApprovals = await getLatestInvoiceApprovals(
+                    tx,
+                    ctx.organization.id,
+                    [freshRecord.invoice.id]
+                  );
+                  const approvalCheck = checkDualApprovalForSend({
+                    policy: finalizeDualPolicy,
+                    invoice: freshRecord.invoice,
+                    defaultCurrencyCode,
+                    lineItems: freshRecord.lineItems,
+                    latestApproval: freshApprovals.get(freshRecord.invoice.id),
+                    sourceQuoteGrandTotalMu: finalizeSourceQuoteTotalMu,
+                  });
+                  if (!approvalCheck.ok) {
+                    dualApprovalOk = false;
+                    promotionAborted = 'dual_approval_required';
+                  }
+                }
+              }
+            }
+
+            if (dualApprovalOk) {
+              const nextStatus =
+                freshRecord.invoice.status === 'Draft'
+                  ? 'Sent'
+                  : freshRecord.invoice.status;
+              await tx
+                .update(schema.invoices)
+                .set({
+                  ...(freshRecord.invoice.status === 'Draft'
+                    ? { status: 'Sent' as const }
+                    : {}),
+                  sentAt: now,
+                  updatedAt: now,
+                })
+                .where(
+                  and(
+                    eq(schema.invoices.id, freshRecord.invoice.id),
+                    eq(schema.invoices.organizationId, ctx.organization.id),
+                    isNull(schema.invoices.voidedAt),
+                    ne(schema.invoices.status, 'Cancelled')
+                  )
+                );
+              finalStatus = nextStatus;
+            }
+          }
 
           await tx
             .insert(schema.usageMonthly)
@@ -948,29 +1027,36 @@ export async function POST(req: Request) {
               actorRole: ctx.role,
               action: 'invoice.batch_sent_email',
               entityType: 'invoice',
-              entityId: row.id,
+              entityId: lockedRow.invoice.id,
               diff: {
-                invoiceNumber: row.invoiceNumber,
-                previousStatus: row.status,
-                nextStatus: row.status === 'Draft' ? 'Sent' : row.status,
+                invoiceNumber: lockedRow.invoice.invoiceNumber,
+                previousStatus: lockedRow.invoice.status,
+                nextStatus: finalStatus,
+                ...(promotionAborted ? { promotionAborted } : {}),
               },
               req,
             },
             tx
           );
+
+          return { promotionAborted };
         });
 
-        succeeded.push(id);
+        if (finalizeOutcome.promotionAborted) {
+          failed.push({ id, reason: finalizeOutcome.promotionAborted });
+        } else {
+          succeeded.push(id);
+        }
       } catch (finalizeErr) {
         // Email already left Resend: preserve reserved invoiceDeliveries row for reconciliation/webhook tracking.
         console.error(
           '[batch] critical_reconciliation_needed: email sent but DB finalize failed',
           {
             organizationId: ctx.organization.id,
-            invoiceId: row.id,
+            invoiceId: lockedRow.invoice.id,
             deliveryId,
             providerMessageId: sent.id,
-            error: finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr),
+            error: sanitizeErrorForLog(finalizeErr),
           }
         );
         failed.push({ id, reason: 'finalize_failed' });

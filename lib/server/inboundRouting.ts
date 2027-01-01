@@ -242,11 +242,7 @@ function isStrictInboundRuntime(): boolean {
 }
 
 function getInboundRoutingSecret(): string {
-  const secret =
-    process.env.INBOUND_ROUTING_SECRET?.trim() ||
-    process.env.RESEND_WEBHOOK_SECRET?.trim() ||
-    process.env.BETTER_AUTH_SECRET?.trim() ||
-    process.env.IP_HASH_PEPPER?.trim();
+  const secret = process.env.INBOUND_ROUTING_SECRET?.trim();
 
   if (isStrictInboundRuntime()) {
     if (!secret || secret.length < 16) {
@@ -257,10 +253,14 @@ function getInboundRoutingSecret(): string {
     return secret;
   }
 
-  if (secret) return secret;
+  if (secret && secret.length >= 16) return secret;
 
-  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
-    return 'egretbill-dev-inbound';
+  if (
+    process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
+    !process.env.VERCEL_ENV
+  ) {
+    return secret || 'egretbill-dev-inbound';
   }
 
   if (!ephemeralDevInboundSecret) {
@@ -786,7 +786,10 @@ export async function handleArInboundEmailReply(
     if (thread) {
       const keepDisputed = thread.status === 'disputed';
       const keepClosedUnverified =
-        !canAutoPause && (thread.status === 'resolved' || thread.status === 'ignored');
+        !canAutoPause &&
+        (thread.status === 'resolved' ||
+          thread.status === 'ignored' ||
+          thread.status === 'snoozed');
       const nextStatus = keepDisputed
         ? 'disputed'
         : keepClosedUnverified

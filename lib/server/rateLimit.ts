@@ -1,5 +1,5 @@
 import { Redis } from '@upstash/redis';
-import { ApiError } from './http';
+import { ApiError, sanitizeErrorForLog } from './http';
 import { clientIp, dailyIpHash } from './ip';
 
 export interface RateLimitStore {
@@ -74,8 +74,12 @@ export class MemoryRateLimitStore implements RateLimitStore {
     }
 
     this.pruneIfLarge(nowMs);
-    if (!this.buckets.has(key) && this.buckets.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
-      return { count: Number.MAX_SAFE_INTEGER, retryAfterSeconds: windowSeconds };
+    if (!this.buckets.has(key)) {
+      while (this.buckets.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
+        const oldest = this.buckets.keys().next().value;
+        if (oldest === undefined) break;
+        this.buckets.delete(oldest);
+      }
     }
 
     const expiresAt = nowMs + windowSeconds * 1000;
@@ -104,7 +108,7 @@ function recordRateLimitFallback(op: 'enforceRateLimit' | 'claimOnce', err: unkn
       event: 'rate_limit_redis_fallback',
       op,
       fallbackCount: rateLimitFallbackCount,
-      error: err instanceof Error ? err.message : String(err),
+      error: sanitizeErrorForLog(err),
     });
   }
 }

@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { policyFor, renderInvoicePdf } from '../../../../lib/pdf/render';
 import { loadPublicInvoiceByToken } from '../../../../lib/server/delivery';
-import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { handleApiError, jsonNoStore, sanitizeErrorForLog } from '../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import { safeFileName } from '../../../../lib/server/renderRequest';
 
@@ -21,6 +22,16 @@ export async function GET(
     });
 
     const { token } = await context.params;
+    if (!token || token.length < 16 || token.length > 120) {
+      return jsonNoStore({ error: 'not_found', message: 'Invoice link not found.' }, 404);
+    }
+    const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 24);
+    await enforceRateLimit({
+      key: `pubpdf:tok:${tokenHash}`,
+      limit: 30,
+      windowSeconds: 300,
+      req,
+    });
     const bundle = await loadPublicInvoiceByToken(token);
     if (!bundle) {
       return jsonNoStore({ error: 'not_found', message: 'Invoice link not found.' }, 404);
@@ -67,7 +78,7 @@ export async function GET(
     if (err instanceof Error && err.name === 'ApiError') {
       return handleApiError(err);
     }
-    console.error('[public-pdf] render error:', err);
+    console.error('[public-pdf] render error:', sanitizeErrorForLog(err));
     return jsonNoStore(
       { error: 'server_error', message: 'Could not generate invoice PDF.' },
       500

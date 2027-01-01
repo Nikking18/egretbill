@@ -143,31 +143,83 @@ export async function resolveSourceQuoteGrandTotalMu(
   const pd = invoice.issuerSnapshot?.progressDraw as
     | (schema.ProgressDrawMeta & { sourceQuoteGrandTotalMu?: unknown })
     | undefined;
-  if (!pd) {
-    return null;
-  }
-  if (
-    typeof pd.sourceQuoteGrandTotalMu === 'number' &&
-    Number.isFinite(pd.sourceQuoteGrandTotalMu) &&
-    pd.sourceQuoteGrandTotalMu > 0
-  ) {
-    return Math.round(pd.sourceQuoteGrandTotalMu);
-  }
-  const sourceId = pd.sourceQuoteId || invoice.convertedFromId;
-  if (!sourceId) {
-    return null;
-  }
-  const [row] = await executor
-    .select({ grandTotalMu: schema.invoices.grandTotalMu })
-    .from(schema.invoices)
-    .where(
-      and(
-        eq(schema.invoices.organizationId, organizationId),
-        eq(schema.invoices.id, sourceId)
+  if (pd) {
+    if (
+      typeof pd.sourceQuoteGrandTotalMu === 'number' &&
+      Number.isFinite(pd.sourceQuoteGrandTotalMu) &&
+      pd.sourceQuoteGrandTotalMu > 0
+    ) {
+      return Math.round(pd.sourceQuoteGrandTotalMu);
+    }
+    const sourceId = pd.sourceQuoteId || invoice.convertedFromId;
+    if (!sourceId) {
+      return null;
+    }
+    const [row] = await executor
+      .select({ grandTotalMu: schema.invoices.grandTotalMu })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          eq(schema.invoices.id, sourceId)
+        )
       )
-    )
-    .limit(1);
-  return row?.grandTotalMu ?? null;
+      .limit(1);
+    return row?.grandTotalMu ?? null;
+  }
+
+  if (invoice.issuerSnapshot?.isChangeOrder !== true || !invoice.convertedFromId) {
+    return null;
+  }
+
+  const visited = new Set<string>();
+  let currentId: string | null = invoice.convertedFromId;
+  let maxGrandTotalMu: number | null = null;
+
+  for (let depth = 0; depth < 10 && currentId; depth += 1) {
+    if (visited.has(currentId)) break;
+    visited.add(currentId);
+
+    const [row] = await executor
+      .select({
+        grandTotalMu: schema.invoices.grandTotalMu,
+        convertedFromId: schema.invoices.convertedFromId,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
+      })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          eq(schema.invoices.id, currentId)
+        )
+      )
+      .limit(1);
+
+    if (!row) break;
+    maxGrandTotalMu =
+      maxGrandTotalMu === null
+        ? row.grandTotalMu
+        : Math.max(maxGrandTotalMu, row.grandTotalMu);
+
+    const parentPd = row.issuerSnapshot?.progressDraw as
+      | (schema.ProgressDrawMeta & { sourceQuoteGrandTotalMu?: unknown })
+      | undefined;
+    if (
+      parentPd &&
+      typeof parentPd.sourceQuoteGrandTotalMu === 'number' &&
+      Number.isFinite(parentPd.sourceQuoteGrandTotalMu) &&
+      parentPd.sourceQuoteGrandTotalMu > 0
+    ) {
+      maxGrandTotalMu = Math.max(
+        maxGrandTotalMu,
+        Math.round(parentPd.sourceQuoteGrandTotalMu)
+      );
+    }
+
+    currentId = parentPd?.sourceQuoteId || row.convertedFromId || null;
+  }
+
+  return maxGrandTotalMu;
 }
 
 export async function getInvoiceMaterialEditorUserIds(
@@ -188,11 +240,13 @@ export async function getInvoiceMaterialEditorUserIds(
         eq(schema.auditLogs.entityType, 'invoice'),
         eq(schema.auditLogs.entityId, invoiceId),
         inArray(schema.auditLogs.action, [
-          'invoice.approved',
           'invoice.created',
           'invoice.updated',
           'invoice.attachment_added',
           'invoice.attachment_removed',
+          'autopilot.draft_approved',
+          'estimate.converted',
+          'estimate.progress_draw_created',
         ])
       )
     )
@@ -200,13 +254,55 @@ export async function getInvoiceMaterialEditorUserIds(
 
   const editors = new Set<string>();
   for (const row of rows) {
-    if (row.action === 'invoice.approved') {
-      break;
-    }
-    if (!isNonMaterialStatusOrPaymentAuditRow(row) && row.actorUserId) {
-      editors.add(row.actorUserId);
+    if (!isNonMaterialStatusOrPaymentAuditRow(row)) {
+      if (row.actorUserId) {
+        editors.add(row.actorUserId);
+      }
+      if (row.diffJson && typeof row.diffJson === 'object' && !Array.isArray(row.diffJson)) {
+        const diff = row.diffJson as Record<string, unknown>;
+        if (typeof diff.originalAuthorUserId === 'string' && diff.originalAuthorUserId.trim()) {
+          editors.add(diff.originalAuthorUserId.trim());
+        }
+        if (
+          typeof diff.sourceQuoteAuthorUserId === 'string' &&
+          diff.sourceQuoteAuthorUserId.trim()
+        ) {
+          editors.add(diff.sourceQuoteAuthorUserId.trim());
+        }
+      }
     }
   }
+
+  // Also attribute source quote creator for converted / progress-draw invoices (non-Change Order)
+  const [invRow] = await executor
+    .select({
+      convertedFromId: schema.invoices.convertedFromId,
+      issuerSnapshot: schema.invoices.issuerSnapshot,
+    })
+    .from(schema.invoices)
+    .where(
+      and(
+        eq(schema.invoices.organizationId, organizationId),
+        eq(schema.invoices.id, invoiceId)
+      )
+    )
+    .limit(1);
+  if (invRow?.convertedFromId && invRow.issuerSnapshot?.isChangeOrder !== true) {
+    const [sourceRow] = await executor
+      .select({ createdByUserId: schema.invoices.createdByUserId })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.organizationId, organizationId),
+          eq(schema.invoices.id, invRow.convertedFromId)
+        )
+      )
+      .limit(1);
+    if (sourceRow?.createdByUserId) {
+      editors.add(sourceRow.createdByUserId);
+    }
+  }
+
   return editors;
 }
 
@@ -227,14 +323,29 @@ export async function getLatestInvoiceEditorUserId(
         eq(schema.auditLogs.organizationId, organizationId),
         eq(schema.auditLogs.entityType, 'invoice'),
         eq(schema.auditLogs.entityId, invoiceId),
-        inArray(schema.auditLogs.action, ['invoice.created', 'invoice.updated'])
+        inArray(schema.auditLogs.action, [
+          'invoice.created',
+          'invoice.updated',
+          'autopilot.draft_approved',
+          'estimate.converted',
+          'estimate.progress_draw_created',
+        ])
       )
     )
     .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id));
 
   for (const row of rows) {
     if (!isNonMaterialStatusOrPaymentAuditRow(row)) {
-      return row.actorUserId ?? null;
+      if (row.actorUserId) {
+        return row.actorUserId;
+      }
+      if (row.diffJson && typeof row.diffJson === 'object' && !Array.isArray(row.diffJson)) {
+        const diff = row.diffJson as Record<string, unknown>;
+        if (typeof diff.originalAuthorUserId === 'string' && diff.originalAuthorUserId.trim()) {
+          return diff.originalAuthorUserId.trim();
+        }
+      }
+      return null;
     }
   }
   return null;

@@ -1262,7 +1262,10 @@ describe('Phase 2 Security Convergence Regression Suite', () => {
       const freeMsgRes = await HUB_MESSAGE_POST(
         new Request(`http://localhost:3000/api/s/${stmtToken}/message`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            origin: 'http://localhost:3000',
+            'content-type': 'application/json',
+          },
           body: JSON.stringify({
             senderName: 'Client',
             senderEmail: 'portal@client.test',

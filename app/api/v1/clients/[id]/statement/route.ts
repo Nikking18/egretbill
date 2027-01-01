@@ -41,6 +41,12 @@ export async function GET(req: Request, context: RouteContext) {
         'Client Statements are included in Pro and Business plans. Upgrade to view and share payable client statements.'
       );
     }
+    await enforceRateLimit({
+      key: `stmt-read:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validClientId = parseUuidParam(id);

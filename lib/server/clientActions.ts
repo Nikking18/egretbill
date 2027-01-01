@@ -19,17 +19,17 @@ const DEFAULT_ACTION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const DEFAULT_STATEMENT_ACTION_TTL_SECONDS = 24 * 60 * 60; // 24 hours
 
 function getActionSigningSecret(): string {
-  const secret =
-    process.env.CLIENT_ACTION_SIGNING_SECRET?.trim() ||
-    process.env.RESEND_WEBHOOK_SECRET?.trim() ||
-    process.env.BETTER_AUTH_SECRET?.trim() ||
-    process.env.IP_HASH_PEPPER?.trim();
+  const secret = process.env.CLIENT_ACTION_SIGNING_SECRET?.trim();
 
   if (secret && secret.length >= 16) {
     return secret;
   }
 
-  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+  if (
+    process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
+    !process.env.VERCEL_ENV
+  ) {
     return secret || 'egretbill-test-client-action-secret';
   }
 
@@ -41,7 +41,7 @@ function getActionSigningSecret(): string {
   }
 
   throw new Error(
-    'Client action signing secret (CLIENT_ACTION_SIGNING_SECRET, RESEND_WEBHOOK_SECRET, BETTER_AUTH_SECRET, or IP_HASH_PEPPER) must be configured with at least 16 characters.'
+    'CLIENT_ACTION_SIGNING_SECRET must be configured with at least 16 characters.'
   );
 }
 

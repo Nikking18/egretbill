@@ -237,9 +237,32 @@ export async function POST(
         dueDate?: string | null;
         notes?: string | null;
         isChangeOrder?: boolean;
+        authorUserId?: string | null;
       };
       const isChangeOrder =
         draft.sourceChannel === 'change_order' || extracted?.isChangeOrder === true;
+
+      let originalAuthorUserId =
+        typeof extracted.authorUserId === 'string' && extracted.authorUserId.trim()
+          ? extracted.authorUserId.trim()
+          : null;
+      if (!originalAuthorUserId) {
+        const [draftAudit] = await tx
+          .select({ actorUserId: schema.auditLogs.actorUserId })
+          .from(schema.auditLogs)
+          .where(
+            and(
+              eq(schema.auditLogs.organizationId, ctx.organization.id),
+              eq(schema.auditLogs.entityType, 'inbound_draft'),
+              eq(schema.auditLogs.entityId, draft.id),
+              eq(schema.auditLogs.actorType, 'user')
+            )
+          )
+          .limit(1);
+        if (draftAudit?.actorUserId) {
+          originalAuthorUserId = draftAudit.actorUserId;
+        }
+      }
 
       const rawRecipient = input.recipientEmail || extracted.clientEmail || '';
       const validRecipient = normalizeSingleRecipientEmail(rawRecipient);
@@ -509,11 +532,39 @@ export async function POST(
           action: 'autopilot.draft_approved',
           entityType: 'invoice',
           entityId: newInvoice.id,
-          diff: { draftId: draft.id, invoiceNumber: newInvoice.invoiceNumber, grandTotalMu },
+          diff: {
+            draftId: draft.id,
+            invoiceNumber: newInvoice.invoiceNumber,
+            grandTotalMu,
+            ...(originalAuthorUserId ? { originalAuthorUserId } : {}),
+          },
           req,
         },
         tx
       );
+
+      if (originalAuthorUserId && originalAuthorUserId !== ctx.user.id) {
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: originalAuthorUserId,
+            actorType: 'user',
+            actorRole: 'draft_author',
+            action: 'invoice.created',
+            entityType: 'invoice',
+            entityId: newInvoice.id,
+            diff: {
+              draftId: draft.id,
+              approvedByUserId: ctx.user.id,
+              originalAuthorUserId,
+              invoiceNumber: newInvoice.invoiceNumber,
+              grandTotalMu,
+            },
+            req,
+          },
+          tx
+        );
+      }
 
       let scheduledJob: typeof schema.autopilotJobs.$inferSelect | null = null;
       if (input.queueSendWithCancelWindow && validRecipient) {

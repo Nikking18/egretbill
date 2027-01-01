@@ -254,7 +254,7 @@ export async function PATCH(
             auditEvent,
           },
           logPayload: {
-            adminEmail: admin.user.email,
+            adminUserId: admin.user.id,
             action: input.action,
             orgId: id,
             orgName: existing.name,
@@ -319,7 +319,7 @@ export async function PATCH(
             auditEvent,
           },
           logPayload: {
-            adminEmail: admin.user.email,
+            adminUserId: admin.user.id,
             action: input.action,
             orgId: id,
             orgName: existing.name,
@@ -370,7 +370,7 @@ export async function PATCH(
       return {
         responseBody: { ok: true, month, pdfExportsCount: 0, auditEvent },
         logPayload: {
-          adminEmail: admin.user.email,
+          adminUserId: admin.user.id,
           action: input.action,
           orgId: id,
           orgName: existing.name,
