@@ -226,6 +226,22 @@ const FREQUENCY_LABELS: Record<RecurringScheduleItem['frequency'], string> = {
   yearly: 'Yearly',
 };
 
+function getActiveTaxYearForRegime(regime: TaxYearRegime, now: Date = new Date()): number {
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  if (regime === 'uk') {
+    return m > 4 || (m === 4 && d >= 6) ? y : y - 1;
+  }
+  if (regime === 'au') {
+    return m >= 7 ? y : y - 1;
+  }
+  if (regime === 'nz') {
+    return m >= 4 ? y : y - 1;
+  }
+  return y;
+}
+
 function normalizeCurrencyBuckets(data: ArAgingResponse | null): AgingCurrencySummary[] {
   if (!data?.byCurrency) return [];
   return Object.entries(data.byCurrency).map(([code, entry]) => ({
@@ -254,7 +270,9 @@ export function ArDashboardPanel() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   // Tax-Year Summary state
-  const currentYear = new Date().getFullYear();
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const maxSelectableYear = Math.max(now.getFullYear(), now.getUTCFullYear());
   const [taxRegime, setTaxRegime] = useState<TaxYearRegime>('calendar');
   const [taxYear, setTaxYear] = useState<number>(currentYear);
   const [taxSummary, setTaxSummary] = useState<TaxSummaryResponse | null>(null);
@@ -1740,7 +1758,11 @@ export function ArDashboardPanel() {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
               value={taxRegime}
-              onChange={(e) => setTaxRegime(e.target.value as TaxYearRegime)}
+              onChange={(e) => {
+                const next = e.target.value as TaxYearRegime;
+                setTaxRegime(next);
+                setTaxYear(getActiveTaxYearForRegime(next));
+              }}
               aria-label="Tax year regime"
               className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 h-9 py-1.5 leading-5 text-xs font-medium text-[#0D1912]"
             >
@@ -1756,7 +1778,7 @@ export function ArDashboardPanel() {
               aria-label="Tax year"
               className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 h-9 py-1.5 leading-5 text-xs font-mono font-medium text-[#0D1912]"
             >
-              {listTaxYears(currentYear, 5).map((y) => (
+              {listTaxYears(maxSelectableYear, 5).map((y) => (
                 <option key={y} value={y}>
                   {y}
                 </option>

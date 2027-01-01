@@ -34,6 +34,7 @@ const CreateRecurringSchema = z.object({
     .trim()
     .refine(isValidIsoDate, 'nextRunDate must be a valid YYYY-MM-DD calendar date.')
     .optional(),
+  anchorDay: z.number().int().min(1).max(31).optional(),
   endDate: z
     .union([
       z.literal(''),
@@ -135,7 +136,8 @@ export async function POST(req: Request) {
     });
 
     const input = await parseJsonBody(req, CreateRecurringSchema, 16_000);
-    const nextRunDate = input.nextRunDate ?? advanceRecurringDate(utcIsoDate(new Date()), input.frequency);
+    const todayUtc = utcIsoDate(new Date());
+    const nextRunDate = input.nextRunDate ?? advanceRecurringDate(todayUtc, input.frequency);
     const db = await ensureDbReady();
 
     const created = await db.transaction(async (tx) => {
@@ -195,7 +197,11 @@ export async function POST(req: Request) {
         );
       }
 
-      const anchorDay = Number(nextRunDate.slice(8, 10));
+      const anchorDay =
+        input.anchorDay ??
+        (input.nextRunDate === undefined
+          ? Number(todayUtc.slice(8, 10))
+          : Number(nextRunDate.slice(8, 10)));
       const [inserted] = await tx
         .insert(schema.recurringSchedules)
         .values({

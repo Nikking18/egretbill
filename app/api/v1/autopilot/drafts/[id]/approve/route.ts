@@ -17,6 +17,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseUuidParam,
+  readRequestTextWithLimit,
   resolveAppOrigin,
 } from '../../../../../../../lib/server/http';
 import { quantityToMilli, toMinorUnits } from '../../../../../../../lib/server/money';
@@ -72,15 +73,16 @@ export async function POST(
     assertPermission(ctx, 'invoice:write_draft');
     const { id } = await context.params;
     const draftId = parseUuidParam(id);
-    const rawBody = await req.text();
+    const rawBody = await readRequestTextWithLimit(
+      req,
+      4_000,
+      'Request payload is too large.'
+    );
     let input: { queueSendWithCancelWindow: boolean; recipientEmail?: string } = {
       queueSendWithCancelWindow: false,
       recipientEmail: undefined,
     };
     if (rawBody.trim().length > 0) {
-      if (Buffer.byteLength(rawBody, 'utf8') > 4_000) {
-        throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-      }
       let parsedJson: unknown;
       try {
         parsedJson = JSON.parse(rawBody);

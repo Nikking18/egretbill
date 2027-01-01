@@ -98,7 +98,10 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
-  const [emailVerifyNotice, setEmailVerifyNotice] = useState<string | null>(null);
+  const [emailVerifyNotice, setEmailVerifyNotice] = useState<{
+    kind: 'verified' | 'expired' | 'invalid';
+    message: string;
+  } | null>(null);
   const activeTourRef = useRef<Driver | null>(null);
   const hasAutoLaunchedTourRef = useRef<boolean>(false);
   const autoLaunchTimerRef = useRef<number | null>(null);
@@ -124,16 +127,29 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
     const status = params.get('email_verify');
     const nextTab =
       tabParam && VALID_TABS.includes(tabParam as TabType) ? (tabParam as TabType) : null;
-    const msg =
+    const notice =
       status === 'verified'
-        ? 'Business Reply-To email verified! You can now send invoices directly by email.'
-        : status === 'expired' || status === 'invalid'
-          ? 'That email verification link has expired. Open the Send modal to request a fresh one.'
-          : null;
-    if (!nextTab && !msg) return;
+        ? {
+            kind: 'verified' as const,
+            message: 'Business Reply-To email verified! You can now send invoices directly by email.',
+          }
+        : status === 'expired'
+          ? {
+              kind: 'expired' as const,
+              message:
+                'That email verification link has expired. Open Business Settings to request a fresh verification link.',
+            }
+          : status === 'invalid'
+            ? {
+                kind: 'invalid' as const,
+                message:
+                  'That email verification link is invalid. Open Business Settings to request a fresh verification link.',
+              }
+            : null;
+    if (!nextTab && !notice) return;
     const id = requestAnimationFrame(() => {
       if (nextTab) setActiveTab(nextTab);
-      if (msg) setEmailVerifyNotice(msg);
+      if (notice) setEmailVerifyNotice(notice);
     });
     return () => cancelAnimationFrame(id);
   }, []);
@@ -450,21 +466,52 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
         {/* Email Reply-To verification notice */}
         {emailVerifyNotice && (
           <div
-            role="status"
-            className="no-print mb-4 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between gap-3"
+            role={emailVerifyNotice.kind === 'verified' ? 'status' : 'alert'}
+            className={`no-print mb-4 px-4 py-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+              emailVerifyNotice.kind === 'verified'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                : emailVerifyNotice.kind === 'expired'
+                  ? 'bg-amber-50 border-amber-200 text-amber-950'
+                  : 'bg-rose-50 border-rose-200 text-rose-950'
+            }`}
           >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>{emailVerifyNotice}</span>
+              {emailVerifyNotice.kind === 'verified' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <AlertCircle
+                  className={`w-4 h-4 shrink-0 ${
+                    emailVerifyNotice.kind === 'expired' ? 'text-amber-700' : 'text-rose-600'
+                  }`}
+                />
+              )}
+              <span>{emailVerifyNotice.message}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setEmailVerifyNotice(null)}
-              aria-label="Dismiss"
-              className="text-emerald-700 hover:text-emerald-950 min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-lg cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {emailVerifyNotice.kind !== 'verified' && activeTab !== 'settings' && (
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('settings')}
+                  className="px-3 py-1.5 rounded-lg bg-white/90 hover:bg-white border border-current/20 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Open Business Settings
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEmailVerifyNotice(null)}
+                aria-label="Dismiss"
+                className={`min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                  emailVerifyNotice.kind === 'verified'
+                    ? 'text-emerald-700 hover:text-emerald-950'
+                    : emailVerifyNotice.kind === 'expired'
+                      ? 'text-amber-700 hover:text-amber-950'
+                      : 'text-rose-700 hover:text-rose-950'
+                }`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -651,6 +698,7 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
                 mode={ws.mode}
                 planInfo={ws.planInfo}
                 onSaveProfile={ws.saveProfile}
+                onPatchProfile={ws.patchProfile}
                 onClearProfile={ws.resetProfile}
                 onUploadLogo={ws.uploadLogo}
                 onRemoveLogo={ws.removeLogo}

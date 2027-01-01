@@ -61,7 +61,7 @@ describe('Executive Dashboard & Logged-In App Shell Overhaul', () => {
         React.createElement('main', { id: 'main-content' }, 'Body')
       )
     );
-    expect(html).toContain('© 2026 EgretBill · 0% platform fee');
+    expect(html).toContain(`© ${new Date().getUTCFullYear()} EgretBill · 0% platform fee`);
     expect(html).toContain('mailto:support@egretbill.com');
     expect(html).not.toContain('Compare Alternatives');
     expect(html).not.toContain('Create Free Account');

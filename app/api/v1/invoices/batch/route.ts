@@ -772,6 +772,7 @@ export async function POST(req: Request) {
           replyTo: businessEmail,
           businessName: effectiveProfile.name || ctx.organization.name || 'EgretBill User',
           invoiceNumber: inv.invoiceNumber,
+          documentType: inv.documentType ?? 'invoice',
           amountFormatted,
           dueDateFormatted,
           hostedUrl,

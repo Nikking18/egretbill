@@ -552,7 +552,12 @@ export function AutopilotClient() {
         method: 'POST',
       });
       const body = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) throw new Error(body.message || 'Could not cancel scheduled send.');
+      if (!res.ok) {
+        if (res.status === 409) {
+          triggerRefresh();
+        }
+        throw new Error(body.message || 'Could not cancel scheduled send.');
+      }
       setNotice(body.message || 'Scheduled send cancelled before delivery.');
       triggerRefresh();
     } catch (err) {
@@ -602,7 +607,12 @@ export function AutopilotClient() {
         method: 'POST',
       });
       const body = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) throw new Error(body.message || 'Could not undo action.');
+      if (!res.ok) {
+        if (res.status === 409) {
+          triggerRefresh();
+        }
+        throw new Error(body.message || 'Could not undo action.');
+      }
       setNotice(body.message || 'Undo processed.');
       triggerRefresh();
     } catch (err) {

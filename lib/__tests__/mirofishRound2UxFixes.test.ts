@@ -252,11 +252,11 @@ describe('MiroFish Round 2 UX Polish — R2.1, R2.2, R2.3 & Code-Visible Fixes',
         if (url === '/api/v1/items') {
           return makeJsonResponse({ items: [] });
         }
-        if (url === '/api/v1/invoices') {
-          return makeJsonResponse({ invoices: [] });
-        }
         if (url === '/api/v1/invoices/next-number') {
           return makeJsonResponse({ invoiceNumber: 'INV-0001' });
+        }
+        if (url.startsWith('/api/v1/invoices')) {
+          return makeJsonResponse({ invoices: [] });
         }
         throw new Error(`Unexpected fetch URL in warm cache test: ${url}`);
       }) as unknown as typeof fetch;
@@ -317,8 +317,8 @@ describe('MiroFish Round 2 UX Polish — R2.1, R2.2, R2.3 & Code-Visible Fixes',
         if (url === '/api/v1/profile') return makeJsonResponse({ profile: DEFAULT_BUSINESS_PROFILE });
         if (url === '/api/v1/clients') return makeJsonResponse({ clients: [] });
         if (url === '/api/v1/items') return makeJsonResponse({ items: [] });
-        if (url === '/api/v1/invoices') return makeJsonResponse({ invoices: [] });
         if (url === '/api/v1/invoices/next-number') return makeJsonResponse({ invoiceNumber: 'INV-0001' });
+        if (url.startsWith('/api/v1/invoices')) return makeJsonResponse({ invoices: [] });
         throw new Error(`Unexpected fetch URL: ${url}`);
       }) as unknown as typeof fetch;
 

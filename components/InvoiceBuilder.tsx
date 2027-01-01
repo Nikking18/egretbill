@@ -681,8 +681,12 @@ export function InvoiceBuilder({
       const nextTaxRatePpm =
         result.taxRate !== undefined ? Math.round(result.taxRate * 10000) : prev.taxRatePpm;
 
+      const hasParsedClientFields = Boolean(
+        result.clientName || result.clientEmail || result.clientPhone || result.clientAddress
+      );
       const updated: Invoice = {
         ...prev,
+        ...(hasParsedClientFields ? { clientId: undefined } : {}),
         ...(result.clientName ? { clientName: result.clientName } : {}),
         ...(result.clientEmail ? { clientEmail: result.clientEmail } : {}),
         ...(result.clientPhone ? { clientPhone: result.clientPhone } : {}),
@@ -2328,7 +2332,7 @@ export function InvoiceBuilder({
                 name="selectedClientId"
                 value={selectedClientId}
                 onChange={(e) => handleClientSelect(e.target.value)}
-                className="w-full text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-900 px-3 py-2.5 focus:outline-none focus:border-slate-900 focus:bg-white transition-colors"
+                className="w-full text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-900 px-3 py-2.5 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:bg-white transition-colors"
               >
                 <option value="">Enter client details manually</option>
                 {clients.map((c) => (
@@ -2896,6 +2900,7 @@ export function InvoiceBuilder({
                       <div className="col-span-2 sm:col-span-2 flex sm:flex-col items-center sm:items-end justify-between gap-1.5 pt-1 sm:pt-0">
                         <button
                           type="button"
+                          aria-pressed={Boolean(item.taxable)}
                           onClick={() => handleLineItemChange(idx, 'taxable', !item.taxable)}
                           className={`min-h-[28px] px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors cursor-pointer inline-flex items-center justify-center ${
                             item.taxable
@@ -2952,6 +2957,7 @@ export function InvoiceBuilder({
                   <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
                     <button
                       type="button"
+                      aria-pressed={invoice.invoiceDiscountType === 'flat'}
                       onClick={() => setInvoice({ ...invoice, invoiceDiscountType: 'flat' })}
                       className={`min-h-[28px] px-2.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer inline-flex items-center justify-center ${
                         invoice.invoiceDiscountType === 'flat'
@@ -2963,6 +2969,7 @@ export function InvoiceBuilder({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={invoice.invoiceDiscountType === 'percent'}
                       onClick={() => setInvoice({ ...invoice, invoiceDiscountType: 'percent' })}
                       className={`min-h-[28px] px-2.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer inline-flex items-center justify-center ${
                         invoice.invoiceDiscountType === 'percent'
@@ -3777,6 +3784,7 @@ export function InvoiceBuilder({
                   <button
                     key={style}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => handleStyleChange(style)}
                     className={`shrink-0 min-w-[64px] sm:min-w-0 min-h-[44px] flex flex-col items-center justify-center text-center gap-1 sm:gap-1.5 px-1.5 py-1.5 sm:py-2.5 rounded-xl border transition-all cursor-pointer ${
                       isActive

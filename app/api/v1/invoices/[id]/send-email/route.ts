@@ -331,6 +331,7 @@ export async function POST(
         replyTo: businessEmail,
         businessName: profile.name || ctx.organization.name || 'EgretBill User',
         invoiceNumber: invoice.invoiceNumber,
+        documentType: invoice.documentType ?? 'invoice',
         amountFormatted,
         dueDateFormatted,
         hostedUrl,

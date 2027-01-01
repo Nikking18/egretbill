@@ -4,6 +4,7 @@ import * as schema from './db/schema';
 import { fromMinorUnits, toMinorUnits } from './money';
 import {
   isInvoiceApprovalValid,
+  isNonMaterialStatusOrPaymentAuditRow,
   type ApprovalFingerprintInvoice,
   type ApprovalFingerprintLineItem,
   type InvoiceApprovalSummary,
@@ -127,25 +128,29 @@ export async function getLatestInvoiceEditorUserId(
   organizationId: string,
   invoiceId: string
 ): Promise<string | null> {
-  const [row] = await executor
-    .select({ actorUserId: schema.auditLogs.actorUserId })
+  const rows = await executor
+    .select({
+      action: schema.auditLogs.action,
+      actorUserId: schema.auditLogs.actorUserId,
+      diffJson: schema.auditLogs.diffJson,
+    })
     .from(schema.auditLogs)
     .where(
       and(
         eq(schema.auditLogs.organizationId, organizationId),
         eq(schema.auditLogs.entityType, 'invoice'),
         eq(schema.auditLogs.entityId, invoiceId),
-        inArray(schema.auditLogs.action, [
-          'invoice.created',
-          'invoice.updated',
-          'invoice.payment_updated',
-          'invoice.status_updated',
-        ])
+        inArray(schema.auditLogs.action, ['invoice.created', 'invoice.updated'])
       )
     )
-    .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id))
-    .limit(1);
-  return row?.actorUserId ?? null;
+    .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id));
+
+  for (const row of rows) {
+    if (!isNonMaterialStatusOrPaymentAuditRow(row)) {
+      return row.actorUserId ?? null;
+    }
+  }
+  return null;
 }
 
 export function checkDualApprovalForSend(params: {
@@ -153,6 +158,7 @@ export function checkDualApprovalForSend(params: {
   invoice: ApprovalFingerprintInvoice & {
     createdByUserId?: string | null;
     currencyCode?: string | null;
+    status?: string | null;
   };
   defaultCurrencyCode?: string | null;
   lineItems: readonly ApprovalFingerprintLineItem[];

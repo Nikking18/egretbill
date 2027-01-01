@@ -229,7 +229,7 @@ describe('MiroFish Round 4 UX Polish — Modal Mobile Layout, Cache Session Clea
         initialTab: 'pdf',
       })
     );
-    expect(pdfHtml).toContain('flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5');
+    expect(pdfHtml).toContain('flex flex-nowrap items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none');
     expect(pdfHtml).toContain('sm:hidden divide-y divide-[#EFF5F0]');
     expect(pdfHtml).toContain('hidden sm:block overflow-x-auto');
     expect(pdfHtml).toContain('1 × $1,800.00');

@@ -21,6 +21,7 @@ import { SAFE_PNG_DATA_URI_RE } from '../../../lib/types';
 import { formatSafeDateTime } from '../../../lib/invoiceDefaults';
 import { ensureDbReady } from '../../../lib/server/db';
 import * as schema from '../../../lib/server/db/schema';
+import { verifyClientActionSig } from '../../../lib/server/clientActions';
 import { loadPublicInvoiceByToken } from '../../../lib/server/delivery';
 import { claimOnce, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
 import { sanitizeSafeUrl } from '../../../lib/server/schemas';
@@ -101,9 +102,51 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function resolvePublicActionSig(
+  token: string,
+  action: string | undefined,
+  sig: string | undefined,
+  exp: string | undefined,
+  nowMs: number
+): {
+  validatedActionSig: string | null;
+  actionSigStatus: 'valid' | 'expired' | 'invalid' | null;
+} {
+  const normalizedClientAction =
+    action === 'snooze' || action === 'w9' || action === 'dispute' ? action : null;
+  if (!normalizedClientAction || !sig) {
+    return { validatedActionSig: null, actionSigStatus: null };
+  }
+  if (verifyClientActionSig(token, normalizedClientAction, sig, exp ?? null, nowMs)) {
+    return { validatedActionSig: sig, actionSigStatus: 'valid' };
+  }
+  const trimmedSig = sig.trim();
+  const combinedMatch = /^(\d{10,13})\.([0-9a-f]{32})$/i.exec(trimmedSig);
+  const expCandidate = combinedMatch
+    ? Number(combinedMatch[1])
+    : exp !== undefined
+      ? Number(exp)
+      : Number.NaN;
+  if (
+    Number.isSafeInteger(expCandidate) &&
+    expCandidate > 60 &&
+    expCandidate <= Math.floor(nowMs / 1000) &&
+    verifyClientActionSig(
+      token,
+      normalizedClientAction,
+      trimmedSig,
+      exp ?? null,
+      (expCandidate - 1) * 1000
+    )
+  ) {
+    return { validatedActionSig: null, actionSigStatus: 'expired' };
+  }
+  return { validatedActionSig: null, actionSigStatus: 'invalid' };
+}
+
 export default async function PublicInvoicePage(context: {
   params: Promise<{ token: string }>;
-  searchParams?: Promise<{ pay?: string; action?: string; sig?: string }>;
+  searchParams?: Promise<{ pay?: string; action?: string; sig?: string; exp?: string }>;
 }) {
   const { token } = await context.params;
   const query = context.searchParams ? await context.searchParams : {};
@@ -199,19 +242,28 @@ export default async function PublicInvoicePage(context: {
   const pdfHref = `/i/${encodeURIComponent(token)}/pdf`;
   const senderName = profile.name || bundle.organizationName;
   const attachments = bundle.attachments ?? [];
+  const nowDate = new Date();
   const todayUtcMs = Date.UTC(
-    new Date().getUTCFullYear(),
-    new Date().getUTCMonth(),
-    new Date().getUTCDate()
+    nowDate.getUTCFullYear(),
+    nowDate.getUTCMonth(),
+    nowDate.getUTCDate()
   );
   const minPayDate = new Date(todayUtcMs).toISOString().slice(0, 10);
   const defaultPayDate = new Date(todayUtcMs + 7 * 86_400_000).toISOString().slice(0, 10);
   const maxPayDate = new Date(todayUtcMs + 60 * 86_400_000).toISOString().slice(0, 10);
 
+  const { validatedActionSig, actionSigStatus } = resolvePublicActionSig(
+    token,
+    query.action,
+    query.sig,
+    query.exp,
+    nowDate.getTime()
+  );
+
   const statusTone =
     invoice.status === 'Paid'
       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-      : invoice.status === 'Overdue'
+      : invoice.status === 'Overdue' || isVoided
         ? 'bg-rose-50 text-rose-800 border-rose-200'
         : invoice.status === 'Viewed'
           ? 'bg-sky-50 text-sky-800 border-sky-200'
@@ -302,6 +354,23 @@ export default async function PublicInvoicePage(context: {
           </div>
         )}
 
+        {isVoided && (
+          <div
+            role="alert"
+            className="no-print p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-950 text-xs flex items-start gap-2.5 shadow-2xs"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">This document has been cancelled</p>
+              <p className="text-rose-900 mt-0.5">
+                {invoice.voidReason
+                  ? `Reason: ${invoice.voidReason}`
+                  : 'This document is no longer active and cannot be paid or approved.'}
+              </p>
+            </div>
+          </div>
+        )}
+
         {invoice.status === 'Paid' && (
           <div className="no-print p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
             <div className="flex items-center gap-2.5">
@@ -353,7 +422,7 @@ export default async function PublicInvoicePage(context: {
             agreementAcceptedAt={invoice.agreementAcceptedAt}
             expectedUpdatedAt={invoice.updatedAt}
           />
-        ) : invoice.estimateApprovedAt ? (
+        ) : !isVoided && invoice.estimateApprovedAt ? (
           <section
             aria-label="Approved & Signed summary"
             className="no-print p-4 sm:p-5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
@@ -453,14 +522,15 @@ export default async function PublicInvoicePage(context: {
           <PublicClientActionsCard
             token={token}
             initialAction={query.action ?? null}
-            actionSig={query.sig ?? null}
+            actionSig={validatedActionSig}
+            actionSigStatus={actionSigStatus}
             defaultPayDate={defaultPayDate}
             minPayDate={minPayDate}
             maxPayDate={maxPayDate}
           />
         )}
 
-        {attachments.length > 0 && (
+        {attachments.length > 0 && !isVoided && (
           <section
             aria-label="Supporting Attachments"
             className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-3"

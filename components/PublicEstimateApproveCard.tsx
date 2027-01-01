@@ -67,6 +67,30 @@ export function PublicEstimateApproveCard({
 
   const label = documentType === 'quote' ? 'Quote' : 'Estimate';
 
+  if (isVoided) {
+    if (!approvedAt) {
+      return null;
+    }
+    return (
+      <section
+        aria-label={`${label} cancelled`}
+        className="no-print p-4 sm:p-5 bg-rose-50 border border-rose-200 rounded-xl text-rose-950 text-xs flex items-start gap-2.5 shadow-2xs"
+      >
+        <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="space-y-1">
+          <p className="font-semibold">
+            This {label.toLowerCase()} has been cancelled and is no longer active.
+          </p>
+          <p className="text-rose-900">
+            Prior approval{approvedBy ? ` by ${approvedBy}` : ''} (
+            {formatSafeDateTime(approvedAt, 'recorded')}) was voided when this{' '}
+            {label.toLowerCase()} was cancelled.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   if (approvedAt) {
     const showDrawnImg =
       sigType === 'drawn' && sigData && SAFE_PNG_DATA_URI_RE.test(sigData);
@@ -109,10 +133,6 @@ export function PublicEstimateApproveCard({
         </div>
       </section>
     );
-  }
-
-  if (isVoided) {
-    return null;
   }
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {

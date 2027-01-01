@@ -677,12 +677,21 @@ export async function handleArInboundEmailReply(
       createdAt: now,
     });
 
+    const actionName =
+      pausedInvoiceIds.length > 0 ? 'ar.auto_pause_on_reply' : 'ar.reply_logged';
+    const reasoning =
+      pausedInvoiceIds.length > 0
+        ? `Paused automated reminders on ${pausedInvoiceIds.length} open invoice(s) immediately upon receiving client reply.`
+        : canAutoPause
+          ? 'Logged client reply in AR Inbox with auto-pause enabled (no matching open invoices).'
+          : 'Logged client reply in AR Inbox; auto-pause was skipped because sender authentication was unverified.';
+
     const auditRow = await writeAuditLog(
       {
         organizationId: org.id,
         actorType: 'webhook',
         actorRole: 'system',
-        action: 'ar.auto_pause_on_reply',
+        action: actionName,
         entityType: 'ar_inbox_thread',
         entityId: thread.id,
         diff: {
@@ -697,14 +706,11 @@ export async function handleArInboundEmailReply(
 
     await tx.insert(schema.agentActions).values({
       organizationId: org.id,
-      actionType: 'ar.auto_pause_on_reply',
+      actionType: actionName,
       entityType: 'ar_inbox_thread',
       entityId: thread.id,
       trustMode: 'deterministic',
-      reasoning:
-        pausedInvoiceIds.length > 0
-          ? `Paused automated reminders on ${pausedInvoiceIds.length} open invoice(s) immediately upon receiving client reply.`
-          : 'Logged client reply in AR Inbox with auto-pause enabled.',
+      reasoning,
       evidenceRefsJson: {
         emailId: params.emailId,
         pausedInvoiceIds,

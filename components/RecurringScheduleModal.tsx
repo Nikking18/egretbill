@@ -132,6 +132,9 @@ export function RecurringScheduleModal({
 
     try {
       const parsedMaxRuns = maxRuns.trim() ? Number.parseInt(maxRuns.trim(), 10) : null;
+      const anchorDay = nextRunDateDirty
+        ? Number(nextRunDate.slice(8, 10))
+        : Number(localToday().slice(8, 10));
       const res = await fetch('/api/v1/recurring', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -140,6 +143,7 @@ export function RecurringScheduleModal({
           sourceInvoiceId: invoice.id,
           frequency,
           nextRunDate,
+          ...(Number.isInteger(anchorDay) && anchorDay >= 1 && anchorDay <= 31 ? { anchorDay } : {}),
           ...(endDate.trim() ? { endDate: endDate.trim() } : {}),
           ...(parsedMaxRuns && Number.isFinite(parsedMaxRuns) && parsedMaxRuns > 0
             ? { maxRuns: parsedMaxRuns }
@@ -286,6 +290,7 @@ export function RecurringScheduleModal({
               name="nextRunDate"
               type="date"
               required
+              min={localToday()}
               value={nextRunDate}
               onChange={(e) => {
                 setNextRunDate(e.target.value);
@@ -293,6 +298,11 @@ export function RecurringScheduleModal({
               }}
               className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-3 py-2 text-xs tabular-nums focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
             />
+            {nextRunDate && nextRunDate < localToday() && (
+              <p className="mt-1.5 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                This date is in the past. Pick today or a future date so the schedule doesn&apos;t fire immediately on the next cron run.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

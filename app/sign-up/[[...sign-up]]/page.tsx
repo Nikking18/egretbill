@@ -460,9 +460,9 @@ function SignUpContent() {
               </div>
 
               <div className="space-y-2">
-                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.035em] text-white leading-[1.08]">
+                <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.035em] text-white leading-[1.08]">
                   {upgradeContext ? upgradeContext.panelTitle : 'Create your free workspace'}
-                </h2>
+                </h1>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                   {upgradeContext
                     ? upgradeContext.panelSubtitle

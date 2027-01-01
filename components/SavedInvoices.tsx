@@ -603,7 +603,7 @@ export function SavedInvoices({
     setSnoozingId(inv.id);
     setExportError(null);
     const isCurrentlySnoozed = Boolean(
-      inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+      inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso
     );
     const nextDate = isCurrentlySnoozed ? null : computeSnoozeDatePlus7();
     try {
@@ -1060,7 +1060,18 @@ export function SavedInvoices({
           <>
             <select
               value={filterRegime}
-              onChange={(e) => setFilterRegime(e.target.value as TaxYearRegime)}
+              onChange={(e) => {
+                const next = e.target.value as TaxYearRegime;
+                setFilterRegime(next);
+                const n = new Date();
+                const y = n.getFullYear();
+                const m = n.getMonth() + 1;
+                const d = n.getDate();
+                if (next === 'uk') setFilterTaxYear(m > 4 || (m === 4 && d >= 6) ? y : y - 1);
+                else if (next === 'au') setFilterTaxYear(m >= 7 ? y : y - 1);
+                else if (next === 'nz') setFilterTaxYear(m >= 4 ? y : y - 1);
+                else setFilterTaxYear(y);
+              }}
               aria-label="Tax year calendar"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
             >
@@ -1076,7 +1087,7 @@ export function SavedInvoices({
               aria-label="Tax year"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
             >
-              {listTaxYears(new Date().getFullYear(), 5).map((y) => (
+              {listTaxYears(Math.max(new Date().getFullYear(), new Date().getUTCFullYear()), 5).map((y) => (
                 <option key={y} value={y}>
                   {y}
                 </option>
@@ -1379,7 +1390,7 @@ export function SavedInvoices({
                             }
                             return null;
                           })()}
-                          {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso && (
+                          {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso && (
                             <span
                               title={`Automated reminders paused until ${inv.reminderSnoozedUntil}`}
                               className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-full"
@@ -1604,7 +1615,7 @@ export function SavedInvoices({
                                       >
                                         <BellOff className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
                                         <span>
-                                          {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+                                          {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso
                                             ? 'Resume Reminders'
                                             : 'Snooze Reminders (7d)'}
                                         </span>
@@ -1700,7 +1711,7 @@ export function SavedInvoices({
                       >
                         {inv.status}
                       </span>
-                      {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso && (
+                      {inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso && (
                         <span
                           title={`Automated reminders paused until ${inv.reminderSnoozedUntil}`}
                           className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-full"
@@ -1901,12 +1912,12 @@ export function SavedInvoices({
                           type="button"
                           onClick={() => void handleToggleSnoozeInvoice(inv)}
                           className={`p-2 rounded-lg cursor-pointer ${
-                            inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+                            inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso
                               ? 'text-amber-800 bg-amber-50 hover:bg-amber-100'
                               : 'text-slate-500 hover:text-amber-800 hover:bg-amber-50'
                           }`}
                           title={
-                            inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso
+                            inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso
                               ? `Reminders snoozed until ${inv.reminderSnoozedUntil} (click to resume)`
                               : 'Snooze reminders for 7 days (e.g. pending ACH/bank transfer)'
                           }

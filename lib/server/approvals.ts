@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { hasPermission } from '../roles';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
 import type { ClientSnapshot, IssuerSnapshot } from './db/schema';
@@ -10,6 +11,7 @@ export interface InvoiceApprovalSummary {
   approvedByUserId: string | null;
   approvedByName: string;
   approvedByRole: string;
+  approvedByActiveCanApprove?: boolean;
   note: string | null;
   grandTotalMu?: number;
   approvalFingerprint?: string;
@@ -124,12 +126,56 @@ export function computeInvoiceApprovalFingerprint(
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
+export function canRoleApproveInvoices(role: string | null | undefined): boolean {
+  return (
+    hasPermission(role, 'invoice:approve') ||
+    hasPermission(role, 'invoice:privileged_state')
+  );
+}
+
+export function isNonMaterialStatusOrPaymentAuditRow(row: {
+  action: string;
+  diffJson: unknown;
+}): boolean {
+  if (
+    row.action === 'invoice.payment_updated' ||
+    row.action === 'invoice.status_updated'
+  ) {
+    return true;
+  }
+  if (
+    row.action === 'invoice.updated' &&
+    row.diffJson &&
+    typeof row.diffJson === 'object' &&
+    !Array.isArray(row.diffJson)
+  ) {
+    const d = row.diffJson as Record<string, unknown>;
+    const hasStatusDiff =
+      'previousStatus' in d &&
+      'nextStatus' in d &&
+      'previousAmountPaidMu' in d &&
+      'nextAmountPaidMu' in d;
+    const hasFinancialEditDiff =
+      'previousGrandTotalMu' in d || 'nextGrandTotalMu' in d;
+    if (hasStatusDiff && !hasFinancialEditDiff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isInvoiceApprovalValid(
   approval: InvoiceApprovalSummary | null | undefined,
-  invoiceRow: ApprovalFingerprintInvoice,
+  invoiceRow: ApprovalFingerprintInvoice & { status?: string | null },
   lineItems: readonly ApprovalFingerprintLineItem[]
 ): boolean {
   if (!approval) return false;
+  if (
+    invoiceRow.status === 'Draft' &&
+    approval.approvedByActiveCanApprove === false
+  ) {
+    return false;
+  }
   if (approval.approvalFingerprint) {
     return (
       approval.approvalFingerprint ===
@@ -145,14 +191,13 @@ export function isInvoiceApprovalValid(
 const INVOICE_EDIT_AUDIT_ACTIONS = new Set([
   'invoice.created',
   'invoice.updated',
-  'invoice.payment_updated',
-  'invoice.status_updated',
 ]);
 
 /**
  * Resolves the most recent `invoice.approved` audit log entry for each requested
  * invoice ID within a single organization, along with the latest substantive editor
- * user ID (`lastEditorUserId`) for self-approval enforcement. Zero extra schema migrations needed.
+ * user ID (`lastEditorUserId`) for self-approval enforcement and active member
+ * approver capability for Drafts. Zero extra schema migrations needed.
  */
 export async function getLatestInvoiceApprovals(
   executor: DbOrTx,
@@ -182,10 +227,9 @@ export async function getLatestInvoiceApprovals(
         eq(schema.auditLogs.entityType, 'invoice'),
         inArray(schema.auditLogs.action, [
           'invoice.approved',
+          'invoice.approval_invalidated',
           'invoice.created',
           'invoice.updated',
-          'invoice.payment_updated',
-          'invoice.status_updated',
         ]),
         inArray(schema.auditLogs.entityId, [...invoiceIds])
       )
@@ -193,17 +237,50 @@ export async function getLatestInvoiceApprovals(
     .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id));
 
   const latestApprovalRows = new Map<string, (typeof rows)[number]>();
+  const invalidatedInvoiceIds = new Set<string>();
   const latestEditorIds = new Map<string, string | null>();
 
   for (const row of rows) {
-    if (row.action === 'invoice.approved') {
+    if (row.action === 'invoice.approval_invalidated') {
       if (!latestApprovalRows.has(row.entityId)) {
+        invalidatedInvoiceIds.add(row.entityId);
+      }
+    } else if (row.action === 'invoice.approved') {
+      if (!latestApprovalRows.has(row.entityId) && !invalidatedInvoiceIds.has(row.entityId)) {
         latestApprovalRows.set(row.entityId, row);
       }
-    } else if (INVOICE_EDIT_AUDIT_ACTIONS.has(row.action)) {
-      if (!latestEditorIds.has(row.entityId)) {
-        latestEditorIds.set(row.entityId, row.actorUserId ?? null);
-      }
+    } else if (
+      INVOICE_EDIT_AUDIT_ACTIONS.has(row.action) &&
+      !latestEditorIds.has(row.entityId) &&
+      !isNonMaterialStatusOrPaymentAuditRow(row)
+    ) {
+      latestEditorIds.set(row.entityId, row.actorUserId ?? null);
+    }
+  }
+
+  const approverUserIds = Array.from(
+    new Set(
+      Array.from(latestApprovalRows.values())
+        .map((r) => r.actorUserId)
+        .filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
+    )
+  );
+  const memberRoleByUserId = new Map<string, string>();
+  if (approverUserIds.length > 0) {
+    const memberRows = await executor
+      .select({
+        userId: schema.member.userId,
+        role: schema.member.role,
+      })
+      .from(schema.member)
+      .where(
+        and(
+          eq(schema.member.organizationId, organizationId),
+          inArray(schema.member.userId, approverUserIds)
+        )
+      );
+    for (const m of memberRows) {
+      memberRoleByUserId.set(m.userId, m.role);
     }
   }
 
@@ -232,6 +309,12 @@ export async function getLatestInvoiceApprovals(
       typeof diff?.approvalFingerprint === 'string' && diff.approvalFingerprint.trim()
         ? diff.approvalFingerprint.trim()
         : undefined;
+    const currentMemberRole = row.actorUserId
+      ? memberRoleByUserId.get(row.actorUserId) ?? null
+      : null;
+    const approvedByActiveCanApprove = row.actorUserId
+      ? currentMemberRole !== null && canRoleApproveInvoices(currentMemberRole)
+      : undefined;
 
     result.set(entityId, {
       invoiceId: entityId,
@@ -239,6 +322,7 @@ export async function getLatestInvoiceApprovals(
       approvedByUserId: row.actorUserId ?? null,
       approvedByName,
       approvedByRole: row.actorRole || 'approver',
+      ...(approvedByActiveCanApprove !== undefined ? { approvedByActiveCanApprove } : {}),
       note,
       ...(grandTotalMu !== undefined ? { grandTotalMu } : {}),
       ...(approvalFingerprint !== undefined ? { approvalFingerprint } : {}),

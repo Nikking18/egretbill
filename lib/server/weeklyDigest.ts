@@ -78,7 +78,8 @@ export async function buildWeeklyCashDigest(
             inArray(schema.invoices.status, ['Sent', 'Viewed', 'Overdue']),
             isNull(schema.invoices.voidedAt),
             sql`${schema.invoices.balanceDueMu} > 0`,
-            sql`${schema.invoices.dueDate} IS NOT NULL AND ${schema.invoices.dueDate} < ${todayIso}`
+            sql`${schema.invoices.dueDate} IS NOT NULL AND ${schema.invoices.dueDate} < ${todayIso}`,
+            sql`coalesce(${schema.invoices.issuerSnapshot}->>'documentType', 'invoice') NOT IN ('quote', 'estimate', 'receipt')`
           )
         ),
       db
@@ -91,7 +92,8 @@ export async function buildWeeklyCashDigest(
             isNull(schema.invoices.voidedAt),
             sql`${schema.invoices.balanceDueMu} > 0`,
             gte(schema.invoices.dueDate, todayIso),
-            lte(schema.invoices.dueDate, next7Iso)
+            lte(schema.invoices.dueDate, next7Iso),
+            sql`coalesce(${schema.invoices.issuerSnapshot}->>'documentType', 'invoice') NOT IN ('quote', 'estimate', 'receipt')`
           )
         ),
       db
@@ -126,6 +128,7 @@ export async function buildWeeklyCashDigest(
         id: schema.invoices.id,
         status: schema.invoices.status,
         voidedAt: schema.invoices.voidedAt,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
       })
       .from(schema.invoices)
       .where(
@@ -135,7 +138,8 @@ export async function buildWeeklyCashDigest(
         )
       );
     for (const inv of linkedInvs) {
-      if (inv.voidedAt || inv.status === 'Cancelled') {
+      const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+      if (inv.voidedAt || inv.status === 'Cancelled' || docType === 'quote' || docType === 'estimate') {
         invalidPayInvIds.add(inv.id);
       }
     }
@@ -220,6 +224,7 @@ export async function sendWeeklyCashDigestEmail(params: {
 
   const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
   const from = `EgretBill Autopilot <invoices@${fromDomain}>`;
+  const digestYear = Number(params.digest.generatedAtIso?.slice(0, 4)) || new Date().getUTCFullYear();
   const text = [
     `Weekly Cash Digest for ${safeBiz} (${params.digest.isoWeekKey})`,
     `Collected last 7 days: ${collectedStr}`,
@@ -227,7 +232,7 @@ export async function sendWeeklyCashDigestEmail(params: {
     `Due in next 7 days: ${params.digest.dueNext7dCount}`,
     `Pending drafts to approve: ${params.digest.pendingDraftsCount}`,
     `Open disputes (auto-paused): ${params.digest.openDisputesCount}`,
-    `US 2026 1099-NEC vendor threshold: $${params.digest.threshold1099Usd.toLocaleString('en-US')}`,
+    `US ${digestYear} 1099-NEC vendor threshold: $${params.digest.threshold1099Usd.toLocaleString('en-US')}`,
     params.digest.craGstCliff
       ? `CRA GST/HST $30K CAD cliff status: ${params.digest.craGstCliff.status.toUpperCase()} (Single Q: CAD ${params.digest.craGstCliff.singleQuarterMaxCad}, Rolling 4Q: CAD ${params.digest.craGstCliff.rollingFourQuartersMaxCad})`
       : '',

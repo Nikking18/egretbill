@@ -196,7 +196,7 @@ export async function applyLateFeeToInvoice(
     const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
     if (docType !== 'invoice') return { applied: false, reason: 'non_invoice_doc' };
     if (inv.balanceDueMu <= 0) return { applied: false, reason: 'zero_balance' };
-    if (inv.reminderSnoozedUntil && inv.reminderSnoozedUntil > todayIso) {
+    if (inv.reminderSnoozedUntil && inv.reminderSnoozedUntil >= todayIso) {
       return { applied: false, reason: 'snoozed' };
     }
 
@@ -238,7 +238,7 @@ export async function applyLateFeeToInvoice(
       if (th.autoRemindersPaused || th.status === 'disputed') {
         return { applied: false, reason: 'thread_paused' };
       }
-      if (th.snoozedUntil && th.snoozedUntil > todayIso) {
+      if (th.snoozedUntil && th.snoozedUntil >= todayIso) {
         return { applied: false, reason: 'thread_snoozed' };
       }
     }

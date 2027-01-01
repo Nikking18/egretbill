@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Cookie } from 'lucide-react';
 
 const STORAGE_KEY = 'fi_cookie_consent';
@@ -73,7 +74,10 @@ export function CookiePreferencesButton({
 }
 
 export function ConsentBanner() {
+  const pathname = usePathname();
+  const isBuilderRoute = pathname === '/builder' || Boolean(pathname?.startsWith('/builder/'));
   const [open, setOpen] = useState(false);
+  const [focusBump, setFocusBump] = useState(0);
   const bannerRef = useRef<HTMLElement>(null);
   const declineBtnRef = useRef<HTMLButtonElement>(null);
   const shouldFocusOnOpenRef = useRef(false);
@@ -100,10 +104,19 @@ export function ConsentBanner() {
           : null;
       shouldFocusOnOpenRef.current = true;
       setOpen(true);
+      setFocusBump((prev) => prev + 1);
     };
     window.addEventListener('fi:open-cookie-consent', handleReopen);
     return () => window.removeEventListener('fi:open-cookie-consent', handleReopen);
   }, []);
+
+  useEffect(() => {
+    if (!open || focusBump === 0) return;
+    if (shouldFocusOnOpenRef.current) {
+      shouldFocusOnOpenRef.current = false;
+      declineBtnRef.current?.focus({ preventScroll: true });
+    }
+  }, [open, focusBump]);
 
   useEffect(() => {
     if (!open) return;
@@ -113,6 +126,18 @@ export function ConsentBanner() {
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        const hasOtherModal = Array.from(
+          document.querySelectorAll('[role="dialog"][aria-modal="true"]')
+        ).some((el) => el !== bannerRef.current && !bannerRef.current?.contains(el));
+        if (hasOtherModal) return;
+        const hasOpenMenu = Array.from(
+          document.querySelectorAll(
+            '[aria-haspopup="menu"][aria-expanded="true"], header [aria-expanded="true"], [role="menu"]'
+          )
+        ).some((el) => !bannerRef.current?.contains(el));
+        if (hasOpenMenu) return;
+
         persistAndApplyConsent('denied');
         const opener = reopenOpenerRef.current;
         reopenOpenerRef.current = null;
@@ -153,7 +178,9 @@ export function ConsentBanner() {
       aria-modal="false"
       aria-live="polite"
       aria-label="Cookie preferences"
-      className="no-print fixed bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-50 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl text-slate-800"
+      className={`no-print fixed ${
+        isBuilderRoute ? 'bottom-24 lg:bottom-4' : 'bottom-4'
+      } left-4 right-4 sm:right-auto sm:max-w-md z-50 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-xl text-slate-800`}
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">

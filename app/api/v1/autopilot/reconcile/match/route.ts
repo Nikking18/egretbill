@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       req,
     });
 
-    const input = await parseJsonBody(req, MatchRequestSchema, MAX_BANK_CSV_BYTES + 2_000);
+    const input = await parseJsonBody(req, MatchRequestSchema, MAX_BANK_CSV_BYTES * 2 + 4_096);
     const db = getDb();
     const profile = await ctx.scoped.getDefaultProfile();
     const defaultCurrency = (input.defaultCurrency || profile?.defaultCurrency || 'USD')

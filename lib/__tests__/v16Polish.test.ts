@@ -51,7 +51,7 @@ describe('v16 Polish & Regression Contracts', () => {
     expect(header).not.toContain('bg-gradient-to-r from-white');
 
     const globalsCss = readRepoFile('app/globals.css');
-    const mobileMaskBlock = globalsCss.match(/@media\s*\(max-width:\s*639px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
+    const mobileMaskBlock = globalsCss.match(/@media\s*\(max-width:\s*1023px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
     expect(mobileMaskBlock).toContain('mask-image');
     expect(mobileMaskBlock).toMatch(/\[data-fade-left(?:="true")?\]/);
     expect(mobileMaskBlock).toMatch(/\[data-fade-right(?:="true")?\]/);

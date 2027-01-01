@@ -227,6 +227,70 @@ export async function POST(
             };
           }
 
+          if (job.status === 'cancelled') {
+            if (job.jobType === 'delayed_invoice_send') {
+              const draftId =
+                typeof job.payloadJson.draftId === 'string' ? job.payloadJson.draftId : null;
+              if (draftId) {
+                await tx
+                  .update(schema.inboundDrafts)
+                  .set({ reviewStatus: 'cancelled', updatedAt: now })
+                  .where(
+                    and(
+                      eq(schema.inboundDrafts.organizationId, ctx.organization.id),
+                      eq(schema.inboundDrafts.id, draftId),
+                      eq(schema.inboundDrafts.reviewStatus, 'auto_queued')
+                    )
+                  );
+              }
+            }
+            await tx
+              .update(schema.agentActions)
+              .set({ status: 'cancelled' })
+              .where(eq(schema.agentActions.id, action.id));
+            return {
+              payload: {
+                undone: false,
+                irreversible: false,
+                autoPausedRule: false,
+                message: 'Scheduled send was already cancelled.',
+              },
+              qstashMessageIdToCancel: null,
+            };
+          }
+
+          if (job.status === 'dead_letter') {
+            if (job.jobType === 'delayed_invoice_send') {
+              const draftId =
+                typeof job.payloadJson.draftId === 'string' ? job.payloadJson.draftId : null;
+              if (draftId) {
+                await tx
+                  .update(schema.inboundDrafts)
+                  .set({ reviewStatus: 'cancelled', updatedAt: now })
+                  .where(
+                    and(
+                      eq(schema.inboundDrafts.organizationId, ctx.organization.id),
+                      eq(schema.inboundDrafts.id, draftId),
+                      eq(schema.inboundDrafts.reviewStatus, 'auto_queued')
+                    )
+                  );
+              }
+            }
+            await tx
+              .update(schema.agentActions)
+              .set({ status: 'failed' })
+              .where(eq(schema.agentActions.id, action.id));
+            return {
+              payload: {
+                undone: false,
+                irreversible: false,
+                autoPausedRule: false,
+                message: 'Scheduled send failed permanently and will not be delivered.',
+              },
+              qstashMessageIdToCancel: null,
+            };
+          }
+
           return {
             payload: {
               undone: false,

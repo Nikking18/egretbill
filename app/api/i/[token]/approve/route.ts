@@ -43,6 +43,7 @@ export async function POST(
         id: schema.invoices.id,
         status: schema.invoices.status,
         sentAt: schema.invoices.sentAt,
+        voidedAt: schema.invoices.voidedAt,
         orgPlan: schema.organization.plan,
         orgStatus: schema.organization.subscriptionStatus,
         orgTrialEndsAt: schema.organization.trialEndsAt,
@@ -65,7 +66,13 @@ export async function POST(
       trialEndsAt: preCheck.orgTrialEndsAt,
       gracePeriodEndsAt: preCheck.orgGracePeriodEndsAt,
     });
-    if (preCheck.status === 'Draft' || (!preCheck.sentAt && prePlan === 'free')) {
+    if (
+      preCheck.status === 'Draft' ||
+      (!preCheck.sentAt &&
+        (prePlan === 'free' ||
+          preCheck.voidedAt !== null ||
+          preCheck.status === 'Cancelled'))
+    ) {
       throw new ApiError(404, 'not_found', 'Quote or estimate link not found.');
     }
 
@@ -93,7 +100,13 @@ export async function POST(
       }
 
       const effectivePlan = getEffectivePlan(row.org);
-      if (!row.invoice.sentAt && (row.invoice.status === 'Draft' || effectivePlan === 'free')) {
+      if (
+        row.invoice.status === 'Draft' ||
+        (!row.invoice.sentAt &&
+          (effectivePlan === 'free' ||
+            row.invoice.voidedAt !== null ||
+            row.invoice.status === 'Cancelled'))
+      ) {
         throw new ApiError(404, 'not_found', 'Quote or estimate link not found.');
       }
 

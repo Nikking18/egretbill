@@ -6,6 +6,7 @@ import {
   type ReusableItem,
 } from '../types';
 import { STARTER_PRESETS } from '../db';
+import { localToday } from '../calculations';
 import { sanitizeBackupPayload } from '../invoiceDefaults';
 import {
   ImportBackupInput,
@@ -327,9 +328,12 @@ export class CloudRepository implements InvoiceRepository {
   }
 
   async listInvoices(): Promise<Invoice[]> {
-    const data = await requestJson<{ invoices: Invoice[] }>(API_ROUTES.invoices, {
-      method: 'GET',
-    });
+    const data = await requestJson<{ invoices: Invoice[] }>(
+      `${API_ROUTES.invoices}?today=${encodeURIComponent(localToday())}`,
+      {
+        method: 'GET',
+      }
+    );
     this.persistedInvoiceIds.clear();
     for (const inv of data.invoices) {
       this.persistedInvoiceIds.add(inv.id);

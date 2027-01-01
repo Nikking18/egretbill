@@ -729,7 +729,9 @@ describe('R2a Track 2: Migration 0006, payments ledger, credits, estimates, stat
     ).json();
     expect(stmtAuNext.filter.startIso).toBe('2026-07-01');
     expect(stmtAuNext.filter.endIso).toBe('2027-06-30');
-    expect(Object.keys(stmtAuNext.totalsByCurrency)).toEqual([]);
+    expect(stmtAuNext.totalsByCurrency.USD.invoicedMu).toBe(0);
+    expect(stmtAuNext.totalsByCurrency.USD.paymentsMu).toBe(5000);
+    expect(stmtAuNext.totalsByCurrency.CAD).toBeUndefined();
 
     // AR aging buckets grouped by currency, excluding estimate
     vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(org);
