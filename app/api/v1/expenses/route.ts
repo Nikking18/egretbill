@@ -43,6 +43,7 @@ export async function GET(req: Request) {
     const clientId = searchParams.get('clientId')?.trim();
     const currency = searchParams.get('currency')?.trim().toUpperCase();
     const billableOnly = searchParams.get('billableOnly') === 'true';
+    const contractorOnly = searchParams.get('contractorOnly') === 'true';
     const q = searchParams.get('q')?.trim();
 
     const period = resolveTaxPeriodFilter({
@@ -71,6 +72,9 @@ export async function GET(req: Request) {
     }
     if (billableOnly) {
       conditions.push(eq(schema.expenses.isBillable, true));
+    }
+    if (contractorOnly) {
+      conditions.push(eq(schema.expenses.isContractorPayment, true));
     }
     if (q) {
       if (q.length > 200) {
@@ -183,6 +187,8 @@ export async function POST(req: Request) {
           amountMu,
           taxMu,
           isBillable: Boolean(input.isBillable),
+          isContractorPayment: Boolean(input.isContractorPayment),
+          deductibility: input.deductibility,
         })
         .returning();
 
@@ -195,7 +201,14 @@ export async function POST(req: Request) {
           action: 'expense.created',
           entityType: 'expense',
           entityId: inserted.id,
-          diff: { vendor: input.vendor, category: input.category, amountMu, currencyCode: input.currencyCode },
+          diff: {
+            vendor: input.vendor,
+            category: input.category,
+            amountMu,
+            currencyCode: input.currencyCode,
+            isContractorPayment: Boolean(input.isContractorPayment),
+            deductibility: input.deductibility,
+          },
           req,
         },
         tx

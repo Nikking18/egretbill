@@ -24,6 +24,24 @@ export const EXPENSE_CATEGORIES = [
 
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+export const EXPENSE_DEDUCTIBILITIES = ['yes', '50_meals', 'no'] as const;
+export type ExpenseDeductibility = (typeof EXPENSE_DEDUCTIBILITIES)[number];
+
+export function normalizeExpenseDeductibility(raw: unknown): ExpenseDeductibility {
+  if (raw === '50_meals' || raw === 'no' || raw === 'yes') return raw;
+  return 'yes';
+}
+
+export function computeDeductibleAmountMu(
+  amountMu: number,
+  deductibility: ExpenseDeductibility
+): number {
+  const safe = Math.max(0, Math.round(amountMu));
+  if (deductibility === 'no') return 0;
+  if (deductibility === '50_meals') return Math.round(safe / 2);
+  return safe;
+}
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 
@@ -53,6 +71,8 @@ export const ExpenseCreateSchema = z
     amount: z.number().finite().positive('Amount must be greater than zero.').max(999_999_999),
     tax: z.number().finite().min(0).max(999_999_999).optional().default(0),
     isBillable: z.boolean().optional().default(false),
+    isContractorPayment: z.boolean().optional().default(false),
+    deductibility: z.enum(EXPENSE_DEDUCTIBILITIES).optional().default('yes'),
     clientId: z.string().uuid().nullable().optional(),
   })
   .refine((v) => v.tax <= v.amount, {
@@ -79,6 +99,8 @@ export const ExpenseUpdateSchema = z
     amount: z.number().finite().positive().max(999_999_999).optional(),
     tax: z.number().finite().min(0).max(999_999_999).optional(),
     isBillable: z.boolean().optional(),
+    isContractorPayment: z.boolean().optional(),
+    deductibility: z.enum(EXPENSE_DEDUCTIBILITIES).optional(),
     clientId: z.string().uuid().nullable().optional(),
   });
 
@@ -100,6 +122,10 @@ export interface SerializedExpense {
   amount: number;
   tax: number;
   isBillable: boolean;
+  isContractorPayment: boolean;
+  deductibility: ExpenseDeductibility;
+  deductibleAmountMu: number;
+  deductibleAmount: number;
   clientId: string | null;
   clientName: string | null;
   rebilledInvoiceId: string | null;
@@ -118,6 +144,8 @@ export function serializeExpense(
   rebilledInvoiceNumber?: string | null
 ): SerializedExpense {
   const cc = row.currencyCode.trim().toUpperCase() || 'USD';
+  const deductibility = normalizeExpenseDeductibility(row.deductibility);
+  const deductibleAmountMu = computeDeductibleAmountMu(row.amountMu, deductibility);
   return {
     id: row.id,
     expenseDate: row.expenseDate,
@@ -130,6 +158,10 @@ export function serializeExpense(
     amount: fromMinorUnits(row.amountMu, cc),
     tax: fromMinorUnits(row.taxMu, cc),
     isBillable: row.isBillable,
+    isContractorPayment: Boolean(row.isContractorPayment),
+    deductibility,
+    deductibleAmountMu,
+    deductibleAmount: fromMinorUnits(deductibleAmountMu, cc),
     clientId: row.clientId ?? null,
     clientName: clientName ?? null,
     rebilledInvoiceId: row.rebilledInvoiceId ?? null,
@@ -161,6 +193,11 @@ export interface ExpenseCurrencySummary {
   count: number;
   totalMu: number;
   total: number;
+  deductibleTotalMu: number;
+  deductibleTotal: number;
+  contractorCount: number;
+  contractorTotalMu: number;
+  contractorTotal: number;
   taxMu: number;
   tax: number;
   billableUnbilledCount: number;
@@ -175,7 +212,8 @@ export function summarizeExpensesByCurrency(
     Pick<
       ExpenseRow,
       'currencyCode' | 'amountMu' | 'taxMu' | 'category' | 'isBillable' | 'rebilledInvoiceId' | 'receiptStorageKey'
-    >
+    > &
+      Partial<Pick<ExpenseRow, 'isContractorPayment' | 'deductibility'>>
   >
 ): Record<string, ExpenseCurrencySummary> {
   const map: Record<string, ExpenseCurrencySummary> = {};
@@ -188,6 +226,11 @@ export function summarizeExpensesByCurrency(
         count: 0,
         totalMu: 0,
         total: 0,
+        deductibleTotalMu: 0,
+        deductibleTotal: 0,
+        contractorCount: 0,
+        contractorTotalMu: 0,
+        contractorTotal: 0,
         taxMu: 0,
         tax: 0,
         billableUnbilledCount: 0,
@@ -198,8 +241,14 @@ export function summarizeExpensesByCurrency(
       };
       map[cc] = entry;
     }
+    const deductibility = normalizeExpenseDeductibility(r.deductibility);
     entry.count += 1;
     entry.totalMu += r.amountMu;
+    entry.deductibleTotalMu += computeDeductibleAmountMu(r.amountMu, deductibility);
+    if (r.isContractorPayment) {
+      entry.contractorCount += 1;
+      entry.contractorTotalMu += r.amountMu;
+    }
     entry.taxMu += r.taxMu;
     if (r.isBillable && !r.rebilledInvoiceId) {
       entry.billableUnbilledCount += 1;
@@ -217,6 +266,8 @@ export function summarizeExpensesByCurrency(
 
   for (const [cc, entry] of Object.entries(map)) {
     entry.total = fromMinorUnits(entry.totalMu, cc);
+    entry.deductibleTotal = fromMinorUnits(entry.deductibleTotalMu, cc);
+    entry.contractorTotal = fromMinorUnits(entry.contractorTotalMu, cc);
     entry.tax = fromMinorUnits(entry.taxMu, cc);
     entry.billableUnbilled = fromMinorUnits(entry.billableUnbilledMu, cc);
     for (const cat of Object.values(entry.byCategory)) {

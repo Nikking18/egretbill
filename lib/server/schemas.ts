@@ -149,6 +149,17 @@ export const ProfileUpdateSchema = z.object({
   defaultTemplateStyle: TemplateStyleSchema.optional().default('classic'),
   defaultInvoiceLanguage: InvoiceLanguageSchema.optional().default('en'),
   defaultPaymentLink: PaymentLinkSchema,
+  defaultPaymentInstructions: z
+    .string()
+    .max(3000)
+    .optional()
+    .default('')
+    .transform((v) =>
+      v
+        .replace(/\r\n/g, '\n')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
+        .trim()
+    ),
   brandAccentColor: z
     .string()
     .trim()
@@ -432,6 +443,7 @@ const MigrationProfileSchema = z.object({
   defaultTemplateStyle: TemplateStyleSchema.optional(),
   defaultInvoiceLanguage: InvoiceLanguageSchema.optional(),
   defaultPaymentLink: noNullStr(500).optional(),
+  defaultPaymentInstructions: noNullStr(3000).optional(),
   brandAccentColor: noNullStr(20).optional(),
   invoiceNumberPrefix: noNullStr(20).optional(),
 });

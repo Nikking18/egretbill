@@ -63,7 +63,8 @@ import {
   type QuotaInfo,
 } from '../lib/pdfClient';
 import { flushDraftInvoice } from '../lib/draft';
-import { canExportXRechnung, downloadXRechnungXml } from '../lib/xrechnung';
+import { canExportXRechnung } from '../lib/xrechnung';
+import { clearCloudWorkspaceCache } from '../hooks/useRepository';
 import { GUEST_PLAN_INFO, RepoError, type WorkspaceMode, type WorkspacePlanInfo } from '../lib/repo/types';
 import { getSanitizedClientName } from '../lib/utils';
 import { useTranslation } from '../lib/i18n/LanguageContext';
@@ -71,6 +72,8 @@ import { QuotaBanner } from './QuotaBanner';
 import { CloudCapAlert, type CloudCapResource } from './CloudCapBanner';
 import { useTurnstile } from './TurnstileWidget';
 import { EstimateAgreementPanel } from './EstimateAgreementPanel';
+import { ChangeOrderModal } from './ChangeOrderModal';
+import { XRechnungChecklistModal } from './XRechnungChecklistModal';
 
 const PaymentsAndCreditsDrawer = dynamic(
   () => import('./PaymentsAndCreditsDrawer').then((m) => m.PaymentsAndCreditsDrawer),
@@ -121,6 +124,7 @@ import {
   FileText,
   Loader2,
   ClipboardPaste,
+  FilePlus2,
 } from 'lucide-react';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -377,6 +381,8 @@ export function InvoiceBuilder({
   const [showPaymentsDrawer, setShowPaymentsDrawer] = useState<boolean>(false);
   const [showRecurringModal, setShowRecurringModal] = useState<boolean>(false);
   const [showSmartPasteModal, setShowSmartPasteModal] = useState<boolean>(false);
+  const [showChangeOrderModal, setShowChangeOrderModal] = useState<boolean>(false);
+  const [showXRechnungModal, setShowXRechnungModal] = useState<boolean>(false);
   const hasAppliedUrlPrefillRef = useRef<boolean>(false);
   const [isConvertingEstimate, setIsConvertingEstimate] = useState<boolean>(false);
   const [attachments, setAttachments] = useState<InvoiceAttachment[]>(
@@ -1858,6 +1864,18 @@ export function InvoiceBuilder({
               <Banknote className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
               <span>Payments &amp; Credits</span>
             </button>
+
+            {canConvertEstimate && invoice.status !== 'Cancelled' && !invoice.voidedAt && (
+              <button
+                type="button"
+                onClick={() => setShowChangeOrderModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#112A1F] bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                title="Add Change Order without altering original quote or prior draws"
+              >
+                <FilePlus2 className="w-3.5 h-3.5 text-[#1A6E35] shrink-0" aria-hidden="true" />
+                <span>Add Change Order</span>
+              </button>
+            )}
 
             {canConvertEstimate &&
               (activeDocType === 'quote' || activeDocType === 'estimate') &&
@@ -3475,24 +3493,7 @@ export function InvoiceBuilder({
                       disabled={!xRechnungAllowed}
                       onClick={() => {
                         if (!xRechnungAllowed) return;
-                        try {
-                          const { filename } = downloadXRechnungXml(
-                            { ...invoice, ...computedTotals, currencyCode, currencySymbol },
-                            localProfile
-                          );
-                          setNotification({
-                            type: 'success',
-                            message: `Downloaded ${filename} (local EN 16931 / XRechnung 3.0 XML).`,
-                          });
-                        } catch (err) {
-                          setNotification({
-                            type: 'error',
-                            message:
-                              err instanceof Error
-                                ? err.message
-                                : 'Failed to generate XRechnung XML.',
-                          });
-                        }
+                        setShowXRechnungModal(true);
                       }}
                       title={xRechnungAllowed ? t('titleXRechnungXml') : t('titleXRechnungInvoiceOnly')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
@@ -4083,7 +4084,41 @@ export function InvoiceBuilder({
               }}
             />
           )}
+
+          {showChangeOrderModal && (
+            <ChangeOrderModal
+              open={showChangeOrderModal}
+              onClose={() => setShowChangeOrderModal(false)}
+              sourceDoc={invoice}
+              onApproved={(createdInvoice) => {
+                setShowChangeOrderModal(false);
+                clearCloudWorkspaceCache();
+                window.location.assign(
+                  '/builder?edit=' + encodeURIComponent(createdInvoice.id)
+                );
+              }}
+            />
+          )}
         </>
+      )}
+
+      {showXRechnungModal && (
+        <XRechnungChecklistModal
+          open={showXRechnungModal}
+          onClose={() => setShowXRechnungModal(false)}
+          invoice={{ ...invoice, ...computedTotals, currencyCode, currencySymbol }}
+          profile={localProfile}
+          onDownloaded={({ filename }) => {
+            setShowXRechnungModal(false);
+            setNotification({
+              type: 'success',
+              message: `Downloaded ${filename} (local EN 16931 / XRechnung 3.0 XML).`,
+            });
+          }}
+          onError={(message) => {
+            setNotification({ type: 'error', message });
+          }}
+        />
       )}
 
       {showSmartPasteModal && (

@@ -35,7 +35,11 @@ const CATEGORIES = [
   'Other',
 ] as const;
 
-interface ExpenseItem {
+const DEFAULT_EXPENSE_CATEGORY = 'Software & Subscriptions';
+
+export type DeductibilityOption = 'yes' | '50_meals' | 'no';
+
+export interface ExpenseItem {
   id: string;
   expenseDate: string;
   vendor: string;
@@ -45,6 +49,9 @@ interface ExpenseItem {
   amount: number;
   tax: number;
   isBillable: boolean;
+  isContractorPayment?: boolean;
+  deductibility?: DeductibilityOption;
+  deductibleAmount?: number;
   clientId: string | null;
   clientName: string | null;
   rebilledInvoiceId: string | null;
@@ -53,19 +60,450 @@ interface ExpenseItem {
   receiptFileName: string | null;
 }
 
-interface ExpenseSummary {
+export interface ExpenseSummary {
   currencyCode: string;
   count: number;
   total: number;
+  deductibleTotal?: number;
+  contractorCount?: number;
+  contractorTotal?: number;
   tax: number;
   billableUnbilledCount: number;
   billableUnbilled: number;
   receiptCount: number;
 }
 
-interface ClientOption {
+export interface ClientOption {
   id: string;
   name: string;
+}
+
+export function resolveContractorCategorySuggestion(
+  nextIsContractor: boolean,
+  isEditing: boolean,
+  currentCategory: string
+): string {
+  if (
+    nextIsContractor &&
+    !isEditing &&
+    (currentCategory === DEFAULT_EXPENSE_CATEGORY || currentCategory === 'Other')
+  ) {
+    return 'Contractors & Freelancers';
+  }
+  return currentCategory;
+}
+
+export function buildExpenseSavePayload(params: {
+  isEditingRebilled: boolean;
+  expenseDate: string;
+  vendor: string;
+  category: string;
+  description: string;
+  currencyCode: string;
+  amount: number;
+  tax: number;
+  isBillable: boolean;
+  isContractorPayment: boolean;
+  deductibility: DeductibilityOption;
+  clientId: string;
+}) {
+  if (params.isEditingRebilled) {
+    return {
+      expenseDate: params.expenseDate,
+      vendor: params.vendor.trim(),
+      category: params.category,
+      description: params.description.trim(),
+      isContractorPayment: params.isContractorPayment,
+      deductibility: params.deductibility,
+    };
+  }
+  return {
+    expenseDate: params.expenseDate,
+    vendor: params.vendor.trim(),
+    category: params.category,
+    description: params.description.trim(),
+    currencyCode: params.currencyCode,
+    amount: params.amount,
+    tax: Number.isFinite(params.tax) ? params.tax : 0,
+    isBillable: params.isBillable,
+    isContractorPayment: params.isContractorPayment,
+    deductibility: params.deductibility,
+    clientId: params.isBillable && params.clientId ? params.clientId : null,
+  };
+}
+
+export function ExpenseRowStatusBadges({
+  expense,
+}: {
+  expense: Pick<
+    ExpenseItem,
+    'isContractorPayment' | 'deductibility'
+  >;
+}) {
+  return (
+    <>
+      {expense.isContractorPayment && (
+        <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35] text-[10px] font-bold">
+          1099-NEC
+        </span>
+      )}
+      {expense.deductibility === '50_meals' && (
+        <span className="inline-flex px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+          50% Meals
+        </span>
+      )}
+      {expense.deductibility === 'no' && (
+        <span className="inline-flex px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-semibold">
+          Non-deductible
+        </span>
+      )}
+    </>
+  );
+}
+
+export interface ExpenseModalProps {
+  open: boolean;
+  editing: ExpenseItem | null;
+  modalDialogRef?: React.RefObject<HTMLDivElement | null>;
+  modalError: string | null;
+  formDate: string;
+  formVendor: string;
+  formAmount: string;
+  formTax: string;
+  formCurrency: string;
+  formCategory: string;
+  formDescription: string;
+  formBillable: boolean;
+  formIsContractorPayment: boolean;
+  formDeductibility: DeductibilityOption;
+  formClientId: string;
+  formReceiptFile: File | null;
+  clients: ClientOption[];
+  saving: boolean;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent) => void;
+  onChangeDate: (v: string) => void;
+  onChangeVendor: (v: string) => void;
+  onChangeAmount: (v: string) => void;
+  onChangeTax: (v: string) => void;
+  onChangeCurrency: (v: string) => void;
+  onChangeCategory: (v: string) => void;
+  onChangeDescription: (v: string) => void;
+  onChangeBillable: (v: boolean) => void;
+  onToggleContractor: (v: boolean) => void;
+  onChangeDeductibility: (v: DeductibilityOption) => void;
+  onChangeClientId: (v: string) => void;
+  onChangeReceiptFile: (f: File | null) => void;
+}
+
+export function ExpenseModal({
+  open,
+  editing,
+  modalDialogRef,
+  modalError,
+  formDate,
+  formVendor,
+  formAmount,
+  formTax,
+  formCurrency,
+  formCategory,
+  formDescription,
+  formBillable,
+  formIsContractorPayment,
+  formDeductibility,
+  formClientId,
+  formReceiptFile,
+  clients,
+  saving,
+  onClose,
+  onSubmit,
+  onChangeDate,
+  onChangeVendor,
+  onChangeAmount,
+  onChangeTax,
+  onChangeCurrency,
+  onChangeCategory,
+  onChangeDescription,
+  onChangeBillable,
+  onToggleContractor,
+  onChangeDeductibility,
+  onChangeClientId,
+  onChangeReceiptFile,
+}: ExpenseModalProps) {
+  if (!open) return null;
+  const isEditingRebilled = Boolean(editing?.rebilledInvoiceId);
+  const formMinorDigits = currencyMinorDigits(formCurrency);
+  const formAmountStep = formMinorDigits === 0 ? '1' : formMinorDigits === 3 ? '0.001' : '0.01';
+
+  return (
+    <div
+      ref={modalDialogRef}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#112A1F]/40 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="expense-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg bg-white border border-[#DCE6DF] rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh]">
+        <div className="px-5 py-4 bg-[#F5F8F5] border-b border-[#DCE6DF] flex items-center justify-between shrink-0">
+          <h2 id="expense-modal-title" className="text-sm font-bold text-[#112A1F]">
+            {editing ? 'Edit Expense' : 'Add Expense'}
+          </h2>
+          <button
+            type="button"
+            aria-label="Close modal"
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-500 hover:text-[#112A1F] cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+        <form onSubmit={onSubmit} className="p-5 space-y-3.5 text-xs overflow-y-auto">
+          {modalError && (
+            <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              {modalError}
+            </div>
+          )}
+          {isEditingRebilled && (
+            <div className="p-2.5 rounded-xl bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F] text-[11px] leading-relaxed">
+              Already rebilled to {editing?.rebilledInvoiceNumber || 'an invoice'}. Amount, tax, currency, and client billing fields are locked; you can still update Contractor (1099-NEC) and Tax-Deductible settings.
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="exp-date" className="block font-semibold text-[#0D1912]">Date</label>
+              <input
+                id="exp-date"
+                type="date"
+                required
+                value={formDate}
+                onChange={(e) => onChangeDate(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="exp-vendor" className="block font-semibold text-[#0D1912]">Vendor</label>
+              <input
+                id="exp-vendor"
+                type="text"
+                required
+                maxLength={160}
+                value={formVendor}
+                onChange={(e) => onChangeVendor(e.target.value)}
+                placeholder="Figma, AWS, Delta..."
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="exp-amount" className="block font-semibold text-[#0D1912]">Amount</label>
+              <input
+                id="exp-amount"
+                type="number"
+                step={formAmountStep}
+                min={formAmountStep}
+                required
+                disabled={isEditingRebilled}
+                value={formAmount}
+                onChange={(e) => onChangeAmount(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="exp-tax" className="block font-semibold text-[#0D1912]">Tax Paid</label>
+              <input
+                id="exp-tax"
+                type="number"
+                step={formAmountStep}
+                min="0"
+                disabled={isEditingRebilled}
+                value={formTax}
+                onChange={(e) => onChangeTax(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="exp-currency" className="block font-semibold text-[#0D1912]">Currency</label>
+              <select
+                id="exp-currency"
+                disabled={isEditingRebilled}
+                value={formCurrency}
+                onChange={(e) => onChangeCurrency(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-2 py-2 disabled:bg-slate-100 disabled:text-slate-500"
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="exp-category" className="block font-semibold text-[#0D1912]">Category</label>
+            <select
+              id="exp-category"
+              value={formCategory}
+              onChange={(e) => onChangeCategory(e.target.value)}
+              className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="exp-desc" className="block font-semibold text-[#0D1912]">Notes (optional)</label>
+            <input
+              id="exp-desc"
+              type="text"
+              maxLength={1000}
+              value={formDescription}
+              onChange={(e) => onChangeDescription(e.target.value)}
+              placeholder="Project reference or tax note"
+              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+            />
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] space-y-2">
+            <label htmlFor="exp-contractor" className="flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <span className="block font-semibold text-[#112A1F]">
+                  Paid to a Contractor? (1099-NEC)
+                </span>
+                <span className="block text-[11px] text-[#4A5D52]">
+                  Includes this payment in your Tax Prep 1099-NEC contractor tracker.
+                </span>
+              </div>
+              <span className="relative inline-flex items-center shrink-0">
+                <input
+                  id="exp-contractor"
+                  type="checkbox"
+                  role="switch"
+                  aria-checked={formIsContractorPayment}
+                  checked={formIsContractorPayment}
+                  onChange={(e) => onToggleContractor(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <span className="w-9 h-5 rounded-full bg-[#C7D6CB] peer-checked:bg-[#112A1F] transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+              </span>
+            </label>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] space-y-2">
+            <span id="exp-deductible-label" className="block font-semibold text-[#112A1F]">
+              Tax-Deductible?
+            </span>
+            <div
+              role="group"
+              aria-labelledby="exp-deductible-label"
+              className="grid grid-cols-3 gap-1.5"
+            >
+              {(
+                [
+                  { value: 'yes', label: 'Yes' },
+                  { value: '50_meals', label: '50% Meals' },
+                  { value: 'no', label: 'No' },
+                ] as const
+              ).map((opt) => {
+                const active = formDeductibility === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangeDeductibility(opt.value)}
+                    className={`h-8 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#112A1F] border-[#112A1F] text-[#9FE870]'
+                        : 'bg-white border-[#D4DFD7] text-[#4A5D52] hover:text-[#0D1912]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[#4A5D52]">
+              {formDeductibility === 'yes'
+                ? '100% counted toward deductible expenses in Tax Prep.'
+                : formDeductibility === '50_meals'
+                  ? '50% counted toward deductible expenses in Tax Prep.'
+                  : '0% deducted in Tax Prep (logged for record-keeping only).'}
+            </p>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] space-y-2.5">
+            <label className={`flex items-center gap-2 font-semibold text-[#112A1F] ${isEditingRebilled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+              <input
+                type="checkbox"
+                disabled={isEditingRebilled}
+                checked={formBillable}
+                onChange={(e) => onChangeBillable(e.target.checked)}
+                className="rounded border-[#D4DFD7]"
+              />
+              <span>Billable to a client?</span>
+            </label>
+            {formBillable && (
+              <select
+                aria-label="Assign client"
+                disabled={isEditingRebilled}
+                value={formClientId}
+                onChange={(e) => onChangeClientId(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 disabled:bg-slate-100 disabled:text-slate-500"
+              >
+                <option value="">Choose a client...</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] cursor-pointer">
+            <Upload className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
+            <span className="truncate text-[#0D1912]">
+              {formReceiptFile
+                ? formReceiptFile.name
+                : editing?.hasReceipt
+                  ? `Replace receipt (${editing.receiptFileName || 'attached'})`
+                  : 'Attach receipt (PDF, PNG, JPG, WebP · max 5 MB)'}
+            </span>
+            <input
+              type="file"
+              accept="application/pdf,image/png,image/jpeg,image/webp"
+              className="sr-only"
+              onChange={(e) => onChangeReceiptFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 h-9 rounded-full border border-[#D4DFD7] text-[#0D1912] font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer disabled:opacity-50"
+            >
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              <span>{editing ? 'Save Changes' : 'Save Expense'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 function symFor(code: string): string {
@@ -78,6 +516,7 @@ export function ExpensesClient() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [currencyFilter, setCurrencyFilter] = useState('all');
   const [billableOnly, setBillableOnly] = useState(false);
+  const [contractorOnly, setContractorOnly] = useState(false);
   const [search, setSearch] = useState('');
 
   const [loading, setLoading] = useState(true);
@@ -104,13 +543,16 @@ export function ExpensesClient() {
   const [formAmount, setFormAmount] = useState('');
   const [formTax, setFormTax] = useState('0');
   const [formCurrency, setFormCurrency] = useState('USD');
-  const [formCategory, setFormCategory] = useState<string>('Software & Subscriptions');
+  const [formCategory, setFormCategory] = useState<string>(DEFAULT_EXPENSE_CATEGORY);
   const [formDescription, setFormDescription] = useState('');
   const [formBillable, setFormBillable] = useState(false);
+  const [formIsContractorPayment, setFormIsContractorPayment] = useState(false);
+  const [formDeductibility, setFormDeductibility] = useState<DeductibilityOption>('yes');
   const [formClientId, setFormClientId] = useState('');
   const [formReceiptFile, setFormReceiptFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const modalDialogRef = useRef<HTMLDivElement>(null);
+  const handledNewContractorRef = useRef(false);
   const closeModal = useCallback(() => setModalOpen(false), []);
 
   useDialogA11y(modalOpen, closeModal, modalDialogRef);
@@ -134,6 +576,7 @@ export function ExpensesClient() {
       if (categoryFilter !== 'all') qs.set('category', categoryFilter);
       if (currencyFilter !== 'all') qs.set('currency', currencyFilter);
       if (billableOnly) qs.set('billableOnly', 'true');
+      if (contractorOnly) qs.set('contractorOnly', 'true');
       if (search.trim()) qs.set('q', search.trim());
 
       const [expRes, cliRes] = await Promise.all([
@@ -172,7 +615,7 @@ export function ExpensesClient() {
     } finally {
       setLoading(false);
     }
-  }, [authData?.user, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, search]);
+  }, [authData?.user, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, contractorOnly, search]);
 
   useEffect(() => {
     if (authPending || !authData?.user) return;
@@ -208,6 +651,7 @@ export function ExpensesClient() {
         if (categoryFilter !== 'all') qs.set('category', categoryFilter);
         if (currencyFilter !== 'all') qs.set('currency', currencyFilter);
         if (billableOnly) qs.set('billableOnly', 'true');
+        if (contractorOnly) qs.set('contractorOnly', 'true');
         if (search.trim()) qs.set('q', search.trim());
 
         const [expRes, cliRes] = await Promise.all([
@@ -244,6 +688,31 @@ export function ExpensesClient() {
           const cJson = (await cliRes.json()) as { clients?: ClientOption[] };
           if (active) setClients(cJson.clients ?? []);
         }
+        if (active && !handledNewContractorRef.current && typeof window !== 'undefined') {
+          const params = new URLSearchParams(window.location.search);
+          if (params.get('new') === 'contractor') {
+            handledNewContractorRef.current = true;
+            const resolvedCurrency =
+              currencyFilter !== 'all'
+                ? currencyFilter
+                : expJson.defaultCurrency || 'USD';
+            setEditing(null);
+            setFormDate(localToday());
+            setFormVendor('');
+            setFormAmount('');
+            setFormTax('0');
+            setFormCurrency(resolvedCurrency);
+            setFormCategory('Contractors & Freelancers');
+            setFormDescription('');
+            setFormBillable(false);
+            setFormIsContractorPayment(true);
+            setFormDeductibility('yes');
+            setFormClientId('');
+            setFormReceiptFile(null);
+            setModalError(null);
+            setModalOpen(true);
+          }
+        }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Could not load expenses.');
       } finally {
@@ -254,7 +723,7 @@ export function ExpensesClient() {
     return () => {
       active = false;
     };
-  }, [authPending, authData?.user, entitledChecked, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, search]);
+  }, [authPending, authData?.user, entitledChecked, planLocked, taxYear, categoryFilter, currencyFilter, billableOnly, contractorOnly, search]);
 
   const summaryEntries = useMemo(
     () => Object.values(summaryByCurrency),
@@ -300,24 +769,29 @@ export function ExpensesClient() {
     [summaryEntries]
   );
 
-  const formMinorDigits = currencyMinorDigits(formCurrency);
-  const formAmountStep = formMinorDigits === 0 ? '1' : formMinorDigits === 3 ? '0.001' : '0.01';
-
-  const openAddModal = () => {
-    setEditing(null);
-    setFormDate(localToday());
-    setFormVendor('');
-    setFormAmount('');
-    setFormTax('0');
-    setFormCurrency(primarySummary.currencyCode || 'USD');
-    setFormCategory('Software & Subscriptions');
-    setFormDescription('');
-    setFormBillable(false);
-    setFormClientId('');
-    setFormReceiptFile(null);
-    setModalError(null);
-    setModalOpen(true);
-  };
+  const openAddModal = useCallback(
+    (opts?: { contractorPreset?: boolean }) => {
+      const contractorPreset = Boolean(opts?.contractorPreset);
+      setEditing(null);
+      setFormDate(localToday());
+      setFormVendor('');
+      setFormAmount('');
+      setFormTax('0');
+      setFormCurrency(primarySummary.currencyCode || defaultCurrency || 'USD');
+      setFormCategory(
+        contractorPreset ? 'Contractors & Freelancers' : DEFAULT_EXPENSE_CATEGORY
+      );
+      setFormDescription('');
+      setFormBillable(false);
+      setFormIsContractorPayment(contractorPreset);
+      setFormDeductibility('yes');
+      setFormClientId('');
+      setFormReceiptFile(null);
+      setModalError(null);
+      setModalOpen(true);
+    },
+    [primarySummary.currencyCode, defaultCurrency]
+  );
 
   const openEditModal = (exp: ExpenseItem) => {
     setEditing(exp);
@@ -329,38 +803,54 @@ export function ExpensesClient() {
     setFormCategory(exp.category);
     setFormDescription(exp.description);
     setFormBillable(exp.isBillable);
+    setFormIsContractorPayment(Boolean(exp.isContractorPayment));
+    setFormDeductibility(exp.deductibility ?? 'yes');
     setFormClientId(exp.clientId || '');
     setFormReceiptFile(null);
     setModalError(null);
     setModalOpen(true);
   };
 
+  const handleToggleContractor = (next: boolean) => {
+    setFormIsContractorPayment(next);
+    setFormCategory((prev) =>
+      resolveContractorCategorySuggestion(next, Boolean(editing), prev)
+    );
+  };
+
+  const isEditingRebilled = Boolean(editing?.rebilledInvoiceId);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
     const amountNum = Number(formAmount);
     const taxNum = Number(formTax || '0');
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      setModalError('Enter a valid expense amount greater than 0.');
-      return;
-    }
-    if (Number.isFinite(taxNum) && taxNum > amountNum) {
-      setModalError('Tax paid cannot exceed total expense amount.');
-      return;
+    if (!isEditingRebilled) {
+      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+        setModalError('Enter a valid expense amount greater than 0.');
+        return;
+      }
+      if (Number.isFinite(taxNum) && taxNum > amountNum) {
+        setModalError('Tax paid cannot exceed total expense amount.');
+        return;
+      }
     }
     setSaving(true);
     try {
-      const payload = {
+      const payload = buildExpenseSavePayload({
+        isEditingRebilled,
         expenseDate: formDate,
-        vendor: formVendor.trim(),
+        vendor: formVendor,
         category: formCategory,
-        description: formDescription.trim(),
+        description: formDescription,
         currencyCode: formCurrency,
         amount: amountNum,
-        tax: Number.isFinite(taxNum) ? taxNum : 0,
+        tax: taxNum,
         isBillable: formBillable,
-        clientId: formBillable && formClientId ? formClientId : null,
-      };
+        isContractorPayment: formIsContractorPayment,
+        deductibility: formDeductibility,
+        clientId: formClientId,
+      });
       const isCreate = !editing;
       const url = editing ? `/api/v1/expenses/${encodeURIComponent(editing.id)}` : '/api/v1/expenses';
       const res = await fetch(url, {
@@ -539,7 +1029,7 @@ export function ExpensesClient() {
           </select>
           <button
             type="button"
-            onClick={openAddModal}
+            onClick={() => openAddModal()}
             className="inline-flex items-center gap-1.5 px-5 h-10 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -559,6 +1049,18 @@ export function ExpensesClient() {
           </p>
           <p className="text-[11px] text-[#4A5D52] mt-0.5">
             {primarySummary.count} {primarySummary.count === 1 ? 'expense' : 'expenses'} logged
+            {primarySummary.deductibleTotal !== undefined &&
+              primarySummary.deductibleTotal !== primarySummary.total && (
+                <>
+                  {' '}
+                  · Deductible:{' '}
+                  {formatCurrency(
+                    primarySummary.deductibleTotal,
+                    primarySummary.currencyCode,
+                    symFor(primarySummary.currencyCode)
+                  )}
+                </>
+              )}
           </p>
           {secondarySummaries.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -704,6 +1206,15 @@ export function ExpensesClient() {
           />
           <span>Billable only</span>
         </label>
+        <label className="inline-flex items-center gap-2 px-2 py-1 font-semibold text-[#0D1912] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={contractorOnly}
+            onChange={(e) => setContractorOnly(e.target.checked)}
+            className="rounded border-[#D4DFD7]"
+          />
+          <span>Contractors (1099-NEC)</span>
+        </label>
       </div>
 
       {/* Contextual Rebill Bar */}
@@ -771,6 +1282,7 @@ export function ExpensesClient() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <ExpenseRowStatusBadges expense={exp} />
                     {exp.hasReceipt && (
                       <a
                         href={`/api/v1/expenses/${encodeURIComponent(exp.id)}/receipt`}
@@ -862,21 +1374,28 @@ export function ExpensesClient() {
                       </td>
                       <td className="py-3 px-3 text-[#4C6255] whitespace-nowrap">{exp.category}</td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        {exp.rebilledInvoiceId ? (
-                          <Link
-                            href={`/builder?edit=${encodeURIComponent(exp.rebilledInvoiceId)}`}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
-                          >
-                            <span>Rebilled {exp.rebilledInvoiceNumber || ''}</span>
-                            <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
-                          </Link>
-                        ) : exp.isBillable ? (
-                          <span className="inline-flex px-2 py-0.5 rounded-full bg-[#E8F8DC] border border-[#DCE6DF] text-[#112A1F] text-[10px] font-semibold">
-                            Billable{exp.clientName ? ` · ${exp.clientName}` : ''}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {exp.rebilledInvoiceId ? (
+                            <Link
+                              href={`/builder?edit=${encodeURIComponent(exp.rebilledInvoiceId)}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold"
+                            >
+                              <span>Rebilled {exp.rebilledInvoiceNumber || ''}</span>
+                              <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                            </Link>
+                          ) : exp.isBillable ? (
+                            <span className="inline-flex px-2 py-0.5 rounded-full bg-[#E8F8DC] border border-[#DCE6DF] text-[#112A1F] text-[10px] font-semibold">
+                              Billable{exp.clientName ? ` · ${exp.clientName}` : ''}
+                            </span>
+                          ) : null}
+                          <ExpenseRowStatusBadges expense={exp} />
+                          {!exp.rebilledInvoiceId &&
+                            !exp.isBillable &&
+                            !exp.isContractorPayment &&
+                            (!exp.deductibility || exp.deductibility === 'yes') && (
+                              <span className="text-slate-400">—</span>
+                            )}
+                        </div>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[#0D1912] whitespace-nowrap">
                         {formatCurrency(exp.amount, exp.currencyCode, symFor(exp.currencyCode))}
@@ -932,198 +1451,40 @@ export function ExpensesClient() {
         )}
       </div>
 
-      {/* Add / Edit Expense Modal */}
-      {modalOpen && (
-        <div
-          ref={modalDialogRef}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#112A1F]/40 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="expense-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-lg bg-white border border-[#DCE6DF] rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh]">
-            <div className="px-5 py-4 bg-[#F5F8F5] border-b border-[#DCE6DF] flex items-center justify-between shrink-0">
-              <h2 id="expense-modal-title" className="text-sm font-bold text-[#112A1F]">
-                {editing ? 'Edit Expense' : 'Add Expense'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setModalOpen(false)}
-                className="p-1 rounded-lg text-slate-500 hover:text-[#112A1F] cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-            <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-3.5 text-xs overflow-y-auto">
-              {modalError && (
-                <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-                  {modalError}
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label htmlFor="exp-date" className="block font-semibold text-[#0D1912]">Date</label>
-                  <input
-                    id="exp-date"
-                    type="date"
-                    required
-                    value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="exp-vendor" className="block font-semibold text-[#0D1912]">Vendor</label>
-                  <input
-                    id="exp-vendor"
-                    type="text"
-                    required
-                    maxLength={160}
-                    value={formVendor}
-                    onChange={(e) => setFormVendor(e.target.value)}
-                    placeholder="Figma, AWS, Delta..."
-                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label htmlFor="exp-amount" className="block font-semibold text-[#0D1912]">Amount</label>
-                  <input
-                    id="exp-amount"
-                    type="number"
-                    step={formAmountStep}
-                    min={formAmountStep}
-                    required
-                    value={formAmount}
-                    onChange={(e) => setFormAmount(e.target.value)}
-                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="exp-tax" className="block font-semibold text-[#0D1912]">Tax Paid</label>
-                  <input
-                    id="exp-tax"
-                    type="number"
-                    step={formAmountStep}
-                    min="0"
-                    value={formTax}
-                    onChange={(e) => setFormTax(e.target.value)}
-                    className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="exp-currency" className="block font-semibold text-[#0D1912]">Currency</label>
-                  <select
-                    id="exp-currency"
-                    value={formCurrency}
-                    onChange={(e) => setFormCurrency(e.target.value)}
-                    className="w-full rounded-lg border border-[#D4DFD7] bg-white px-2 py-2"
-                  >
-                    {CURRENCIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="exp-category" className="block font-semibold text-[#0D1912]">Category</label>
-                <select
-                  id="exp-category"
-                  value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value)}
-                  className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2"
-                >
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="exp-desc" className="block font-semibold text-[#0D1912]">Notes (optional)</label>
-                <input
-                  id="exp-desc"
-                  type="text"
-                  maxLength={1000}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Project reference or tax note"
-                  className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
-                />
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] space-y-2.5">
-                <label className="flex items-center gap-2 font-semibold text-[#112A1F] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formBillable}
-                    onChange={(e) => setFormBillable(e.target.checked)}
-                    className="rounded border-[#D4DFD7]"
-                  />
-                  <span>Billable to a client?</span>
-                </label>
-                {formBillable && (
-                  <select
-                    aria-label="Assign client"
-                    value={formClientId}
-                    onChange={(e) => setFormClientId(e.target.value)}
-                    className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2"
-                  >
-                    <option value="">Choose a client...</option>
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] cursor-pointer">
-                <Upload className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
-                <span className="truncate text-[#0D1912]">
-                  {formReceiptFile
-                    ? formReceiptFile.name
-                    : editing?.hasReceipt
-                      ? `Replace receipt (${editing.receiptFileName || 'attached'})`
-                      : 'Attach receipt (PDF, PNG, JPG, WebP · max 5 MB)'}
-                </span>
-                <input
-                  type="file"
-                  accept="application/pdf,image/png,image/jpeg,image/webp"
-                  className="sr-only"
-                  onChange={(e) => setFormReceiptFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 h-9 rounded-full border border-[#D4DFD7] text-[#0D1912] font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                  <span>{editing ? 'Save Changes' : 'Save Expense'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ExpenseModal
+        open={modalOpen}
+        editing={editing}
+        modalDialogRef={modalDialogRef}
+        modalError={modalError}
+        formDate={formDate}
+        formVendor={formVendor}
+        formAmount={formAmount}
+        formTax={formTax}
+        formCurrency={formCurrency}
+        formCategory={formCategory}
+        formDescription={formDescription}
+        formBillable={formBillable}
+        formIsContractorPayment={formIsContractorPayment}
+        formDeductibility={formDeductibility}
+        formClientId={formClientId}
+        formReceiptFile={formReceiptFile}
+        clients={clients}
+        saving={saving}
+        onClose={() => setModalOpen(false)}
+        onSubmit={(e) => void handleSave(e)}
+        onChangeDate={setFormDate}
+        onChangeVendor={setFormVendor}
+        onChangeAmount={setFormAmount}
+        onChangeTax={setFormTax}
+        onChangeCurrency={setFormCurrency}
+        onChangeCategory={setFormCategory}
+        onChangeDescription={setFormDescription}
+        onChangeBillable={setFormBillable}
+        onToggleContractor={handleToggleContractor}
+        onChangeDeductibility={setFormDeductibility}
+        onChangeClientId={setFormClientId}
+        onChangeReceiptFile={setFormReceiptFile}
+      />
     </div>
   );
 }

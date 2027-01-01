@@ -24,7 +24,7 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
 - Storage: Local browser storage only (drafts never stored in cloud DB)
 - Templates: 3 (Classic, Minimal, Compact)
 - Currencies: 18 ISO currencies (USD, CAD, GBP, AUD, NZD, EUR, INR, JPY, CNY, CHF, SGD, BRL, MXN, ZAR, AED, SEK, DKK, NOK)
-- Exports: 1-click 15-column CSV Ledger & full JSON backup
+- Exports: 1-click 20-column CSV Ledger & full JSON backup
 - Platform payment fees: 0% (paste your PayPal, Wise, Square, or bank checkout link in the Payment Link field — EgretBill never holds your funds)
 
 ## Free Cloud Account
@@ -45,7 +45,7 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
 - Branding: Custom business logo and brand accent color on exported PDFs
 - Templates: All 5 (Classic, Minimal, Compact, Modern, Bold)
 - Delivery & Automation: Direct Email with PDF attachment, WhatsApp sharing, Hosted Client Links with live Viewed tracking, No-Login Client Hub, optional auto late fees & estimate agreements, estimates & client e-signatures, deposits, partial payments (including 1-tap Interac e-Transfer, Zelle & Check), auto-emailed PDF receipts, automated reminders, recurring invoices, file attachments, credit notes, and payable client statements
-- Autopilot & 2026 Tax Prep: Co-Pilot default Forward/Paste-to-Invoice drafts (Zero Data Retention AI — never trains on your invoices), 10-minute Cancel-Before-Send safety leash, deterministic AR reply auto-pause, Weekly Cash Digest, Simple Expense & Receipt Log (bundled into Tax Prep ZIP), optional Time Tracker → 1-click invoice, 2026 US IRS $2,000 1099-NEC & Canada CRA $30,000 CAD GST/HST cliff tracking, 1-click CPA ZIP & CSV packs, and Installable Desktop/Mobile PWA
+- Autopilot & Tax Prep: Co-Pilot default Forward/Paste-to-Invoice drafts (Zero Data Retention AI — never trains on your invoices), 10-minute Cancel-Before-Send safety leash, deterministic AR reply auto-pause, Weekly Cash Digest, Simple Expense & Receipt Log (bundled into Tax Prep ZIP), optional Time Tracker → 1-click invoice, 2026 US IRS $2,000 1099-NEC & Canada CRA $30,000 CAD GST/HST cliff tracking, 1-click CPA ZIP & CSV packs, and Installable Desktop/Mobile PWA
 - Platform payment fees: 0%
 
 ## Business
@@ -55,7 +55,7 @@ EgretBill is an English-first online PDF invoice generator and lean cloud billin
 - Extra Paid Seats: +$7/seat/month | +$60/seat/year ($5/seat/month), automatically prorated
 - Free Collaboration Seats: Up to 5 free Accountant and Approver seats
 - Roles (6 total): Owner, Admin, Member, Viewer, Accountant, Approver
-- Governance: Multi-step invoice approval workflow, immutable workspace audit logs, soft-void protections, Autopilot Co-Pilot & Trust Dial controls, and 2026 Tax Prep packs
+- Governance: Multi-step invoice approval workflow, immutable workspace audit logs, soft-void protections, Autopilot Co-Pilot & Trust Dial controls, and Tax Prep packs
 - Free Trial: 7-day free trial for eligible first-time subscribers
 - Platform payment fees: 0%
 

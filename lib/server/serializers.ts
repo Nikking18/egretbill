@@ -30,7 +30,13 @@ import {
 import { computeNetPayableMu } from './payments';
 import type { InvoiceWriteInput } from './schemas';
 
-export type ProfileRow = typeof schema.businessProfiles.$inferSelect;
+export type ProfileRow = Omit<
+  typeof schema.businessProfiles.$inferSelect,
+  'defaultPaymentInstructions'
+> &
+  Partial<
+    Pick<typeof schema.businessProfiles.$inferSelect, 'defaultPaymentInstructions'>
+  >;
 export type ClientRow = typeof schema.clients.$inferSelect;
 export type ItemRow = typeof schema.reusableItems.$inferSelect;
 export type InvoiceRow = Omit<
@@ -102,6 +108,7 @@ export function serializeProfile(row: ProfileRow | null): BusinessProfile {
       defaultInvoiceLanguage: 'en',
       emailVerified: false,
       defaultPaymentLink: '',
+      defaultPaymentInstructions: '',
       brandAccentColor: '#111827',
       invoiceNumberPrefix: 'INV-',
     };
@@ -127,6 +134,7 @@ export function serializeProfile(row: ProfileRow | null): BusinessProfile {
     defaultTemplateStyle: (row.defaultTemplateStyle || 'classic') as PdfTemplateStyle,
     defaultInvoiceLanguage: (row.defaultInvoiceLanguage.trim() || 'en') as InvoiceLanguage,
     defaultPaymentLink: row.defaultPaymentLink || '',
+    defaultPaymentInstructions: row.defaultPaymentInstructions || '',
     brandAccentColor: row.brandAccentColor || '#111827',
     invoiceNumberPrefix: row.invoiceNumberPrefix || 'INV-',
   };

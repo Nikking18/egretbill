@@ -4,6 +4,7 @@ import { formatTaxRatePercent } from '../taxRatePresets';
 import { getTaxYearBounds, type TaxYearRegime } from '../taxYear';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
+import { summarizeExpensesByCurrency, type ExpenseCurrencySummary } from './expenses';
 import { ApiError } from './http';
 import {
   bpsToPercent,
@@ -122,6 +123,195 @@ export interface TaxReadinessCheck {
   href?: string;
 }
 
+export interface VendorOutboundSummaryItem {
+  vendorKey: string;
+  vendorName: string;
+  paymentCount: number;
+  totalPaidMu: number;
+  totalPaid: number;
+  meets1099Threshold: boolean;
+}
+
+export interface ExportVolumeQuarterItem {
+  quarter: TaxQuarterKey;
+  label: string;
+  startDate: string;
+  endDate: string;
+  invoiceCount: number;
+  attachmentBytes: number;
+}
+
+export interface ExportVolumeSuggestedPart {
+  part: number;
+  label: string;
+  invoiceCount: number;
+  attachmentCount: number;
+  receiptCount: number;
+  attachmentBytes: number;
+  oversizedItemCount: number;
+}
+
+export interface ExportVolumeSummary {
+  invoicePdfCount: number;
+  attachmentBytes: number;
+  exceedsLimits: boolean;
+  quarters: ExportVolumeQuarterItem[];
+  suggestedParts: ExportVolumeSuggestedPart[];
+}
+
+export interface ExportPartitionInvoiceInput {
+  id: string;
+  issueDate: string;
+  attachments: ReadonlyArray<{ id: string; sizeBytes: number }>;
+}
+
+export interface ExportPartitionReceiptInput {
+  id: string;
+  expenseDate: string;
+  sizeBytes: number;
+}
+
+export interface ExportPartitionPart {
+  part: number;
+  label: string;
+  invoiceIds: string[];
+  attachmentIds: string[];
+  receiptIds: string[];
+  invoiceCount: number;
+  attachmentCount: number;
+  receiptCount: number;
+  attachmentBytes: number;
+  oversizedItemCount: number;
+}
+
+export const MAX_EXPORT_PACK_PDFS = 100;
+export const MAX_EXPORT_ATTACHMENTS_BYTES = 25 * 1024 * 1024; // 25 MB per ZIP
+
+/**
+ * Shared deterministic partitioner for CPA export packs.
+ * Assigns every invoice PDF, invoice attachment, and standalone expense receipt
+ * to exactly one disjoint part respecting <= 100 invoice PDFs and <= 25 MB combined
+ * attachment + receipt bytes per part.
+ */
+export function partitionExportAssets(input: {
+  invoices: readonly ExportPartitionInvoiceInput[];
+  receipts: readonly ExportPartitionReceiptInput[];
+}): ExportPartitionPart[] {
+  interface MutablePart {
+    part: number;
+    invoiceIds: string[];
+    attachmentIds: string[];
+    receiptIds: string[];
+    attachmentBytes: number;
+    oversizedItemCount: number;
+  }
+
+  const parts: MutablePart[] = [];
+  const openNewPart = (): MutablePart => {
+    const p: MutablePart = {
+      part: parts.length + 1,
+      invoiceIds: [],
+      attachmentIds: [],
+      receiptIds: [],
+      attachmentBytes: 0,
+      oversizedItemCount: 0,
+    };
+    parts.push(p);
+    return p;
+  };
+  const currentOrNewPart = (): MutablePart =>
+    parts.length > 0 ? parts[parts.length - 1] : openNewPart();
+  const isPartEmpty = (p: MutablePart): boolean =>
+    p.invoiceIds.length === 0 &&
+    p.attachmentIds.length === 0 &&
+    p.receiptIds.length === 0;
+
+  for (const inv of input.invoices) {
+    const invAttBytes = inv.attachments.reduce(
+      (sum, a) => sum + Math.max(0, a.sizeBytes),
+      0
+    );
+
+    if (invAttBytes <= MAX_EXPORT_ATTACHMENTS_BYTES) {
+      let p = currentOrNewPart();
+      const wouldExceedPdfs = p.invoiceIds.length + 1 > MAX_EXPORT_PACK_PDFS;
+      const wouldExceedBytes = p.attachmentBytes + invAttBytes > MAX_EXPORT_ATTACHMENTS_BYTES;
+      if (!isPartEmpty(p) && (wouldExceedPdfs || wouldExceedBytes)) {
+        p = openNewPart();
+      }
+      p.invoiceIds.push(inv.id);
+      for (const att of inv.attachments) {
+        p.attachmentIds.push(att.id);
+      }
+      p.attachmentBytes += invAttBytes;
+    } else {
+      let p = currentOrNewPart();
+      const firstAttBytes = Math.max(0, inv.attachments[0]?.sizeBytes ?? 0);
+      if (
+        !isPartEmpty(p) &&
+        (p.invoiceIds.length + 1 > MAX_EXPORT_PACK_PDFS ||
+          (p.attachmentBytes > 0 && p.attachmentBytes + firstAttBytes > MAX_EXPORT_ATTACHMENTS_BYTES))
+      ) {
+        p = openNewPart();
+      }
+      p.invoiceIds.push(inv.id);
+      for (const att of inv.attachments) {
+        const sz = Math.max(0, att.sizeBytes);
+        if (sz > MAX_EXPORT_ATTACHMENTS_BYTES) {
+          if (p.attachmentBytes > 0 || p.attachmentIds.length > 0 || p.receiptIds.length > 0) {
+            p = openNewPart();
+          }
+          p.attachmentIds.push(att.id);
+          p.attachmentBytes += sz;
+          p.oversizedItemCount += 1;
+        } else {
+          if (!isPartEmpty(p) && p.attachmentBytes + sz > MAX_EXPORT_ATTACHMENTS_BYTES) {
+            p = openNewPart();
+          }
+          p.attachmentIds.push(att.id);
+          p.attachmentBytes += sz;
+        }
+      }
+    }
+  }
+
+  for (const rec of input.receipts) {
+    const sz = Math.max(0, rec.sizeBytes);
+    let p = currentOrNewPart();
+    if (sz > MAX_EXPORT_ATTACHMENTS_BYTES) {
+      if (!isPartEmpty(p)) {
+        p = openNewPart();
+      }
+      p.receiptIds.push(rec.id);
+      p.attachmentBytes += sz;
+      p.oversizedItemCount += 1;
+    } else {
+      if (!isPartEmpty(p) && p.attachmentBytes + sz > MAX_EXPORT_ATTACHMENTS_BYTES) {
+        p = openNewPart();
+      }
+      p.receiptIds.push(rec.id);
+      p.attachmentBytes += sz;
+    }
+  }
+
+  if (parts.length === 0) {
+    openNewPart();
+  }
+
+  return parts.map((p) => ({
+    part: p.part,
+    label: `Part ${p.part}`,
+    invoiceIds: p.invoiceIds,
+    attachmentIds: p.attachmentIds,
+    receiptIds: p.receiptIds,
+    invoiceCount: p.invoiceIds.length,
+    attachmentCount: p.attachmentIds.length,
+    receiptCount: p.receiptIds.length,
+    attachmentBytes: p.attachmentBytes,
+    oversizedItemCount: p.oversizedItemCount,
+  }));
+}
+
 export interface CurrencyTaxSummary {
   currencyCode: string;
   invoiceCount: number;
@@ -159,6 +349,8 @@ export interface CurrencyTaxSummary {
   vendorOutbound1099Count: number;
   vendorOutboundTotalMu: number;
   vendorOutboundTotal: number;
+  vendorOutboundSummaries: VendorOutboundSummaryItem[];
+  expenseSummary?: ExpenseCurrencySummary;
 }
 
 export interface WorkspaceTaxSummaryResult {
@@ -168,6 +360,7 @@ export interface WorkspaceTaxSummaryResult {
   businessProfileSummary: TaxBusinessProfileSummary;
   readinessChecks: TaxReadinessCheck[];
   craGstCliff: CraGstCliffSummary | null;
+  exportVolume: ExportVolumeSummary;
 }
 
 function stepCalendarQuarter(year: number, q: 1 | 2 | 3 | 4, delta: number): { year: number; q: 1 | 2 | 3 | 4 } {
@@ -497,7 +690,7 @@ interface QuarterRange {
   endDate: string;
 }
 
-function buildQuarterRanges(period: TaxSummaryPeriod): QuarterRange[] {
+export function buildQuarterRanges(period: TaxSummaryPeriod): QuarterRange[] {
   const derivedYearStr = period.startDate?.slice(0, 4) || period.endDate?.slice(0, 4);
   const derivedYear = derivedYearStr ? Number(derivedYearStr) : NaN;
   const year =
@@ -1240,33 +1433,203 @@ export async function buildWorkspaceTaxSummary(
     .orderBy(asc(schema.payments.paidAt), asc(schema.payments.id))
     .limit(50_000);
 
-  const outboundByCurrency = new Map<string, { totalMu: number; byVendor: Map<string, number> }>();
-  for (const op of outboundPayRows) {
-    const netMu = Math.max(0, op.amountMu - op.refundedMu);
-    if (netMu <= 0) continue;
-    const code = op.currencyCode.trim().toUpperCase() || 'USD';
+  const outboundByCurrency = new Map<
+    string,
+    {
+      totalMu: number;
+      byVendor: Map<
+        string,
+        { vendorKey: string; vendorName: string; paymentCount: number; totalPaidMu: number }
+      >;
+    }
+  >();
+  const addOutboundVendor = (rawCode: string, rawVendorName: string, netMu: number) => {
+    if (netMu <= 0) return;
+    const code = rawCode.trim().toUpperCase() || 'USD';
     let agg = outboundByCurrency.get(code);
     if (!agg) {
       agg = { totalMu: 0, byVendor: new Map() };
       outboundByCurrency.set(code, agg);
     }
     agg.totalMu += netMu;
-    const vendorKey = (op.reference || op.notes || op.id).trim().toLowerCase();
-    agg.byVendor.set(vendorKey, (agg.byVendor.get(vendorKey) ?? 0) + netMu);
+    const displayName = rawVendorName.trim() || 'Unnamed Contractor';
+    const vendorKey = displayName.toLowerCase();
+    const existingVendor = agg.byVendor.get(vendorKey);
+    if (existingVendor) {
+      existingVendor.paymentCount += 1;
+      existingVendor.totalPaidMu += netMu;
+    } else {
+      agg.byVendor.set(vendorKey, {
+        vendorKey,
+        vendorName: displayName,
+        paymentCount: 1,
+        totalPaidMu: netMu,
+      });
+    }
     ensureCurrency(code);
+  };
+
+  for (const op of outboundPayRows) {
+    const netMu = Math.max(0, op.amountMu - op.refundedMu);
+    addOutboundVendor(op.currencyCode, op.reference || op.notes || op.id, netMu);
   }
+
+  // Expenses in period (feeds contractor 1099-NEC, deductible expense summary, and R7a receipt volume)
+  const expConditions = [eq(schema.expenses.organizationId, organizationId)];
+  if (period.startDate) {
+    expConditions.push(gte(schema.expenses.expenseDate, period.startDate));
+  }
+  if (period.endDate) {
+    expConditions.push(lte(schema.expenses.expenseDate, period.endDate));
+  }
+  const periodExpenses = await db
+    .select({
+      id: schema.expenses.id,
+      expenseDate: schema.expenses.expenseDate,
+      vendor: schema.expenses.vendor,
+      currencyCode: schema.expenses.currencyCode,
+      amountMu: schema.expenses.amountMu,
+      taxMu: schema.expenses.taxMu,
+      category: schema.expenses.category,
+      isBillable: schema.expenses.isBillable,
+      rebilledInvoiceId: schema.expenses.rebilledInvoiceId,
+      receiptStorageKey: schema.expenses.receiptStorageKey,
+      receiptSizeBytes: schema.expenses.receiptSizeBytes,
+      isContractorPayment: schema.expenses.isContractorPayment,
+      deductibility: schema.expenses.deductibility,
+    })
+    .from(schema.expenses)
+    .where(and(...expConditions))
+    .orderBy(
+      asc(schema.expenses.expenseDate),
+      asc(schema.expenses.createdAt),
+      asc(schema.expenses.id)
+    )
+    .limit(50_000);
+
+  for (const exp of periodExpenses) {
+    if (exp.isContractorPayment) {
+      addOutboundVendor(exp.currencyCode, exp.vendor, Math.max(0, exp.amountMu));
+    }
+  }
+  const periodExpenseSummaryByCurrency = summarizeExpensesByCurrency(periodExpenses);
+
+  // Invoice attachments for export volume & shared R7a partitioning
+  const periodAttachments: Array<{ id: string; invoiceId: string; sizeBytes: number }> = [];
+  for (const idChunk of chunkArray(eligibleIds, TAX_SUMMARY_ID_CHUNK)) {
+    const attChunk = await db
+      .select({
+        id: schema.invoiceAttachments.id,
+        invoiceId: schema.invoiceAttachments.invoiceId,
+        sizeBytes: schema.invoiceAttachments.sizeBytes,
+      })
+      .from(schema.invoiceAttachments)
+      .where(
+        and(
+          eq(schema.invoiceAttachments.organizationId, organizationId),
+          inArray(schema.invoiceAttachments.invoiceId, idChunk)
+        )
+      )
+      .orderBy(asc(schema.invoiceAttachments.createdAt), asc(schema.invoiceAttachments.id));
+    periodAttachments.push(...attChunk);
+  }
+  const attachmentsByInv = new Map<string, Array<{ id: string; sizeBytes: number }>>();
+  let totalAttachmentBytes = 0;
+  for (const att of periodAttachments) {
+    const sz = Math.max(0, att.sizeBytes);
+    totalAttachmentBytes += sz;
+    const arr = attachmentsByInv.get(att.invoiceId) ?? [];
+    arr.push({ id: att.id, sizeBytes: sz });
+    attachmentsByInv.set(att.invoiceId, arr);
+  }
+  const receiptInputs: ExportPartitionReceiptInput[] = [];
+  for (const exp of periodExpenses) {
+    if (!exp.receiptStorageKey) continue;
+    const sz = Math.max(0, exp.receiptSizeBytes ?? 0);
+    totalAttachmentBytes += sz;
+    receiptInputs.push({
+      id: exp.id,
+      expenseDate: exp.expenseDate,
+      sizeBytes: sz,
+    });
+  }
+
+  const quarterVolumeMap = new Map<TaxQuarterKey, ExportVolumeQuarterItem>();
+  for (const qr of quarterRanges) {
+    quarterVolumeMap.set(qr.quarter, {
+      quarter: qr.quarter,
+      label: qr.label,
+      startDate: qr.startDate,
+      endDate: qr.endDate,
+      invoiceCount: 0,
+      attachmentBytes: 0,
+    });
+  }
+  for (const inv of eligibleInvoices) {
+    const qKey = resolveQuarterKey(inv.issueDate, quarterRanges, useCalendarMonthFallback);
+    const qv = quarterVolumeMap.get(qKey);
+    if (qv) {
+      qv.invoiceCount += 1;
+      for (const att of attachmentsByInv.get(inv.id) ?? []) {
+        qv.attachmentBytes += att.sizeBytes;
+      }
+    }
+  }
+  for (const rec of receiptInputs) {
+    const qKey = resolveQuarterKey(rec.expenseDate, quarterRanges, useCalendarMonthFallback);
+    const qv = quarterVolumeMap.get(qKey);
+    if (qv) {
+      qv.attachmentBytes += rec.sizeBytes;
+    }
+  }
+
+  const partitionedParts = partitionExportAssets({
+    invoices: eligibleInvoices.map((inv) => ({
+      id: inv.id,
+      issueDate: inv.issueDate,
+      attachments: attachmentsByInv.get(inv.id) ?? [],
+    })),
+    receipts: receiptInputs,
+  });
+
+  const exportVolume: ExportVolumeSummary = {
+    invoicePdfCount: eligibleInvoices.length,
+    attachmentBytes: totalAttachmentBytes,
+    exceedsLimits:
+      eligibleInvoices.length > MAX_EXPORT_PACK_PDFS ||
+      totalAttachmentBytes > MAX_EXPORT_ATTACHMENTS_BYTES,
+    quarters: quarterRanges.map((qr) => quarterVolumeMap.get(qr.quarter)!),
+    suggestedParts: partitionedParts.map((p) => ({
+      part: p.part,
+      label: p.label,
+      invoiceCount: p.invoiceCount,
+      attachmentCount: p.attachmentCount,
+      receiptCount: p.receiptCount,
+      attachmentBytes: p.attachmentBytes,
+      oversizedItemCount: p.oversizedItemCount,
+    })),
+  };
 
   for (const [code, b] of byCurrencyMap) {
     totalUnpaidOpen += b.unpaidCount;
     const threshold1099Mu = toMinorUnits(threshold1099Usd, code);
     const outAgg = outboundByCurrency.get(code);
     const vendorOutboundTotalMu = outAgg?.totalMu ?? 0;
-    let vendorOutbound1099Count = 0;
-    if (outAgg) {
-      for (const paidMu of outAgg.byVendor.values()) {
-        if (paidMu >= threshold1099Mu) vendorOutbound1099Count += 1;
-      }
-    }
+    const vendorOutboundSummaries: VendorOutboundSummaryItem[] = outAgg
+      ? Array.from(outAgg.byVendor.values())
+          .sort((a, z) => z.totalPaidMu - a.totalPaidMu || a.vendorName.localeCompare(z.vendorName))
+          .map((v) => ({
+            vendorKey: v.vendorKey,
+            vendorName: v.vendorName,
+            paymentCount: v.paymentCount,
+            totalPaidMu: v.totalPaidMu,
+            totalPaid: fromMinorUnits(v.totalPaidMu, code),
+            meets1099Threshold: v.totalPaidMu >= threshold1099Mu,
+          }))
+      : [];
+    const vendorOutbound1099Count = vendorOutboundSummaries.filter(
+      (v) => v.meets1099Threshold
+    ).length;
 
     const rateBreakdown: TaxRateBreakdownItem[] = [...b.rates.values()]
       .sort((a, z) => a.label.localeCompare(z.label))
@@ -1358,6 +1721,10 @@ export async function buildWorkspaceTaxSummary(
       vendorOutbound1099Count,
       vendorOutboundTotalMu,
       vendorOutboundTotal: fromMinorUnits(vendorOutboundTotalMu, code),
+      vendorOutboundSummaries,
+      ...(periodExpenseSummaryByCurrency[code]
+        ? { expenseSummary: periodExpenseSummaryByCurrency[code] }
+        : {}),
     };
   }
 
@@ -1467,5 +1834,6 @@ export async function buildWorkspaceTaxSummary(
     businessProfileSummary,
     readinessChecks,
     craGstCliff,
+    exportVolume,
   };
 }

@@ -7,14 +7,14 @@ import { safeJsonLd } from '../lib/safeJsonLd';
 export const metadata: Metadata = {
   title: 'EgretBill — 0% Platform Fee Invoice & Billing Software',
   description:
-    'Make crisp PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. 2 PDFs/day free no signup, 10 clean PDFs/mo free, or $12/mo Pro.',
+    'Make crisp PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. 2/day free no signup, 10 clean/mo free, or $15/mo Pro ($12/mo yearly).',
   alternates: {
     canonical: 'https://www.egretbill.com',
   },
   openGraph: {
     title: 'EgretBill — 0% Platform Fee Invoice & Billing Software',
     description:
-      'Create and download crisp PDF invoices in 60s with zero signup and 0% platform fee on Payment Links & bank transfers (no platform markup). $0 Free Account removes watermarks (10/mo); Pro ($15/mo) unlocks unlimited PDFs, Email & WhatsApp.',
+      'Create and download crisp PDF invoices in 60s with zero signup and 0% platform fee on Payment Links & bank transfers (no platform markup). $0 Free Account removes watermarks (10/mo); Pro ($15/mo, $12/mo yearly) unlocks unlimited PDFs, Email & WhatsApp.',
     url: 'https://www.egretbill.com',
     siteName: 'EgretBill',
     locale: 'en_US',
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'EgretBill — 0% Platform Fee Invoice & Billing Software',
     description:
-      'Build small-business PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10 clean PDFs/mo), $15/mo Pro.',
+      'Build small-business PDF invoices in 60s with 0% platform fee on Payment Links & bank transfers. $0 Guest Mode, $0 Free Account (10 clean PDFs/mo), $15/mo Pro ($12/mo yr).',
   },
 };
 

@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { sanitizeSafeUrl } from './schemas';
 
 export type ClientEmailActionKind = 'pay' | 'snooze' | 'w9' | 'dispute';
+export type StatementActionKind = 'payment_sent';
 
 export interface ClientActionLinks {
   payUrl: string;
@@ -10,8 +11,12 @@ export interface ClientActionLinks {
   disputeUrl: string;
 }
 
+declare global {
+  var __figEphemeralDevActionSecret: string | undefined;
+}
+
 const DEFAULT_ACTION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
-let ephemeralDevActionSecret: string | null = null;
+const DEFAULT_STATEMENT_ACTION_TTL_SECONDS = 24 * 60 * 60; // 24 hours
 
 function getActionSigningSecret(): string {
   const secret =
@@ -29,10 +34,10 @@ function getActionSigningSecret(): string {
   }
 
   if (process.env.NODE_ENV === 'development' && !process.env.VERCEL_ENV) {
-    if (!ephemeralDevActionSecret) {
-      ephemeralDevActionSecret = randomBytes(32).toString('hex');
+    if (!globalThis.__figEphemeralDevActionSecret) {
+      globalThis.__figEphemeralDevActionSecret = randomBytes(32).toString('hex');
     }
-    return ephemeralDevActionSecret;
+    return globalThis.__figEphemeralDevActionSecret;
   }
 
   throw new Error(
@@ -101,6 +106,74 @@ export function verifyClientActionSig(
   }
 
   const expected = computeActionMacHex(publicToken, action, expSec);
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(macHex, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function computeStatementActionMacHex(
+  statementToken: string,
+  action: StatementActionKind,
+  expSec: number
+): string {
+  return createHmac('sha256', getActionSigningSecret())
+    .update(`statement_action:${statementToken}:${action}:${expSec}`, 'utf8')
+    .digest('hex')
+    .slice(0, 32);
+}
+
+export function signStatementAction(
+  statementToken: string,
+  action: StatementActionKind,
+  nowMs: number = Date.now(),
+  ttlSeconds: number = DEFAULT_STATEMENT_ACTION_TTL_SECONDS
+): string {
+  const expSec = Math.floor(nowMs / 1000) + Math.max(60, Math.trunc(ttlSeconds));
+  const mac = computeStatementActionMacHex(statementToken, action, expSec);
+  return `${expSec}.${mac}`;
+}
+
+export function verifyStatementActionSig(
+  statementToken: string,
+  action: StatementActionKind,
+  sig: string | null | undefined,
+  explicitExp?: string | number | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!statementToken || !sig) return false;
+  const trimmed = sig.trim();
+
+  let expSec: number;
+  let macHex: string;
+
+  const combined = /^(\d{10,13})\.([0-9a-f]{32})$/i.exec(trimmed);
+  if (combined) {
+    expSec = Number(combined[1]);
+    macHex = combined[2].toLowerCase();
+    if (
+      explicitExp !== undefined &&
+      explicitExp !== null &&
+      String(explicitExp).trim() !== '' &&
+      Number(explicitExp) !== expSec
+    ) {
+      return false;
+    }
+  } else if (
+    explicitExp !== undefined &&
+    explicitExp !== null &&
+    /^[0-9a-f]{32}$/i.test(trimmed)
+  ) {
+    expSec = Number(explicitExp);
+    macHex = trimmed.toLowerCase();
+  } else {
+    return false;
+  }
+
+  if (!Number.isSafeInteger(expSec) || expSec <= Math.floor(nowMs / 1000)) {
+    return false;
+  }
+
+  const expected = computeStatementActionMacHex(statementToken, action, expSec);
   const a = Buffer.from(expected, 'utf8');
   const b = Buffer.from(macHex, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);

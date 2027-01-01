@@ -35,6 +35,9 @@ import { requireOrgContext } from '../../../../../lib/server/session';
 import { getObjectStorage } from '../../../../../lib/server/storage';
 import {
   buildWorkspaceTaxSummary,
+  MAX_EXPORT_ATTACHMENTS_BYTES,
+  MAX_EXPORT_PACK_PDFS,
+  partitionExportAssets,
   resolveTaxPeriodFilter,
 } from '../../../../../lib/server/taxSummary';
 import {
@@ -50,10 +53,21 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /** Hard per-request cap to prevent serverless memory/timeout spikes on large workspaces. */
-const MAX_EXPORT_PACK_PDFS = 100;
-const MAX_EXPORT_ATTACHMENTS_BYTES = 25 * 1024 * 1024; // 25 MB total attachments cap per ZIP
 const EXPORT_QUERY_ID_CHUNK = 500;
 const MAX_EXPORT_SCAN_ROWS = 50_000;
+
+function parseOptionalPartParam(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new ApiError(400, 'validation_error', 'part must be a positive integer.');
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new ApiError(400, 'validation_error', 'part must be a positive integer.');
+  }
+  return parsed;
+}
 
 async function queryByIdChunks<T>(
   ids: readonly string[],
@@ -98,6 +112,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const csvFormat = parseCsvFormat(searchParams.get('csvFormat'));
     const includeDrafts = searchParams.get('includeDrafts') === 'true';
+    const requestedPart = parseOptionalPartParam(searchParams.get('part'));
 
     const period = resolveTaxPeriodFilter({
       taxYear: searchParams.get('taxYear'),
@@ -120,7 +135,11 @@ export async function GET(req: Request) {
         .select()
         .from(schema.invoices)
         .where(and(...conditions))
-        .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt))
+        .orderBy(
+          asc(schema.invoices.issueDate),
+          asc(schema.invoices.createdAt),
+          asc(schema.invoices.id)
+        )
         .limit(MAX_EXPORT_SCAN_ROWS),
       ctx.scoped.getDefaultProfile(),
       (async () => {
@@ -178,12 +197,15 @@ export async function GET(req: Request) {
       );
     }
 
-    // Prune heavy drawn-signature payloads from rows beyond the PDF export cap
-    for (let i = MAX_EXPORT_PACK_PDFS; i < filteredRows.length; i += 1) {
-      filteredRows[i].estimateSignatureData = null;
+    const expConditions = [eq(schema.expenses.organizationId, ctx.organization.id)];
+    if (period.startDate) {
+      expConditions.push(gte(schema.expenses.expenseDate, period.startDate));
+    }
+    if (period.endDate) {
+      expConditions.push(lte(schema.expenses.expenseDate, period.endDate));
     }
 
-    const [lineRows, attachmentRows, paymentRows, creditRows] = await Promise.all([
+    const [lineRows, attachmentRows, paymentRows, creditRows, expenseRows] = await Promise.all([
       queryByIdChunks(invoiceIds, (chunkIds) =>
         db
           .select()
@@ -206,7 +228,7 @@ export async function GET(req: Request) {
               inArray(schema.invoiceAttachments.invoiceId, chunkIds)
             )
           )
-          .orderBy(asc(schema.invoiceAttachments.createdAt))
+          .orderBy(asc(schema.invoiceAttachments.createdAt), asc(schema.invoiceAttachments.id))
       ),
       db
         .select()
@@ -226,7 +248,63 @@ export async function GET(req: Request) {
           )
           .orderBy(asc(schema.creditNotes.createdAt))
       ),
+      db
+        .select()
+        .from(schema.expenses)
+        .where(and(...expConditions))
+        .orderBy(
+          asc(schema.expenses.expenseDate),
+          asc(schema.expenses.createdAt),
+          asc(schema.expenses.id)
+        )
+        .limit(MAX_EXPORT_SCAN_ROWS),
     ]);
+
+    const attachmentsByInvId = new Map<string, Array<{ id: string; sizeBytes: number }>>();
+    for (const att of attachmentRows) {
+      const list = attachmentsByInvId.get(att.invoiceId) ?? [];
+      list.push({ id: att.id, sizeBytes: Math.max(0, att.sizeBytes) });
+      attachmentsByInvId.set(att.invoiceId, list);
+    }
+
+    const partitionParts = partitionExportAssets({
+      invoices: filteredRows.map((inv) => ({
+        id: inv.id,
+        issueDate: inv.issueDate,
+        attachments: attachmentsByInvId.get(inv.id) ?? [],
+      })),
+      receipts: expenseRows
+        .filter((exp) => Boolean(exp.receiptStorageKey))
+        .map((exp) => ({
+          id: exp.id,
+          expenseDate: exp.expenseDate,
+          sizeBytes: Math.max(0, exp.receiptSizeBytes ?? 0),
+        })),
+    });
+
+    const totalParts = partitionParts.length;
+    if (requestedPart !== null && requestedPart > totalParts) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        `part must be between 1 and ${totalParts} for this export period.`
+      );
+    }
+    const activePart = requestedPart !== null ? partitionParts[requestedPart - 1] : null;
+    const partInvoiceIdSet = activePart ? new Set(activePart.invoiceIds) : null;
+
+    // Prune heavy drawn-signature payloads from rows not rendered as PDFs in this request
+    if (partInvoiceIdSet) {
+      for (const row of filteredRows) {
+        if (!partInvoiceIdSet.has(row.id)) {
+          row.estimateSignatureData = null;
+        }
+      }
+    } else {
+      for (let i = MAX_EXPORT_PACK_PDFS; i < filteredRows.length; i += 1) {
+        filteredRows[i].estimateSignatureData = null;
+      }
+    }
 
     const linesByInv = new Map<string, Array<typeof schema.invoiceLineItems.$inferSelect>>();
     for (const li of lineRows) {
@@ -254,13 +332,17 @@ export async function GET(req: Request) {
 
     const zipEntries: ZipEntryInput[] = [];
     const renderPolicy = policyFor(ctx.effectivePlan);
-    const pdfRows = filteredRows.slice(0, MAX_EXPORT_PACK_PDFS);
-    const truncated = filteredRows.length > MAX_EXPORT_PACK_PDFS;
+    const pdfTargets = partInvoiceIdSet
+      ? filteredRows
+          .map((row, idx) => ({ row, inv: serializedInvoices[idx] }))
+          .filter((item) => partInvoiceIdSet.has(item.row.id))
+      : filteredRows
+          .slice(0, MAX_EXPORT_PACK_PDFS)
+          .map((row, idx) => ({ row, inv: serializedInvoices[idx] }));
+    const truncated = !activePart && filteredRows.length > MAX_EXPORT_PACK_PDFS;
 
-    // 1. Render invoice PDFs (capped safely at MAX_EXPORT_PACK_PDFS)
-    for (let i = 0; i < pdfRows.length; i += 1) {
-      const row = pdfRows[i];
-      const inv = serializedInvoices[i];
+    // 1. Render invoice PDFs (scoped to selected part or capped safely at MAX_EXPORT_PACK_PDFS)
+    for (const { row, inv } of pdfTargets) {
       const effectiveProfile = applyIssuerSnapshot(baseProfile, row.issuerSnapshot);
       const pdfBuf = await renderInvoicePdf(inv, effectiveProfile, renderPolicy);
       zipEntries.push({
@@ -269,22 +351,47 @@ export async function GET(req: Request) {
       });
     }
 
-    // 2. Supporting file attachments (bounded by total byte guardrail)
+    // 2. Supporting file attachments (scoped to selected part and bounded by 25 MB guardrail)
+    const partAttachmentIdSet = activePart ? new Set(activePart.attachmentIds) : null;
+    const targetAttachments = partAttachmentIdSet
+      ? attachmentRows.filter((att) => partAttachmentIdSet.has(att.id))
+      : attachmentRows;
     let attachmentBytesIncluded = 0;
     let attachmentsOmitted = 0;
-    for (const att of attachmentRows) {
+    const omittedAssetReasons: string[] = [];
+    for (const att of targetAttachments) {
+      if (att.sizeBytes > MAX_EXPORT_ATTACHMENTS_BYTES) {
+        attachmentsOmitted += 1;
+        omittedAssetReasons.push(
+          `Invoice attachment "${att.fileName}" (${(att.sizeBytes / (1024 * 1024)).toFixed(1)} MB) exceeds the 25 MB per-ZIP limit.`
+        );
+        continue;
+      }
       if (attachmentBytesIncluded + att.sizeBytes > MAX_EXPORT_ATTACHMENTS_BYTES) {
         attachmentsOmitted += 1;
+        omittedAssetReasons.push(
+          `Invoice attachment "${att.fileName}" exceeded the remaining 25 MB per-ZIP budget.`
+        );
         continue;
       }
       try {
         const stored = await storage.get(att.storageKey);
         if (!stored) continue;
+        if (stored.body.byteLength > MAX_EXPORT_ATTACHMENTS_BYTES) {
+          attachmentsOmitted += 1;
+          omittedAssetReasons.push(
+            `Invoice attachment "${att.fileName}" (${(stored.body.byteLength / (1024 * 1024)).toFixed(1)} MB) exceeds the 25 MB per-ZIP limit.`
+          );
+          continue;
+        }
         if (
           attachmentBytesIncluded + stored.body.byteLength >
           MAX_EXPORT_ATTACHMENTS_BYTES
         ) {
           attachmentsOmitted += 1;
+          omittedAssetReasons.push(
+            `Invoice attachment "${att.fileName}" exceeded the remaining 25 MB per-ZIP budget.`
+          );
           continue;
         }
         attachmentBytesIncluded += stored.body.byteLength;
@@ -298,6 +405,7 @@ export async function GET(req: Request) {
         });
       } catch {
         attachmentsOmitted += 1;
+        omittedAssetReasons.push(`Invoice attachment "${att.fileName}" could not be read from storage.`);
       }
     }
 
@@ -474,20 +582,6 @@ export async function GET(req: Request) {
     });
 
     // 4. Optional Simple Expense & Receipt Log (bundled when expenses exist in period)
-    const expConditions = [eq(schema.expenses.organizationId, ctx.organization.id)];
-    if (period.startDate) {
-      expConditions.push(gte(schema.expenses.expenseDate, period.startDate));
-    }
-    if (period.endDate) {
-      expConditions.push(lte(schema.expenses.expenseDate, period.endDate));
-    }
-    const expenseRows = await db
-      .select()
-      .from(schema.expenses)
-      .where(and(...expConditions))
-      .orderBy(asc(schema.expenses.expenseDate), asc(schema.expenses.createdAt))
-      .limit(MAX_EXPORT_SCAN_ROWS);
-
     if (expenseRows.length > 0) {
       const missingExpInvIds = Array.from(
         new Set(
@@ -536,18 +630,44 @@ export async function GET(req: Request) {
         name: 'expenses-by-category.csv',
         data: serializeExpensesByCategoryToCsv(serializedExpenses),
       });
-      for (const exp of expenseRows) {
+      const partReceiptIdSet = activePart ? new Set(activePart.receiptIds) : null;
+      const targetReceiptExpenses = partReceiptIdSet
+        ? expenseRows.filter((exp) => partReceiptIdSet.has(exp.id))
+        : expenseRows.filter((exp) => Boolean(exp.receiptStorageKey));
+
+      for (const exp of targetReceiptExpenses) {
         if (!exp.receiptStorageKey) continue;
         const sizeHint = Math.max(0, exp.receiptSizeBytes ?? 0);
+        const recLabel = exp.receiptFileName || `${exp.expenseDate}-${exp.vendor}`;
+        if (sizeHint > MAX_EXPORT_ATTACHMENTS_BYTES) {
+          attachmentsOmitted += 1;
+          omittedAssetReasons.push(
+            `Expense receipt "${recLabel}" (${(sizeHint / (1024 * 1024)).toFixed(1)} MB) exceeds the 25 MB per-ZIP limit.`
+          );
+          continue;
+        }
         if (attachmentBytesIncluded + sizeHint > MAX_EXPORT_ATTACHMENTS_BYTES) {
           attachmentsOmitted += 1;
+          omittedAssetReasons.push(
+            `Expense receipt "${recLabel}" exceeded the remaining 25 MB per-ZIP budget.`
+          );
           continue;
         }
         try {
           const stored = await storage.get(exp.receiptStorageKey);
           if (!stored) continue;
+          if (stored.body.byteLength > MAX_EXPORT_ATTACHMENTS_BYTES) {
+            attachmentsOmitted += 1;
+            omittedAssetReasons.push(
+              `Expense receipt "${recLabel}" (${(stored.body.byteLength / (1024 * 1024)).toFixed(1)} MB) exceeds the 25 MB per-ZIP limit.`
+            );
+            continue;
+          }
           if (attachmentBytesIncluded + stored.body.byteLength > MAX_EXPORT_ATTACHMENTS_BYTES) {
             attachmentsOmitted += 1;
+            omittedAssetReasons.push(
+              `Expense receipt "${recLabel}" exceeded the remaining 25 MB per-ZIP budget.`
+            );
             continue;
           }
           attachmentBytesIncluded += stored.body.byteLength;
@@ -567,26 +687,38 @@ export async function GET(req: Request) {
           });
         } catch {
           attachmentsOmitted += 1;
+          omittedAssetReasons.push(`Expense receipt "${recLabel}" could not be read from storage.`);
         }
       }
     }
 
-    if (truncated || attachmentsOmitted > 0) {
+    if (activePart !== null || truncated || attachmentsOmitted > 0) {
       const noticeLines = [
         'EgretBill Tax-Period & Offboarding Export Summary',
         `Period: ${period.label} (${period.startDate || 'All Time'} to ${period.endDate || 'Present'})`,
+        ...(activePart
+          ? [
+              `Export Part: Part ${activePart.part} of ${totalParts}`,
+              `Part Invoice PDFs: ${pdfTargets.length}`,
+              `Part Attachments: ${activePart.attachmentCount}`,
+              `Part Expense Receipts: ${activePart.receiptCount}`,
+            ]
+          : []),
         `Invoices in CSV ledgers: ${filteredRows.length}`,
-        `Invoice PDFs bundled: ${pdfRows.length}`,
+        `Invoice PDFs bundled: ${pdfTargets.length}`,
       ];
       if (truncated) {
         noticeLines.push(
-          `Note: PDF bundling is capped at ${MAX_EXPORT_PACK_PDFS} PDFs per ZIP request to prevent timeouts. Narrow the date range (from/to) to export remaining PDFs.`
+          `Note: PDF bundling is capped at ${MAX_EXPORT_PACK_PDFS} PDFs per ZIP request to prevent timeouts. Use ?part=1..${totalParts} or narrow the date range (from/to) to export remaining PDFs.`
         );
       }
       if (attachmentsOmitted > 0) {
         noticeLines.push(
-          `Note: ${attachmentsOmitted} supporting attachment(s) exceeded the 25 MB per-ZIP cap and were omitted.`
+          `Note: ${attachmentsOmitted} supporting attachment(s) exceeded the 25 MB per-ZIP cap or could not be read and were omitted:`
         );
+        for (const reason of omittedAssetReasons) {
+          noticeLines.push(`- ${reason}`);
+        }
       }
       zipEntries.push({
         name: 'README_EXPORT_SUMMARY.txt',
@@ -610,8 +742,9 @@ export async function GET(req: Request) {
         endDate: period.endDate,
         csvFormat,
         invoiceCount: filteredRows.length,
-        pdfCount: pdfRows.length,
+        pdfCount: pdfTargets.length,
         truncated,
+        ...(activePart ? { part: activePart.part, totalParts } : {}),
       },
       req,
     });
@@ -620,18 +753,21 @@ export async function GET(req: Request) {
       .replace(/[^A-Za-z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .toLowerCase();
+    const partSlug = activePart ? `-part-${activePart.part}` : '';
 
     return new Response(new Uint8Array(zipBuffer), {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="egretbill-export-pack-${safePeriodSlug || 'workspace'}.zip"`,
+        'Content-Disposition': `attachment; filename="egretbill-export-pack-${safePeriodSlug || 'workspace'}${partSlug}.zip"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
         'X-Export-Invoice-Count': String(filteredRows.length),
-        'X-Export-Pdf-Count': String(pdfRows.length),
+        'X-Export-Pdf-Count': String(pdfTargets.length),
         'X-Export-Truncated': truncated ? 'true' : 'false',
+        'X-Export-Total-Parts': String(totalParts),
+        ...(activePart ? { 'X-Export-Part': String(activePart.part) } : {}),
       },
     });
   } catch (err) {

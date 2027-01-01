@@ -30,6 +30,7 @@ import { QuotaBanner } from './QuotaBanner';
 import { CloudCapAlert, CloudUsagePill, NearFreeLimitBanner } from './CloudCapBanner';
 import { PaymentsAndCreditsDrawer } from './PaymentsAndCreditsDrawer';
 import { ProgressDrawModal } from './ProgressDrawModal';
+import { ChangeOrderModal } from './ChangeOrderModal';
 import { RecurringScheduleModal } from './RecurringScheduleModal';
 import { fromMinorUnits } from '../lib/server/money';
 import { SendInvoiceModal } from './SendInvoiceModal';
@@ -58,6 +59,7 @@ import {
   BellOff,
   Filter,
   MoreHorizontal,
+  FilePlus2,
 } from 'lucide-react';
 
 interface SavedInvoicesProps {
@@ -116,9 +118,14 @@ export function SavedInvoices({
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
   const [recurringInvoiceId, setRecurringInvoiceId] = useState<string | null>(null);
   const [drawQuoteInvoice, setDrawQuoteInvoice] = useState<Invoice | null>(null);
+  const [changeOrderTarget, setChangeOrderTarget] = useState<Invoice | null>(null);
 
   const anyMenuModalOpen = Boolean(
-    deleteConfirmId || sendTargetInvoice || recurringInvoiceId || drawQuoteInvoice
+    deleteConfirmId ||
+      sendTargetInvoice ||
+      recurringInvoiceId ||
+      drawQuoteInvoice ||
+      changeOrderTarget
   );
   const wasMenuModalOpenRef = useRef(false);
   useEffect(() => {
@@ -152,6 +159,16 @@ export function SavedInvoices({
   const canManagePayments =
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:privileged_state');
   const canConvert = mode === 'cloud' && hasPermission(planInfo.role, 'invoice:write_draft');
+  const canAddChangeOrder = (inv: Invoice) =>
+    mode === 'cloud' &&
+    canConvert &&
+    UUID_RE.test(inv.id) &&
+    inv.status !== 'Cancelled' &&
+    !inv.voidedAt &&
+    (!inv.documentType ||
+      inv.documentType === 'invoice' ||
+      inv.documentType === 'quote' ||
+      inv.documentType === 'estimate');
   const canScheduleRecurring =
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:privileged_state');
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -1474,6 +1491,22 @@ export function SavedInvoices({
                             </button>
                           )}
 
+                          {canAddChangeOrder(inv) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                returnFocusElRef.current = e.currentTarget;
+                                setChangeOrderTarget(inv);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#112A1F] bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                              title="Add Change Order without altering original quote or prior draws"
+                              aria-label={`Add Change Order for ${inv.invoiceNumber}`}
+                            >
+                              <FilePlus2 className="w-3 h-3 text-[#1A6E35] shrink-0" aria-hidden="true" />
+                              <span>Add Change Order</span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => handleDirectPdfExport(inv)}
@@ -1846,6 +1879,20 @@ export function SavedInvoices({
                         <span>Payments &amp; Credits</span>
                       </button>
                     )}
+                    {canAddChangeOrder(inv) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          returnFocusElRef.current = e.currentTarget;
+                          setChangeOrderTarget(inv);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#112A1F] bg-[#EFF5F0] border border-[#D4DFD7] hover:bg-[#DCE9DF] rounded-lg cursor-pointer"
+                        aria-label={`Add Change Order for ${inv.invoiceNumber}`}
+                      >
+                        <FilePlus2 className="w-3.5 h-3.5 text-[#1A6E35]" aria-hidden="true" />
+                        <span>Add Change Order</span>
+                      </button>
+                    )}
                     {canManagePayments &&
                       UUID_RE.test(inv.id) &&
                       inv.lateFeeAppliedAt &&
@@ -2073,6 +2120,20 @@ export function SavedInvoices({
             setCsvNotice(`Created progress draw invoice ${created.invoiceNumber}.`);
             void onRefreshInvoices?.();
             onOpenInvoice(created);
+          }}
+        />
+      )}
+
+      {changeOrderTarget && (
+        <ChangeOrderModal
+          open={Boolean(changeOrderTarget)}
+          onClose={() => setChangeOrderTarget(null)}
+          sourceDoc={changeOrderTarget}
+          onApproved={(createdInvoice) => {
+            setChangeOrderTarget(null);
+            setCsvNotice(`Created change order draft invoice ${createdInvoice.invoiceNumber}.`);
+            void onRefreshInvoices?.();
+            onOpenInvoice(createdInvoice);
           }}
         />
       )}

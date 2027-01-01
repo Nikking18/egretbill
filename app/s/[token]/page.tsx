@@ -13,7 +13,10 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../../lib/calculations';
+import { getEntitlements } from '../../../lib/entitlements';
+import { ClientHubPayBalanceCard } from '../../../components/ClientHubPayBalanceCard';
 import { ClientHubQuestionDrawer } from '../../../components/ClientHubQuestionDrawer';
+import { signStatementAction } from '../../../lib/server/clientActions';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
 import { loadPublicStatementByToken } from '../../../lib/server/statements';
 
@@ -86,7 +89,22 @@ export default async function PublicStatementPage(context: {
     estimates,
     openBalanceByCurrency,
     onlinePayEnabled,
+    statementPaymentLink,
+    statementPaymentInstructions,
   } = bundle;
+  const clientHubEnabled = getEntitlements(bundle.effectivePlan).clientHub;
+  const hasStatementGuidance = Boolean(
+    statementPaymentLink || statementPaymentInstructions
+  );
+  const showPayBalanceCard =
+    openInvoices.length > 0 && (hasStatementGuidance || clientHubEnabled);
+  const signedPaymentSent =
+    clientHubEnabled && openInvoices.length > 0
+      ? signStatementAction(token, 'payment_sent')
+      : '';
+  const signedDotIdx = signedPaymentSent.indexOf('.');
+  const paymentSentExp = signedDotIdx > 0 ? signedPaymentSent.slice(0, signedDotIdx) : '';
+  const paymentSentSig = signedPaymentSent;
   const activeTab: 'open' | 'paid' | 'estimates' =
     query.tab === 'paid' || query.tab === 'estimates' ? query.tab : 'open';
   const activePaidYear =
@@ -141,7 +159,7 @@ export default async function PublicStatementPage(context: {
               }))}
             />
 
-            {onlinePayEnabled && singleCurrencyBucket && singleCurrencyBucket.balanceDueMu > 0 && (
+            {onlinePayEnabled && singleCurrencyBucket && singleCurrencyBucket.balanceDueMu > 0 ? (
               <form method="POST" action={checkoutAction}>
                 <input
                   type="hidden"
@@ -156,7 +174,15 @@ export default async function PublicStatementPage(context: {
                   <span>Pay Full Open Balance</span>
                 </button>
               </form>
-            )}
+            ) : openInvoices.length > 0 && hasStatementGuidance ? (
+              <a
+                href="#pay-open-balance"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-semibold rounded-xl transition-colors shadow-xs whitespace-nowrap"
+              >
+                <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Pay Full Open Balance</span>
+              </a>
+            ) : null}
 
             <a
               href={pdfHref}
@@ -315,6 +341,31 @@ export default async function PublicStatementPage(context: {
             </div>
           )}
         </section>
+
+        {showPayBalanceCard && (
+          <ClientHubPayBalanceCard
+            token={token}
+            businessName={senderName}
+            defaultName={client.name}
+            defaultEmail={client.email}
+            currencyBuckets={currencyBuckets.map((b) => ({
+              currencyCode: b.currencyCode,
+              currencySymbol: b.currencySymbol,
+              invoiceCount: b.invoiceCount,
+              balanceDue: b.balanceDue,
+              balanceDueMu: b.balanceDueMu,
+            }))}
+            openInvoices={openInvoices.map((inv) => ({
+              id: inv.id,
+              invoiceNumber: inv.invoiceNumber,
+            }))}
+            statementPaymentLink={statementPaymentLink}
+            statementPaymentInstructions={statementPaymentInstructions}
+            clientHubEnabled={clientHubEnabled}
+            paymentSentSig={paymentSentSig}
+            paymentSentExp={paymentSentExp}
+          />
+        )}
 
         {/* 3-Tab Zero-Login Client Hub Navigation */}
         <nav

@@ -87,7 +87,7 @@ export function SiteFooter({ onShowPrivacy }: SiteFooterProps) {
               </li>
               <li>
                 <Link href="/alternatives" className="hover:text-[#9FE870] transition-colors focus-visible:outline-[#9FE870]">
-                  Compare Alternatives (2026)
+                  Compare Alternatives
                 </Link>
               </li>
               <li>

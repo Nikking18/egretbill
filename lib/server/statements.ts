@@ -645,6 +645,8 @@ export interface PublicStatementBundle {
   /** Internal server-only identifier for checkout session creation; do not pass to client components. */
   stripeConnectAccountId: string | null;
   onlinePayEnabled: boolean;
+  statementPaymentLink: string;
+  statementPaymentInstructions: string;
 }
 
 export async function loadPublicStatementByToken(
@@ -694,11 +696,25 @@ export async function loadPublicStatementByToken(
     ? await loadOrgLogoDataUri(profileRow?.logoStorageKey)
     : '';
 
+  const statementPaymentLink = entitlements.clientHub
+    ? sanitizeSafeUrl(profileRow?.defaultPaymentLink, ['https:', 'http:', 'upi:'], {
+        rejectPrivateHosts: true,
+      }) || ''
+    : '';
+  const rawPaymentInstructions = entitlements.clientHub
+    ? (profileRow?.defaultPaymentInstructions || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
+        .trim()
+        .slice(0, 3000)
+    : '';
+
   profile.logoUrl = null;
   profile.logoBase64 = logoBase64;
   profile.defaultNotes = '';
   profile.defaultTerms = '';
   profile.defaultPaymentLink = '';
+  delete profile.defaultPaymentInstructions;
   profile.emailVerified = undefined;
 
   const isFreePlan = effectivePlan === 'free';
@@ -813,5 +829,7 @@ export async function loadPublicStatementByToken(
     stripeConnectChargesEnabled,
     stripeConnectAccountId,
     onlinePayEnabled,
+    statementPaymentLink,
+    statementPaymentInstructions: rawPaymentInstructions,
   };
 }

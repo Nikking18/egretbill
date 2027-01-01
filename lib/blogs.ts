@@ -332,7 +332,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'Accountants and privacy-minded businesses need clear documentation on who processes cloud data. Every infrastructure vendor we use—including Dodo Payments (Merchant of Record for subscriptions)—is listed plainly in our Privacy Policy (/privacy) and printable Data Processing Addendum (/dpa).',
           bullets: [
             'Documented GDPR legal basis for anonymous daily fair-use limits and cloud workspaces',
-            '1-click 15-column CSV spreadsheet and full JSON export in both Guest Mode and Cloud Mode',
+            '1-click 20-column CSV spreadsheet and full JSON export in both Guest Mode and Cloud Mode',
             'Direct privacy & account deletion support via support@egretbill.com (completed within 7 business days)',
           ],
         },
@@ -909,7 +909,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: '1. EgretBill (egretbill.com) — Best for No-Signup Speed, 0% Fees & Lean Teams',
           body: 'EgretBill is built for small businesses, contractors, and freelancers across the US, Canada, UK, Australia, New Zealand, and Ireland who want fast PDFs without paying $23–$70/month for accounting bloat.',
           bullets: [
-            'What Is Free: Private Guest Mode ($0, zero signup, 2 watermarked PDFs/day saved in your browser, 3 templates) and Free Cloud Account ($0, no card, 10 watermark-free PDFs/month, 25 invoices, 5 clients, 10 items, 1-click 15-column CSV & JSON export)',
+            'What Is Free: Private Guest Mode ($0, zero signup, 2 watermarked PDFs/day saved in your browser, 3 templates) and Free Cloud Account ($0, no card, 10 watermark-free PDFs/month, 25 invoices, 5 clients, 10 items, 1-click 20-column CSV & JSON export)',
             'Paid Plans ($15/mo Pro or $144/yr): Unlimited watermark-free PDFs, custom logos, all 5 templates, e-signed estimates, deposits, 1-click estimate-to-invoice conversion, recurring schedules, automated payment reminders (-3d/+1d/+7d/+14d), payable client statements, auto-emailed PDF receipts, file attachments, credit notes, Email + WhatsApp delivery, and 0% platform fees via the Payment Link field',
             'Team Plan ($35/mo Business or $336/yr): Includes 3 paid seats (+$7/extra paid seat/mo) plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, Approver), invoice approval workflows, and workspace audit logs',
             'Honest Limits: Dedicated to invoicing — no double-entry bank feeds, no receipt OCR, no built-in card processing (uses your Payment Link or bank details), and no native iOS/Android app',
@@ -1057,7 +1057,7 @@ export const BLOG_POSTS: BlogPost[] = [
           heading: '5. Data Ownership & Zero-Deletion Portability',
           body: 'Whether you stay in Private Guest Mode or run a multi-seat Business workspace, your client records should always belong to you.',
           bullets: [
-            '1-Click CSV & JSON Portability: Export your 15-column CSV ledger for Excel, QuickBooks, or Xero plus a full JSON backup anytime',
+            '1-Click CSV & JSON Portability: Export your 20-column CSV ledger for Excel, QuickBooks, or Xero plus a full JSON backup anytime',
             'Never Deleted on Downgrade: Canceling Pro or Business returns your workspace to Free without deleting any invoices, clients, or items',
           ],
         },
@@ -1149,7 +1149,7 @@ export const BLOG_POSTS: BlogPost[] = [
           body: 'Once your first invoice is saved, issuing the next one takes even less time.',
           bullets: [
             '1-Click Duplicate Invoice: Clone any saved invoice, bump the sequential number, and update dates in seconds',
-            '1-Click CSV & JSON Backup: Download a 15-column CSV spreadsheet or portable JSON archive anytime',
+            '1-Click CSV & JSON Backup: Download a 20-column CSV spreadsheet or portable JSON archive anytime',
           ],
         },
       ],
@@ -1938,7 +1938,7 @@ export const BLOG_POSTS: BlogPost[] = [
           bullets: [
             'Include BSB, Account Number, PayID (ABN, email, or phone), and your invoice number as the transfer reference next to the total due',
             'Setting up AUD and GST in EgretBill (egretbill.com/builder): Select AUD (A$), apply the built-in AU GST 10% preset, switch to Tax Inclusive calculation for exact 1/11th extraction, toggle Taxable off per line for mixed supplies, and enter ABNs in Seller Tax ID and Client Tax ID. One straight caveat: its default English PDF heading prints "INVOICE", not "TAX INVOICE", so if you are GST-registered and a buyer requires the literal words "Tax invoice" at the top, verify the PDF header or add a compliant tax invoice label before sending',
-            '0% platform fees and CSV BAS export: Paste your own payment URL into the Payment Link field (0% fee charged by EgretBill) or list PayID details in Payment Instructions. At quarter-end, export a 15-column CSV ledger (included on $0 Guest Mode and $0 Free Cloud Accounts) so your BAS agent can total taxable sales and GST without retyping PDFs',
+            '0% platform fees and CSV BAS export: Paste your own payment URL into the Payment Link field (0% fee charged by EgretBill) or list PayID details in Payment Instructions. At quarter-end, export a 20-column CSV ledger (included on $0 Guest Mode and $0 Free Cloud Accounts) so your BAS agent can total taxable sales and GST without retyping PDFs',
             'Keep GST records for 5 years: The ATO requires you to retain sales and purchase invoices for 5 years from whichever is later: when you prepared or obtained the record, or when the transaction finished. For business equipment or capital assets, hold records while you own the asset plus 5 years after disposal',
           ],
         },

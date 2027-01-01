@@ -106,7 +106,15 @@ export async function buildBookkeeperOverview(
   const orgIds = memberOrgs.map((o) => o.id);
 
   // Batched queries across all member organizations (zero N+1!)
-  const [openInvoices, pendingDrafts, openThreads, defaultProfiles, yearPayments, activityInvoices] =
+  const [
+    openInvoices,
+    pendingDrafts,
+    openThreads,
+    defaultProfiles,
+    yearPayments,
+    yearContractorExpenses,
+    activityInvoices,
+  ] =
     await Promise.all([
       db
         .select({
@@ -179,6 +187,22 @@ export async function buildBookkeeperOverview(
             eq(schema.payments.status, 'succeeded'),
             gte(schema.payments.paidAt, yearStart),
             notLike(schema.payments.idempotencyKey, 'deposit_carryover:%')
+          )
+        ),
+      db
+        .select({
+          organizationId: schema.expenses.organizationId,
+          vendor: schema.expenses.vendor,
+          amountMu: schema.expenses.amountMu,
+        })
+        .from(schema.expenses)
+        .where(
+          and(
+            inArray(schema.expenses.organizationId, orgIds),
+            eq(schema.expenses.isContractorPayment, true),
+            eq(schema.expenses.currencyCode, 'USD'),
+            gte(schema.expenses.expenseDate, yearStartIso),
+            lte(schema.expenses.expenseDate, yearEndIso)
           )
         ),
       db
@@ -280,6 +304,17 @@ export async function buildBookkeeperOverview(
       const vendorKey = (pay.reference || pay.notes || pay.id).trim().toLowerCase();
       agg.outboundUsdByVendor.set(vendorKey, (agg.outboundUsdByVendor.get(vendorKey) ?? 0) + netMu);
     }
+  }
+
+  for (const exp of yearContractorExpenses) {
+    if (exp.amountMu <= 0) continue;
+    const agg = aggMap.get(exp.organizationId);
+    if (!agg) continue;
+    const vendorKey = (exp.vendor || 'unnamed contractor').trim().toLowerCase();
+    agg.outboundUsdByVendor.set(
+      vendorKey,
+      (agg.outboundUsdByVendor.get(vendorKey) ?? 0) + exp.amountMu
+    );
   }
 
   for (const inv of activityInvoices) {

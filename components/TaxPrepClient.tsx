@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -13,18 +13,23 @@ import {
   FileText,
   Info,
   Loader2,
+  Plus,
   Receipt,
   RefreshCw,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useAuthBridge } from './AuthBridgeProvider';
-import { formatCurrency } from '../lib/calculations';
+import { formatCurrency, localToday } from '../lib/calculations';
 import {
   serializeClientAnnualSummaryToCsv,
   serializeQuarterlyTaxToCsv,
   type CsvExportFormat,
 } from '../lib/csvExport';
+import { currencyMinorDigits } from '../lib/server/money';
+import { CURRENCIES } from '../lib/types';
 import {
   TAX_YEAR_REGIMES,
   listTaxYears,
@@ -70,6 +75,53 @@ interface ClientAnnualTaxSummaryItem {
   meets1099Threshold: boolean;
 }
 
+export interface VendorOutboundSummaryItem {
+  vendorKey: string;
+  vendorName: string;
+  paymentCount: number;
+  totalPaidMu?: number;
+  totalPaid: number;
+  meets1099Threshold: boolean;
+}
+
+export interface ExportVolumeQuarterItem {
+  quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  label: string;
+  startDate: string;
+  endDate: string;
+  invoiceCount: number;
+  attachmentBytes: number;
+}
+
+export interface ExportVolumeSuggestedPart {
+  part: number;
+  label: string;
+  invoiceCount: number;
+  attachmentCount: number;
+  receiptCount: number;
+  attachmentBytes: number;
+  oversizedItemCount: number;
+}
+
+export interface ExportVolumeSummary {
+  invoicePdfCount: number;
+  attachmentBytes: number;
+  exceedsLimits: boolean;
+  quarters: ExportVolumeQuarterItem[];
+  suggestedParts: ExportVolumeSuggestedPart[];
+}
+
+export interface TaxExpenseCurrencySummary {
+  currencyCode: string;
+  count: number;
+  total: number;
+  deductibleTotal?: number;
+  contractorCount?: number;
+  contractorTotal?: number;
+  tax: number;
+  receiptCount: number;
+}
+
 interface CurrencyTaxSummary {
   currencyCode: string;
   invoiceCount: number;
@@ -94,6 +146,7 @@ interface CurrencyTaxSummary {
   threshold1099Usd?: number;
   vendorOutbound1099Count?: number;
   vendorOutboundTotal?: number;
+  vendorOutboundSummaries?: VendorOutboundSummaryItem[];
 }
 
 interface CraGstCliffSummary {
@@ -127,16 +180,7 @@ interface TaxSummaryResponse {
     label: string;
   };
   byCurrency: Record<string, CurrencyTaxSummary>;
-  expensesByCurrency?: Record<
-    string,
-    {
-      currencyCode: string;
-      count: number;
-      total: number;
-      tax: number;
-      receiptCount: number;
-    }
-  >;
+  expensesByCurrency?: Record<string, TaxExpenseCurrencySummary>;
   invoiceCount: number;
   businessProfileSummary?: {
     name: string;
@@ -147,6 +191,7 @@ interface TaxSummaryResponse {
   };
   readinessChecks?: TaxReadinessCheck[];
   craGstCliff?: CraGstCliffSummary | null;
+  exportVolume?: ExportVolumeSummary;
 }
 
 const US_QUARTER_DUE: Record<string, string> = {
@@ -189,6 +234,450 @@ function toPeriodFilenameSlug(label: string | null | undefined, fallbackYear: nu
   return slug || String(fallbackYear);
 }
 
+export function isPlanRequired403Response(
+  status: number,
+  body: { error?: string; code?: string } | null | undefined
+): boolean {
+  return (
+    status === 403 &&
+    (body?.error === 'plan_required' || body?.code === 'plan_required')
+  );
+}
+
+export function formatExportBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 0.1) return `${mb.toFixed(1)} MB`;
+  const kb = bytes / 1024;
+  return `${Math.max(1, Math.round(kb))} KB`;
+}
+
+export function TaxPrepHighVolumeExportSplit({
+  exportVolume,
+  csvFormat,
+  filingProfile,
+  zipHref,
+}: {
+  exportVolume: ExportVolumeSummary | undefined;
+  csvFormat: CsvExportFormat;
+  filingProfile: FilingProfile;
+  zipHref: string;
+}) {
+  if (!exportVolume?.exceedsLimits) return null;
+  return (
+    <div
+      aria-label="High-Volume Export Split"
+      className="mt-4 pt-4 border-t border-[#E7EEE9] rounded-xl bg-[#F5F8F5] border p-4 space-y-3"
+    >
+      <div>
+        <h3 className="text-xs font-bold text-[#0D1912]">
+          High-Volume Export Split (Q1–Q4 &amp; Part 1 / Part 2)
+        </h3>
+        <p className="text-[11px] text-[#4A5D52] mt-0.5">
+          This period has {exportVolume.invoicePdfCount} invoice PDFs and{' '}
+          {formatExportBytes(exportVolume.attachmentBytes)} of attachments &amp; receipts
+          (above the 100 PDF or 25 MB single-ZIP limit). Download by quarter or by part so nothing is skipped:
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#4A5D52]">
+            Download by Quarter (Q1–Q4)
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {exportVolume.quarters.map((q) => (
+              <a
+                key={q.quarter}
+                href={`/api/v1/exports/pack?from=${encodeURIComponent(q.startDate)}&to=${encodeURIComponent(q.endDate)}&csvFormat=${csvFormat}&profile=${filingProfile}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[11px] font-semibold text-[#0D1912]"
+              >
+                <Archive className="w-3 h-3 text-[#1A6E35]" aria-hidden="true" />
+                <span>{q.quarter}</span>
+                <span className="font-mono text-[10px] text-[#4A5D52]">
+                  ({q.invoiceCount} PDFs · {formatExportBytes(q.attachmentBytes)})
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#4A5D52]">
+            Download by Part
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {exportVolume.suggestedParts.map((p) => (
+              <a
+                key={p.part}
+                href={`${zipHref}&part=${p.part}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[11px] font-semibold text-[#0D1912]"
+              >
+                <Archive className="w-3 h-3 text-[#112A1F]" aria-hidden="true" />
+                <span>{p.label}</span>
+                <span className="font-mono text-[10px] text-[#4A5D52]">
+                  ({p.invoiceCount} PDFs · {formatExportBytes(p.attachmentBytes)})
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function TaxPrepDeductibleExpensesCard({
+  currencyCode,
+  expenseSummary,
+  recognizedIncome,
+  basis,
+}: {
+  currencyCode: string;
+  expenseSummary: TaxExpenseCurrencySummary | undefined;
+  recognizedIncome: number;
+  basis: AccountingBasis;
+}) {
+  const loggedExpenses = expenseSummary?.total ?? 0;
+  const deductibleExpenses = expenseSummary?.deductibleTotal ?? loggedExpenses;
+  const estimatedNet = recognizedIncome - deductibleExpenses;
+  const receiptCount = expenseSummary?.receiptCount ?? 0;
+  return (
+    <section
+      aria-label="Deductible Expenses and Net Estimate"
+      className="bg-white border border-[#D4DFD7] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    >
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            Deductible Expenses ({currencyCode})
+          </p>
+          <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
+            {formatCurrency(deductibleExpenses, currencyCode, currencyCode)}
+          </p>
+          {deductibleExpenses !== loggedExpenses && (
+            <p className="text-[11px] text-[#4A5D52]">
+              Gross logged: {formatCurrency(loggedExpenses, currencyCode, currencyCode)}
+            </p>
+          )}
+        </div>
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            Estimated Net Income
+          </p>
+          <p className="text-lg font-bold font-mono tabular-nums text-[#1A6E35] mt-0.5">
+            {formatCurrency(estimatedNet, currencyCode, currencyCode)}
+          </p>
+          <p className="text-[11px] text-[#4A5D52]">
+            {basis === 'cash'
+              ? 'Cash collected minus expenses'
+              : 'Accrual income minus expenses'}
+          </p>
+        </div>
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            Receipts Attached
+          </p>
+          <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
+            {receiptCount}
+          </p>
+          <p className="text-[11px] text-[#4A5D52]">Bundled with expenses.csv in ZIP</p>
+        </div>
+      </div>
+      <Link
+        href="/expenses"
+        className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] text-xs font-semibold text-[#112A1F] whitespace-nowrap shrink-0"
+      >
+        <span>Open Expenses →</span>
+      </Link>
+    </section>
+  );
+}
+
+export function TaxPrepOutboundContractorsCard({
+  currencyCode,
+  threshold1099Label,
+  vendors,
+  onOpenQuickLog,
+}: {
+  currencyCode: string;
+  threshold1099Label: string;
+  vendors: VendorOutboundSummaryItem[];
+  onOpenQuickLog: () => void;
+}) {
+  if (vendors.length === 0) return null;
+  return (
+    <section
+      aria-label="Outbound Contractor Payments"
+      className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden"
+    >
+      <div className="px-5 py-4 border-b border-[#E7EEE9] flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
+            Outbound Contractor Payments ({currencyCode})
+          </h2>
+          <p className="text-xs text-[#4A5D52] mt-0.5">
+            Subcontractors &amp; vendors you paid {threshold1099Label}+ qualify for a 1099-NEC filing.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenQuickLog}
+            className="inline-flex items-center gap-1 px-3.5 h-8 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Log Contractor Payment</span>
+          </button>
+          <Link
+            href="/expenses"
+            className="text-xs font-semibold text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-2 whitespace-nowrap"
+          >
+            View all in Expenses →
+          </Link>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-[#F5F8F5] border-b border-[#E7EEE9] font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+            <tr>
+              <th className="py-3 px-4 font-semibold">Contractor / Vendor</th>
+              <th className="py-3 px-3 font-semibold text-right">Payments</th>
+              <th className="py-3 px-3 font-semibold text-right">Total Paid</th>
+              <th className="py-3 px-4 font-semibold text-right">1099-NEC Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#EFF5F0]">
+            {vendors.map((v) => (
+              <tr key={v.vendorKey} className="hover:bg-[#F5F8F5]">
+                <td className="py-3 px-4 font-bold text-[#0D1912]">
+                  {v.vendorName}
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0D1912]">
+                  {v.paymentCount}
+                </td>
+                <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[#0D1912] whitespace-nowrap">
+                  {formatCurrency(v.totalPaid, currencyCode, currencyCode)}
+                </td>
+                <td className="py-3 px-4 text-right whitespace-nowrap">
+                  {v.meets1099Threshold ? (
+                    <span className="inline-flex px-2 py-0.5 rounded-full bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35] font-mono text-[10px] font-bold">
+                      {threshold1099Label}+ 1099-NEC
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[10px] text-[#4A5D52]">
+                      Under {threshold1099Label}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function TaxPrepContractorQuickLogModal({
+  open,
+  modalRef,
+  contractorDate,
+  contractorVendor,
+  contractorAmount,
+  contractorCurrency,
+  contractorNotes,
+  contractorSaving,
+  contractorError,
+  contractorPlanRequired,
+  onClose,
+  onSubmit,
+  onChangeDate,
+  onChangeVendor,
+  onChangeAmount,
+  onChangeCurrency,
+  onChangeNotes,
+}: {
+  open: boolean;
+  modalRef?: React.RefObject<HTMLDivElement | null>;
+  contractorDate: string;
+  contractorVendor: string;
+  contractorAmount: string;
+  contractorCurrency: string;
+  contractorNotes: string;
+  contractorSaving: boolean;
+  contractorError: string | null;
+  contractorPlanRequired: boolean;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent) => void;
+  onChangeDate: (v: string) => void;
+  onChangeVendor: (v: string) => void;
+  onChangeAmount: (v: string) => void;
+  onChangeCurrency: (v: string) => void;
+  onChangeNotes: (v: string) => void;
+}) {
+  if (!open) return null;
+  const digits = currencyMinorDigits(contractorCurrency);
+  const step = digits === 0 ? '1' : digits === 3 ? '0.001' : '0.01';
+  return (
+    <div
+      ref={modalRef}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#112A1F]/40 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="contractor-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md bg-white border border-[#DCE6DF] rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh]">
+        <div className="px-5 py-4 bg-[#F5F8F5] border-b border-[#DCE6DF] flex items-center justify-between shrink-0">
+          <h2 id="contractor-modal-title" className="text-sm font-bold text-[#112A1F]">
+            Log Contractor Payment (1099-NEC)
+          </h2>
+          <button
+            type="button"
+            aria-label="Close contractor payment modal"
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-500 hover:text-[#112A1F] cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+        <form onSubmit={onSubmit} className="p-5 space-y-3.5 text-xs overflow-y-auto">
+          <p className="text-[#4A5D52] leading-relaxed">
+            Saved to Expenses under <strong className="text-[#0D1912]">Contractors &amp; Freelancers</strong> and immediately added to your 1099-NEC tracker.
+          </p>
+
+          {contractorError && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 space-y-2">
+              <p>{contractorError}</p>
+              {contractorPlanRequired && (
+                <Link
+                  href="/pricing?plan=pro"
+                  className="inline-flex items-center justify-center px-4 h-8 rounded-full bg-[#112A1F] text-[#9FE870] text-xs font-bold hover:bg-[#1B3E2E]"
+                >
+                  Upgrade to Pro
+                </Link>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="cp-date" className="block font-semibold text-[#0D1912]">
+                Payment Date
+              </label>
+              <input
+                id="cp-date"
+                type="date"
+                required
+                value={contractorDate}
+                onChange={(e) => onChangeDate(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="cp-vendor" className="block font-semibold text-[#0D1912]">
+                Contractor / Vendor
+              </label>
+              <input
+                id="cp-vendor"
+                type="text"
+                required
+                maxLength={160}
+                value={contractorVendor}
+                onChange={(e) => onChangeVendor(e.target.value)}
+                placeholder="Alex Rivera Design LLC"
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="cp-amount" className="block font-semibold text-[#0D1912]">
+                Amount Paid
+              </label>
+              <input
+                id="cp-amount"
+                type="number"
+                step={step}
+                min={step}
+                required
+                value={contractorAmount}
+                onChange={(e) => onChangeAmount(e.target.value)}
+                placeholder="2500.00"
+                className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="cp-currency" className="block font-semibold text-[#0D1912]">
+                Currency
+              </label>
+              <select
+                id="cp-currency"
+                value={contractorCurrency}
+                onChange={(e) => onChangeCurrency(e.target.value)}
+                className="w-full rounded-lg border border-[#D4DFD7] bg-white px-2.5 py-2"
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="cp-notes" className="block font-semibold text-[#0D1912]">
+              Notes (optional)
+            </label>
+            <input
+              id="cp-notes"
+              type="text"
+              maxLength={1000}
+              value={contractorNotes}
+              onChange={(e) => onChangeNotes(e.target.value)}
+              placeholder="Project or invoice reference"
+              className="w-full rounded-lg border border-[#D4DFD7] px-3 py-2"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <Link
+              href="/expenses"
+              className="text-xs font-semibold text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-2"
+            >
+              View all in Expenses →
+            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 h-9 rounded-full border border-[#D4DFD7] text-[#0D1912] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={contractorSaving}
+                className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer disabled:opacity-50"
+              >
+                {contractorSaving && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                )}
+                <span>Save Payment</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function triggerCsvDownload(csv: string, filename: string): void {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -221,6 +710,30 @@ export function TaxPrepClient() {
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  // Quick-log Contractor Payment Modal (R2)
+  const [contractorModalOpen, setContractorModalOpen] = useState(false);
+  const [contractorDate, setContractorDate] = useState(() => localToday());
+  const [contractorVendor, setContractorVendor] = useState('');
+  const [contractorAmount, setContractorAmount] = useState('');
+  const [contractorCurrency, setContractorCurrency] = useState('USD');
+  const [contractorNotes, setContractorNotes] = useState('');
+  const [contractorSaving, setContractorSaving] = useState(false);
+  const [contractorError, setContractorError] = useState<string | null>(null);
+  const [contractorPlanRequired, setContractorPlanRequired] = useState(false);
+  const contractorModalRef = useRef<HTMLDivElement>(null);
+  const closeContractorModal = useCallback(() => setContractorModalOpen(false), []);
+
+  useDialogA11y(contractorModalOpen, closeContractorModal, contractorModalRef);
+
+  useEffect(() => {
+    if (!contractorModalOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [contractorModalOpen]);
 
   const loadSummary = useCallback(() => {
     setRefreshTick((t) => t + 1);
@@ -287,6 +800,77 @@ export function TaxPrepClient() {
   }, [currencyList, filingProfile, selectedCurrency]);
 
   const activeCode = activeCurrency?.currencyCode ?? (filingProfile === 'ca' ? 'CAD' : 'USD');
+
+  const openContractorModal = useCallback(() => {
+    const today = localToday();
+    const defaultDate = today.startsWith(`${taxYear}-`) ? today : `${taxYear}-01-15`;
+    setContractorDate(defaultDate);
+    setContractorVendor('');
+    setContractorAmount('');
+    setContractorCurrency(activeCode || 'USD');
+    setContractorNotes('');
+    setContractorError(null);
+    setContractorPlanRequired(false);
+    setContractorModalOpen(true);
+  }, [activeCode, taxYear]);
+
+  const handleSaveContractorPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setContractorError(null);
+    setContractorPlanRequired(false);
+    const amountNum = Number(contractorAmount);
+    if (!contractorVendor.trim()) {
+      setContractorError('Enter the contractor or vendor name.');
+      return;
+    }
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      setContractorError('Enter a payment amount greater than 0.');
+      return;
+    }
+    setContractorSaving(true);
+    try {
+      const res = await fetch('/api/v1/expenses', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expenseDate: contractorDate,
+          vendor: contractorVendor.trim(),
+          category: 'Contractors & Freelancers',
+          description: contractorNotes.trim(),
+          currencyCode: contractorCurrency,
+          amount: amountNum,
+          tax: 0,
+          isBillable: false,
+          isContractorPayment: true,
+          deductibility: 'yes',
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        message?: string;
+      };
+      if (isPlanRequired403Response(res.status, json)) {
+        setContractorPlanRequired(true);
+        setContractorError(
+          json.message || 'Logging contractor payments requires a Pro or Business plan.'
+        );
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(json.message || 'Could not log contractor payment.');
+      }
+      setContractorModalOpen(false);
+      loadSummary();
+    } catch (err) {
+      setContractorError(
+        err instanceof Error ? err.message : 'Could not log contractor payment.'
+      );
+    } finally {
+      setContractorSaving(false);
+    }
+  };
 
   const filteredClients = useMemo(() => {
     const list = activeCurrency?.clientSummaries ?? [];
@@ -623,17 +1207,35 @@ export function TaxPrepClient() {
         </div>
 
         {filingProfile === 'us' ? (
-          <div className="bg-white rounded-2xl p-5 border border-[#D4DFD7]">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#4A5D52]">
-              1099-NEC ({threshold1099Label}+ Rule)
-            </p>
-            <p className="text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
-              {vendor1099Count} <span className="text-sm font-semibold text-[#4A5D52]">vendors</span>
-            </p>
-            <p className="text-xs text-[#4A5D52] mt-1.5">
-              You issue 1099-NECs to US vendors/contractors you paid {threshold1099Label}+.{' '}
-              ({clients1099Count} client{clients1099Count === 1 ? '' : 's'} paid you {threshold1099Label}+ — reconcile forms you receive.)
-            </p>
+          <div className="bg-white rounded-2xl p-5 border border-[#D4DFD7] flex flex-col justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#4A5D52]">
+                1099-NEC ({threshold1099Label}+ Rule)
+              </p>
+              <p className="text-3xl font-extrabold tracking-[-0.03em] text-[#0D1912] tabular-nums mt-2">
+                {vendor1099Count} <span className="text-sm font-semibold text-[#4A5D52]">vendors</span>
+              </p>
+              <p className="text-xs text-[#4A5D52] mt-1.5">
+                You issue 1099-NECs to US vendors/contractors you paid {threshold1099Label}+.{' '}
+                ({clients1099Count} client{clients1099Count === 1 ? '' : 's'} paid you {threshold1099Label}+ — reconcile forms you receive.)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={openContractorModal}
+                className="inline-flex items-center gap-1 px-3 h-8 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-[11px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Log Contractor Payment</span>
+              </button>
+              <Link
+                href="/expenses"
+                className="text-[11px] font-semibold text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-2 whitespace-nowrap"
+              >
+                View all in Expenses →
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="bg-white rounded-2xl p-5 border border-[#D4DFD7]">
@@ -783,6 +1385,13 @@ export function TaxPrepClient() {
             </button>
           </div>
         </div>
+
+        <TaxPrepHighVolumeExportSplit
+          exportVolume={summary?.exportVolume}
+          csvFormat={csvFormat}
+          filingProfile={filingProfile}
+          zipHref={zipHref}
+        />
       </section>
 
       {!activeCurrency ? (
@@ -798,13 +1407,13 @@ export function TaxPrepClient() {
                 : `Once you issue an invoice or record a payment dated in ${summary?.period?.label || taxYear}, your Q1–Q4 buckets, client 1099 totals, and CPA ZIP export populate here automatically.`}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
-              {taxYear > 2026 && (
+              {taxYear >= maxSelectableYear && (
                 <button
                   type="button"
-                  onClick={() => setTaxYear(2026)}
+                  onClick={() => setTaxYear(maxSelectableYear - 1)}
                   className="inline-flex items-center gap-1.5 px-5 min-h-[42px] rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold transition-colors cursor-pointer"
                 >
-                  View 2026 Tax Year
+                  View {maxSelectableYear - 1} Tax Year
                 </button>
               )}
               <Link
@@ -825,49 +1434,12 @@ export function TaxPrepClient() {
             const exp = expMap[expCurrency];
             if (!exp || (exp.count <= 0 && exp.total <= 0)) return null;
             return (
-              <section
-                aria-label="Deductible Expenses and Net Estimate"
-                className="bg-white border border-[#D4DFD7] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
-                      Logged Expenses ({expCurrency})
-                    </p>
-                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
-                      {formatCurrency(exp.total, expCurrency, expCurrency)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
-                      Estimated Net Income
-                    </p>
-                    <p className="text-lg font-bold font-mono tabular-nums text-[#1A6E35] mt-0.5">
-                      {formatCurrency(-exp.total, expCurrency, expCurrency)}
-                    </p>
-                    <p className="text-[11px] text-[#4A5D52]">
-                      {basis === 'cash'
-                        ? 'Cash collected minus expenses'
-                        : 'Accrual income minus expenses'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
-                      Receipts Attached
-                    </p>
-                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
-                      {exp.receiptCount}
-                    </p>
-                    <p className="text-[11px] text-[#4A5D52]">Bundled with expenses.csv in ZIP</p>
-                  </div>
-                </div>
-                <Link
-                  href="/expenses"
-                  className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] text-xs font-semibold text-[#112A1F] whitespace-nowrap shrink-0"
-                >
-                  <span>Open Expenses →</span>
-                </Link>
-              </section>
+              <TaxPrepDeductibleExpensesCard
+                currencyCode={expCurrency}
+                expenseSummary={exp}
+                recognizedIncome={0}
+                basis={basis}
+              />
             );
           })()}
 
@@ -916,61 +1488,16 @@ export function TaxPrepClient() {
         </div>
       ) : (
         <div className="space-y-6">
-          {(() => {
-            const exp = summary?.expensesByCurrency?.[activeCode];
-            const loggedExpenses = exp?.total ?? 0;
-            const recognizedIncome =
+          <TaxPrepDeductibleExpensesCard
+            currencyCode={activeCode}
+            expenseSummary={summary?.expensesByCurrency?.[activeCode]}
+            recognizedIncome={
               basis === 'cash'
                 ? activeCurrency.cashBasisCollected ?? 0
-                : activeCurrency.grossSales ?? 0;
-            const estimatedNet = recognizedIncome - loggedExpenses;
-            const receiptCount = exp?.receiptCount ?? 0;
-            return (
-              <section
-                aria-label="Deductible Expenses and Net Estimate"
-                className="bg-white border border-[#D4DFD7] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
-                      Logged Expenses ({activeCode})
-                    </p>
-                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
-                      {formatCurrency(loggedExpenses, activeCode, activeCode)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
-                      Estimated Net Income
-                    </p>
-                    <p className="text-lg font-bold font-mono tabular-nums text-[#1A6E35] mt-0.5">
-                      {formatCurrency(estimatedNet, activeCode, activeCode)}
-                    </p>
-                    <p className="text-[11px] text-[#4A5D52]">
-                      {basis === 'cash'
-                        ? 'Cash collected minus expenses'
-                        : 'Accrual income minus expenses'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
-                      Receipts Attached
-                    </p>
-                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
-                      {receiptCount}
-                    </p>
-                    <p className="text-[11px] text-[#4A5D52]">Bundled with expenses.csv in ZIP</p>
-                  </div>
-                </div>
-                <Link
-                  href="/expenses"
-                  className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] text-xs font-semibold text-[#112A1F] whitespace-nowrap shrink-0"
-                >
-                  <span>Open Expenses →</span>
-                </Link>
-              </section>
-            );
-          })()}
+                : activeCurrency.grossSales ?? 0
+            }
+            basis={basis}
+          />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Quarterly + Client Annual Table */}
@@ -1028,6 +1555,13 @@ export function TaxPrepClient() {
                 </table>
               </div>
             </section>
+
+            <TaxPrepOutboundContractorsCard
+              currencyCode={activeCode}
+              threshold1099Label={threshold1099Label}
+              vendors={activeCurrency.vendorOutboundSummaries ?? []}
+              onOpenQuickLog={openContractorModal}
+            />
 
             {/* Client Annual Income & 1099-NEC Reconciliation */}
             <section className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden">
@@ -1205,6 +1739,26 @@ export function TaxPrepClient() {
           with a qualified CPA, enrolled agent, or licensed tax software before submitting to the IRS or CRA.
         </p>
       </div>
+
+      <TaxPrepContractorQuickLogModal
+        open={contractorModalOpen}
+        modalRef={contractorModalRef}
+        contractorDate={contractorDate}
+        contractorVendor={contractorVendor}
+        contractorAmount={contractorAmount}
+        contractorCurrency={contractorCurrency}
+        contractorNotes={contractorNotes}
+        contractorSaving={contractorSaving}
+        contractorError={contractorError}
+        contractorPlanRequired={contractorPlanRequired}
+        onClose={() => setContractorModalOpen(false)}
+        onSubmit={(e) => void handleSaveContractorPayment(e)}
+        onChangeDate={setContractorDate}
+        onChangeVendor={setContractorVendor}
+        onChangeAmount={setContractorAmount}
+        onChangeCurrency={setContractorCurrency}
+        onChangeNotes={setContractorNotes}
+      />
     </div>
   );
 }

@@ -53,6 +53,8 @@ export interface BusinessProfile {
   defaultInvoiceLanguage?: InvoiceLanguage;
   /** Optional default Pay Now URL (PayPal, Wise, UPI, or hosted payment link). */
   defaultPaymentLink?: string;
+  /** Optional copy-ready statement payment instructions (Interac, Zelle, ACH, wire). */
+  defaultPaymentInstructions?: string;
   /** Pro/Business brand accent color hex (e.g. '#111827', '#059669'). */
   brandAccentColor?: string;
   /** Pro/Business invoice number prefix (default 'INV-'). */

@@ -604,7 +604,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: '1-Click CSV Ledger & JSON Export',
         egretBill:
-          'Yes — 1-click 15-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + full JSON Backup on all tiers',
+          'Yes — 1-click 20-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + full JSON Backup on all tiers',
         competitor: 'Activity/invoice CSV reports inside PayPal Business dashboard; tied to PayPal ledger',
       },
       {
@@ -694,7 +694,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Accountant Handoff & CSV Export',
         egretBill:
-          '1-click 15-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + JSON Backup + up to 5 free Business Accountant & Approver seats',
+          '1-click 20-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + JSON Backup + up to 5 free Business Accountant & Approver seats',
         competitor:
           'Dedicated QuickBooks Accountant seat with full chart of accounts and general ledger access',
       },
@@ -737,7 +737,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'Can I export my EgretBill records into QuickBooks or Excel for my accountant?',
         answer:
-          'Yes. Every EgretBill plan — including Guest Mode, Free Cloud, Pro, and Business Accountant & Viewer seats — includes a 1-click 15-column CSV spreadsheet export ready for Excel, QuickBooks, and Xero (Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, and Payment Terms).',
+          'Yes. Every EgretBill plan — including Guest Mode, Free Cloud, Pro, and Business Accountant & Viewer seats — includes a 1-click 20-column CSV spreadsheet export ready for Excel, QuickBooks, and Xero (Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, Payment Terms, Document Type, Tax Rate %, Secondary Tax, Withholding Tax, and Tax Exempt / Reverse Charge).',
       },
       {
         question: 'How much do freelancers and small agencies save switching from QuickBooks Online to EgretBill?',
@@ -759,7 +759,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     metaDescription:
       'Compare EgretBill vs Square Invoices (2026): 0% platform fees with your own payment link vs ~2.9%–3.5% Square fees, zero signup, CSV export.',
     directAnswer:
-      'EgretBill (www.egretbill.com) is the 0%-platform-fee alternative to Square Invoices when you want instant zero-signup PDF invoicing, 1-click 15-column CSV ledger exports, and your own ACH, SEPA/IBAN, Wise, UPI, PayPal, or hosted payment link instead of paying Square ~2.9%–3.5% + fixed card processing fees or ~$20/month for Square Invoices Plus. Choose Square Invoices instead if you run a physical counter, salon, or field business that relies on Square POS hardware, in-person tap-to-pay card readers, and unified retail inventory checkout.',
+      'EgretBill (www.egretbill.com) is the 0%-platform-fee alternative to Square Invoices when you want instant zero-signup PDF invoicing, 1-click 20-column CSV ledger exports, and your own ACH, SEPA/IBAN, Wise, UPI, PayPal, or hosted payment link instead of paying Square ~2.9%–3.5% + fixed card processing fees or ~$20/month for Square Invoices Plus. Choose Square Invoices instead if you run a physical counter, salon, or field business that relies on Square POS hardware, in-person tap-to-pay card readers, and unified retail inventory checkout.',
     lastUpdated: 'December 18, 2026',
     lastUpdatedIso: '2026-12-18',
     priceCheckedDate: PRICES_VERIFIED_DATE,
@@ -805,7 +805,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: '1-Click CSV Ledger Export & Accountant Access',
         egretBill:
-          '1-click 15-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + JSON Backup on all tiers + up to 5 free Business Accountant & Approver seats',
+          '1-click 20-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + JSON Backup on all tiers + up to 5 free Business Accountant & Approver seats',
         competitor:
           'Square Dashboard transaction CSV reports tied to Square merchant settlements; full team roles require paid upgrades',
       },
@@ -825,7 +825,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     chooseEgretBillWhen: [
       'You send $1,000–$20,000+ B2B freelance, consulting, or agency invoices via ACH, SEPA/IBAN, Wise, or your Payment Link and want 0% platform fees instead of losing ~2.9%–3.5% per payment.',
       'You want to generate a crisp PDF in under 60 seconds with zero merchant-account onboarding, or run the 30-second interactive guided tour (/builder?tour=1).',
-      'You need e-signed estimates, deposits, recurring invoices, automated reminders, payable statements, 1-click 15-column CSV exports, 18 ISO currencies, and direct WhatsApp sharing with live Viewed status.',
+      'You need e-signed estimates, deposits, recurring invoices, automated reminders, payable statements, 1-click 20-column CSV exports, 18 ISO currencies, and direct WhatsApp sharing with live Viewed status.',
       'You want unlimited custom-branded invoices for $15/month ($144/year) or a 3-seat Business workspace (+ up to 5 free Accountant & Approver seats) for $35/month instead of paying ~$20/month for Square Invoices Plus.',
     ],
     chooseCompetitorWhen: [
@@ -910,7 +910,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Xero-Ready CSV Export & Accountant Seat',
         egretBill:
-          '1-click 15-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + JSON Backup on all tiers + up to 5 free Business Accountant & Approver seats',
+          '1-click 20-column CSV spreadsheet (Excel, QuickBooks, and Xero ready) + JSON Backup on all tiers + up to 5 free Business Accountant & Approver seats',
         competitor:
           'Unlimited advisor/bookkeeper seats inside Xero general ledger with live bank reconciliation',
       },
@@ -931,7 +931,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
     chooseEgretBillWhen: [
       'You send more than 20 invoices/month and refuse to jump to Xero Growing (~$47/month, or ~$564/year) just to unlock unlimited client invoicing.',
       'You bill international clients in multiple currencies (USD, EUR, GBP, AUD, CAD, NZD, etc.) and want multi-currency included on $0 Free and $15/month Pro instead of paying ~$80/month for Xero Established.',
-      'Your bookkeeper already runs Xero on their side and just needs clean monthly PDFs plus a 1-click 15-column CSV spreadsheet (or a free Business Accountant seat at $35/month for 3 paid team seats).',
+      'Your bookkeeper already runs Xero on their side and just needs clean monthly PDFs plus a 1-click 20-column CSV spreadsheet (or a free Business Accountant seat at $35/month for 3 paid team seats).',
       'You want zero-signup speed, 5 visual templates, 0% platform fees via the Payment Link field, and 1-click WhatsApp invoice sharing with live Viewed tracking.',
     ],
     chooseCompetitorWhen: [
@@ -953,7 +953,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         question: 'Can my accountant import EgretBill records into Xero?',
         answer:
-          'Yes. Every EgretBill plan (including $0 Guest Mode, $0 Free Cloud, $15/month Pro, and Business Accountant & Viewer seats) includes a 1-click 15-column CSV spreadsheet export with ISO dates, currency codes, clean symbol formatting, and spreadsheet formula protection ready to import into Xero or Excel.',
+          'Yes. Every EgretBill plan (including $0 Guest Mode, $0 Free Cloud, $15/month Pro, and Business Accountant & Viewer seats) includes a 1-click 20-column CSV spreadsheet export with ISO dates, currency codes, clean symbol formatting, and spreadsheet formula protection ready to import into Xero or Excel.',
       },
       {
         question: 'How much can a solo freelancer or 3-person studio save vs Xero?',
@@ -1003,7 +1003,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Mid-Tier Automation & Sync',
         egretBill:
-          'No automated AP bill coding or live 2-way QBO/Xero sync; includes 1-click 15-column CSV spreadsheet export & JSON backup on all tiers',
+          'No automated AP bill coding or live 2-way QBO/Xero sync; includes 1-click 20-column CSV spreadsheet export & JSON backup on all tiers',
         competitor:
           '$65/user/month Team — adds AI multi-line bill coding, custom user roles, automatic 2-way QBO/Pro/Premier & Xero sync, and cash flow forecasting for QBO',
       },
@@ -1124,7 +1124,7 @@ export const COMPARISON_GUIDES: ComparisonGuide[] = [
       {
         criterion: 'Mid-Tier Price & Accounting Sync',
         egretBill:
-          '$15/mo Pro ($144/yr) unlimited; 1-click 15-column CSV spreadsheet export & JSON backup (no live QBO/Xero API sync)',
+          '$15/mo Pro ($144/yr) unlimited; 1-click 20-column CSV spreadsheet export & JSON backup (no live QBO/Xero API sync)',
         competitor:
           'Professional — $119.99/yr (100 invoices/yr) or $11.99/mo (5 invoices/mo); 3.0% card fee, QuickBooks & Xero integration, advanced reports',
       },

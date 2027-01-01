@@ -170,7 +170,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           'Direct Email delivery with PDF attachment and Hosted Client Links with live Viewed tracking',
           'Direct WhatsApp invoice sharing',
           'Business Plan ($35/mo or $336/yr) with 3 paid seats included plus up to 5 free Accountant & Approver seats across 6 roles (Owner, Admin, Member, Viewer, Accountant, and Approver), approval workflows, and audit logs',
-          '1-click 15-column CSV Invoice Ledger Export (Excel, QuickBooks, and Xero ready) and 1-click JSON backup portability',
+          '1-click 20-column CSV Invoice Ledger Export (Excel, QuickBooks, and Xero ready) and 1-click JSON backup portability',
           'Interactive 30-second guided product tour (https://www.egretbill.com/builder?tour=1) across desktop and mobile Edit/Preview views',
           'Multi-currency support (18 ISO currencies), clean English invoice PDFs, and dual, inclusive, or withholding tax calculations',
         ],

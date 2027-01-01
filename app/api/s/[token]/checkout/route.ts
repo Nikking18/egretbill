@@ -173,6 +173,18 @@ export async function POST(
         currencyCode: targetCurrency,
         paymentLink: targetInvoices[0].paymentLink,
       });
+    } else if (bundle.statementPaymentLink) {
+      result = await getPaymentProvider('byo_link').createCheckoutSession({
+        invoiceId: targetInvoices[0].id,
+        invoiceNumber:
+          targetInvoices.length === 1
+            ? targetInvoices[0].invoiceNumber
+            : `${bundle.client.name || 'Statement'} (${targetCurrency})`,
+        amountMu: totalDueMu,
+        currencyCode: targetCurrency,
+        paymentLink: bundle.statementPaymentLink,
+        invoiceIds: targetInvoices.map((inv) => inv.id),
+      });
     } else {
       throw new ApiError(
         503,
