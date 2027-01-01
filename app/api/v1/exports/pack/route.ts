@@ -407,16 +407,22 @@ export async function GET(req: Request) {
             inArray(schema.invoiceLineItems.invoiceId, chunkIds)
           )
         )
-        .orderBy(asc(schema.invoiceLineItems.position))
+        .orderBy(
+          asc(schema.invoiceLineItems.invoiceId),
+          asc(schema.invoiceLineItems.position)
+        )
         .limit(remainingCsvLineBudget + 1);
       if (rows.length > remainingCsvLineBudget) {
         lineItemsTruncated = true;
+        const boundaryInvoiceId = rows[remainingCsvLineBudget].invoiceId;
         for (let k = 0; k < remainingCsvLineBudget; k += 1) {
           const li = rows[k];
+          if (li.invoiceId === boundaryInvoiceId) continue;
           const list = csvExtraLinesByInv.get(li.invoiceId) ?? [];
           list.push(li);
           csvExtraLinesByInv.set(li.invoiceId, list);
         }
+        csvExtraLinesByInv.delete(boundaryInvoiceId);
         remainingCsvLineBudget = 0;
         break;
       }
@@ -426,6 +432,14 @@ export async function GET(req: Request) {
         csvExtraLinesByInv.set(li.invoiceId, list);
       }
       remainingCsvLineBudget -= rows.length;
+    }
+
+    if (lineItemsTruncated && (csvFormat === 'qbo' || csvFormat === 'xero')) {
+      throw new ApiError(
+        413,
+        'payload_too_large',
+        'Export period contains too many invoice line items for a single accounting CSV. Narrow your date range (for example, Q1–Q4) and try again.'
+      );
     }
 
     const invMetaById = new Map<string, { invoiceNumber: string; clientName: string }>();
