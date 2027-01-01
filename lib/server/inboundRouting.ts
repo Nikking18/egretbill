@@ -259,7 +259,11 @@ function getInboundRoutingSecret(): string {
 
   if (secret) return secret;
 
-  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+  if (
+    process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
+    !process.env.VERCEL_ENV
+  ) {
     return 'egretbill-dev-inbound';
   }
 
@@ -786,7 +790,10 @@ export async function handleArInboundEmailReply(
     if (thread) {
       const keepDisputed = thread.status === 'disputed';
       const keepClosedUnverified =
-        !canAutoPause && (thread.status === 'resolved' || thread.status === 'ignored');
+        !canAutoPause &&
+        (thread.status === 'resolved' ||
+          thread.status === 'ignored' ||
+          thread.status === 'snoozed');
       const nextStatus = keepDisputed
         ? 'disputed'
         : keepClosedUnverified

@@ -1,5 +1,6 @@
 import { Redis } from '@upstash/redis';
 import { getEntitlements } from '../entitlements';
+import { sanitizeErrorForLog } from './http';
 import { nextUtcMidnightIso, secondsUntilUtcMidnight, utcDay } from './ip';
 
 export interface QuotaResult {
@@ -179,15 +180,24 @@ export class MemoryQuotaStore implements QuotaStore {
       return [1, current, 1];
     }
     if (current >= limit) return [0, current, 0];
-    if (!this.counts.has(countKey) && this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-      return [0, limit, 0];
+    if (!this.counts.has(countKey)) {
+      while (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        const oldest = this.counts.keys().next().value;
+        if (oldest === undefined) break;
+        this.counts.delete(oldest);
+      }
     }
     const existing = this.counts.get(countKey);
     const expiresAt = existing && existing.expiresAt > nowMs ? existing.expiresAt : nowMs + ttl * 1000;
     this.counts.set(countKey, { value: current + 1, expiresAt });
-    if (this.idem.has(idemKey) || this.idem.size < MAX_MEMORY_QUOTA_ENTRIES) {
-      this.idem.set(idemKey, { expiresAt: nowMs + idemTtl * 1000, shared: false });
+    if (!this.idem.has(idemKey)) {
+      while (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        const oldest = this.idem.keys().next().value;
+        if (oldest === undefined) break;
+        this.idem.delete(oldest);
+      }
     }
+    this.idem.set(idemKey, { expiresAt: nowMs + idemTtl * 1000, shared: false });
     return [1, current + 1, 0];
   }
 
@@ -216,9 +226,14 @@ export class MemoryQuotaStore implements QuotaStore {
     const nowMs = this.now();
     this.pruneIfLarge(nowMs);
     if (this.getAliveIdem(idemKey, nowMs)) return;
-    if (this.idem.has(idemKey) || this.idem.size < MAX_MEMORY_QUOTA_ENTRIES) {
-      this.idem.set(idemKey, { expiresAt: nowMs + ttlSeconds * 1000, shared: false });
+    if (!this.idem.has(idemKey)) {
+      while (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        const oldest = this.idem.keys().next().value;
+        if (oldest === undefined) break;
+        this.idem.delete(oldest);
+      }
     }
+    this.idem.set(idemKey, { expiresAt: nowMs + ttlSeconds * 1000, shared: false });
   }
 
   async refundGraceIfUnshared(idemKey: string): Promise<boolean> {
@@ -252,7 +267,7 @@ function recordQuotaFallback(op: 'consume' | 'refund' | 'peek', err: unknown): v
       event: 'quota_redis_fallback',
       op,
       fallbackCount: quotaFallbackCount,
-      error: err instanceof Error ? err.message : String(err),
+      error: sanitizeErrorForLog(err),
     });
   }
 }

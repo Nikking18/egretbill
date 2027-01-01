@@ -22,9 +22,10 @@ import {
   jsonNoStore,
   parseJsonBody,
   parseUuidParam,
+  sanitizeErrorForLog,
 } from '../../../../../lib/server/http';
 import { validateInvoiceStatusAndPayment } from '../../../../../lib/server/invoiceStatus';
-import { toMinorUnits } from '../../../../../lib/server/money';
+import { quantityToMilli, toMinorUnits } from '../../../../../lib/server/money';
 import {
   computeNetPayableMu,
   getActiveLateFeeAmountMu,
@@ -193,15 +194,52 @@ export async function PUT(req: Request, context: RouteContext) {
 
       let matchedLateFeeIndex = -1;
       if (trackedLateFeeLineId) {
-        matchedLateFeeIndex = input.lineItems.findIndex(
+        const matchedByIdIndex = input.lineItems.findIndex(
           (li) => Boolean(li.id) && li.id === trackedLateFeeLineId
         );
-        if (matchedLateFeeIndex === -1 && existingLateFeeLine) {
+        if (matchedByIdIndex !== -1) {
+          if (!existingLateFeeLine) {
+            throw new ApiError(
+              409,
+              'conflict',
+              'Server-managed late fee line item is out of sync with invoice state.'
+            );
+          }
+          if (previewCurrency !== existingCurrency.toUpperCase()) {
+            throw new ApiError(
+              409,
+              'conflict',
+              'Cannot change currency while a late fee is active; waive or remove the late fee first.'
+            );
+          }
+          const submittedLf = input.lineItems[matchedByIdIndex];
+          if (
+            quantityToMilli(submittedLf.quantity) !== existingLateFeeLine.quantityMilli ||
+            toMinorUnits(submittedLf.unitPrice, previewCurrency) !==
+              existingLateFeeLine.unitPriceMu ||
+            toMinorUnits(submittedLf.discount, previewCurrency) !==
+              existingLateFeeLine.discountMu ||
+            Boolean(submittedLf.taxable) !== existingLateFeeLine.taxable ||
+            submittedLf.description !== existingLateFeeLine.description
+          ) {
+            throw new ApiError(
+              403,
+              'forbidden',
+              'Server-managed late fee line items cannot be altered directly. Remove or waive the late fee instead.'
+            );
+          }
+          matchedLateFeeIndex = matchedByIdIndex;
+        } else if (
+          existingLateFeeLine &&
+          previewCurrency === existingCurrency.toUpperCase()
+        ) {
           matchedLateFeeIndex = input.lineItems.findIndex(
             (li) =>
               !li.id &&
               li.description === existingLateFeeLine.description &&
+              quantityToMilli(li.quantity) === existingLateFeeLine.quantityMilli &&
               toMinorUnits(li.unitPrice, previewCurrency) === existingLateFeeLine.unitPriceMu &&
+              toMinorUnits(li.discount, previewCurrency) === existingLateFeeLine.discountMu &&
               Boolean(li.taxable) === existingLateFeeLine.taxable
           );
         }
@@ -247,6 +285,83 @@ export async function PUT(req: Request, context: RouteContext) {
         activeLateFeeMu
       );
       const ledgerExists = await hasLedgerRows(tx, ctx.organization.id, validId);
+
+      if (
+        (ledgerExists || existing.invoice.amountPaidMu > 0) &&
+        targetCurrency.toUpperCase() !== existingCurrency.toUpperCase()
+      ) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Cannot change currency on an invoice that already has recorded payments or credit notes.'
+        );
+      }
+
+      const progressDrawMeta = prevSnap?.progressDraw;
+      if (progressDrawMeta) {
+        const sourceQuoteId =
+          progressDrawMeta.sourceQuoteId || existing.invoice.convertedFromId;
+        if (sourceQuoteId) {
+          const [sourceQuoteRow] = await tx
+            .select({ grandTotalMu: schema.invoices.grandTotalMu })
+            .from(schema.invoices)
+            .where(
+              scoped.whereOrg(schema.invoices, eq(schema.invoices.id, sourceQuoteId))
+            )
+            .limit(1);
+          const linkedDrawRows = await tx
+            .select({
+              id: schema.invoices.id,
+              status: schema.invoices.status,
+              voidedAt: schema.invoices.voidedAt,
+              grandTotalMu: schema.invoices.grandTotalMu,
+              issuerSnapshot: schema.invoices.issuerSnapshot,
+            })
+            .from(schema.invoices)
+            .where(
+              scoped.whereOrg(
+                schema.invoices,
+                eq(schema.invoices.convertedFromId, sourceQuoteId),
+                ne(schema.invoices.id, validId)
+              )
+            );
+          const otherBilledMu = linkedDrawRows
+            .filter(
+              (inv) =>
+                !inv.voidedAt &&
+                inv.status !== 'Cancelled' &&
+                inv.issuerSnapshot?.isChangeOrder !== true &&
+                Boolean(inv.issuerSnapshot?.progressDraw)
+            )
+            .reduce((sum, inv) => sum + Math.max(0, inv.grandTotalMu), 0);
+          const metaQuoteTotalMu = (
+            progressDrawMeta as schema.ProgressDrawMeta & {
+              sourceQuoteGrandTotalMu?: unknown;
+            }
+          ).sourceQuoteGrandTotalMu;
+          const sourceQuoteGrandTotalMu =
+            sourceQuoteRow?.grandTotalMu ??
+            (typeof metaQuoteTotalMu === 'number' && Number.isFinite(metaQuoteTotalMu)
+              ? Math.round(metaQuoteTotalMu)
+              : null);
+          if (
+            typeof sourceQuoteGrandTotalMu === 'number' &&
+            sourceQuoteGrandTotalMu > 0
+          ) {
+            const maxAllowedGrandTotalMu = Math.max(
+              0,
+              sourceQuoteGrandTotalMu - otherBilledMu
+            );
+            if (nextGrandTotalMu > maxAllowedGrandTotalMu) {
+              throw new ApiError(
+                409,
+                'conflict',
+                'Progress draw total cannot exceed the remaining unbilled balance of the source quote.'
+              );
+            }
+          }
+        }
+      }
 
       let targetStatus = input.status;
       let targetAmountPaidMu = existing.invoice.amountPaidMu;
@@ -1090,7 +1205,10 @@ export async function DELETE(req: Request, context: RouteContext) {
       await Promise.allSettled(
         attachmentKeys.map((key) =>
           storage.delete(key).catch((err) => {
-            console.error('[invoices] draft delete attachment cleanup failed:', err);
+            console.error(
+              '[invoices] draft delete attachment cleanup failed:',
+              sanitizeErrorForLog(err)
+            );
           })
         )
       );

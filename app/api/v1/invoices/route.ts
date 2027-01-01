@@ -54,6 +54,12 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    await enforceRateLimit({
+      key: `invoices-read:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
     const { searchParams } = new URL(req.url);
     const todayParam = searchParams.get('today')?.trim();
     const todayIso = resolveClampedTodayIso(todayParam);

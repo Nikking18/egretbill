@@ -668,7 +668,7 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
 
       vi.spyOn(pdfRenderMod, 'renderInvoicePdf').mockResolvedValue(Buffer.from('%PDF-1.4\nTEST'));
       vi.spyOn(emailMod, 'sendInvoiceEmail').mockRejectedValueOnce(
-        new Error('INTERNAL_SDK_DETAIL_SECRET_KEY_123')
+        new Error('Upstream Bearer INTERNAL_SDK_DETAIL_SECRET_KEY_123 for victim@secret.test')
       );
       const errLogSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce({
@@ -685,9 +685,12 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       expect(res.status).toBe(502);
       const text = await res.text();
       expect(text).not.toContain('INTERNAL_SDK_DETAIL_SECRET_KEY_123');
-      expect(
-        errLogSpy.mock.calls.some((c) => JSON.stringify(c).includes('INTERNAL_SDK_DETAIL_SECRET_KEY_123'))
-      ).toBe(false); // logged Error object directly in console.error
+      expect(text).not.toContain('victim@secret.test');
+      const loggedStr = JSON.stringify(errLogSpy.mock.calls);
+      expect(loggedStr).not.toContain('INTERNAL_SDK_DETAIL_SECRET_KEY_123');
+      expect(loggedStr).not.toContain('victim@secret.test');
+      expect(loggedStr).toContain('[redacted]');
+      expect(loggedStr).toContain('[redacted-email]');
       expect(errLogSpy).toHaveBeenCalled();
     });
   });

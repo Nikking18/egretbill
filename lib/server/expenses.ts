@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../entitlements';
 import { computeDueDate } from '../invoiceDefaults';
 import { writeAuditLog } from './audit';
 import type { AppDb } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
-import { ApiError } from './http';
+import { ApiError, planLimitError } from './http';
 import { fromMinorUnits, toMinorUnits } from './money';
 import { generatePublicToken, resolveCurrencySymbol } from './serializers';
 import type { OrgContext } from './session';
@@ -296,6 +297,20 @@ export async function rebillExpensesToInvoice(
     const lockedOrg = await scoped.lockOrgForUpdate();
     if (!lockedOrg) {
       throw new ApiError(404, 'not_found', 'Workspace not found.');
+    }
+    const effectivePlan = getEffectivePlan(lockedOrg);
+    if (!getEntitlements(effectivePlan).expenses) {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Rebilling expenses requires a Pro or Business plan.'
+      );
+    }
+    if (effectivePlan === 'free') {
+      const invoiceCount = await scoped.countInvoices();
+      if (invoiceCount >= FREE_CLOUD_LIMITS.maxInvoices) {
+        throw planLimitError('invoices', invoiceCount, FREE_CLOUD_LIMITS.maxInvoices);
+      }
     }
     const rows = await tx
       .select()

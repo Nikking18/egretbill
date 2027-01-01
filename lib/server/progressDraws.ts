@@ -135,6 +135,7 @@ export interface PriorDrawAmounts {
   taxableSubtotalMu: number;
   taxTotalMu?: number;
   shippingFeeMu: number;
+  grandTotalMu?: number;
 }
 
 export interface ComputedProgressDraw {
@@ -211,114 +212,178 @@ export function computeProgressDrawLineItems(params: {
   const sourceNonTaxableMu = Math.max(0, sourceNetSubtotalMu - sourceTaxableMu);
   const sourceShippingMu = Math.max(0, sourceQuote.shippingFeeMu);
 
+  const getPriorTaxableGrossMu = (d: PriorDrawAmounts) => {
+    const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
+    let taxableGross = Math.max(0, d.taxableSubtotalMu);
+    if (isInclusive && taxableGross > 0) {
+      if (secondaryRate > 0) {
+        taxableGross += Math.round(taxableGross * (totalInclusiveRatePct / 100));
+        if (net - taxableGross === 1) {
+          const netIfAllTaxable =
+            net - Math.round(net - net / (1 + totalInclusiveRatePct / 100));
+          if (netIfAllTaxable === d.taxableSubtotalMu) {
+            taxableGross = net;
+          }
+        }
+      } else if (typeof d.taxTotalMu === 'number' && Number.isFinite(d.taxTotalMu)) {
+        taxableGross += Math.max(0, d.taxTotalMu);
+      } else if (totalInclusiveRatePct > 0) {
+        taxableGross = Math.round(taxableGross * (1 + totalInclusiveRatePct / 100));
+      }
+    }
+    return Math.min(net, taxableGross);
+  };
+  const priorTaxableMu = priorDraws.reduce((s, d) => s + getPriorTaxableGrossMu(d), 0);
+  const priorNonTaxableMu = priorDraws.reduce((s, d) => {
+    const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
+    const tax = getPriorTaxableGrossMu(d);
+    return s + Math.max(0, net - tax);
+  }, 0);
+  const priorShippingMu = priorDraws.reduce((s, d) => s + Math.max(0, d.shippingFeeMu), 0);
+
+  const remainingTaxableMu = Math.max(0, sourceTaxableMu - priorTaxableMu);
+  const remainingNonTaxableMu = Math.max(0, sourceNonTaxableMu - priorNonTaxableMu);
+  const remainingShippingMu = Math.max(0, sourceShippingMu - priorShippingMu);
+
   const isFinalDraw = requestedPercentBps === remainingPercentBps;
   let drawTaxableMu: number;
   let drawNonTaxableMu: number;
   let drawShippingMu: number;
 
   if (isFinalDraw) {
-    const getPriorTaxableGrossMu = (d: PriorDrawAmounts) => {
-      const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
-      let taxableGross = Math.max(0, d.taxableSubtotalMu);
-      if (isInclusive && taxableGross > 0) {
-        if (secondaryRate > 0) {
-          taxableGross += Math.round(taxableGross * (totalInclusiveRatePct / 100));
-          if (net - taxableGross === 1) {
-            const netIfAllTaxable =
-              net - Math.round(net - net / (1 + totalInclusiveRatePct / 100));
-            if (netIfAllTaxable === d.taxableSubtotalMu) {
-              taxableGross = net;
-            }
-          }
-        } else if (typeof d.taxTotalMu === 'number' && Number.isFinite(d.taxTotalMu)) {
-          taxableGross += Math.max(0, d.taxTotalMu);
-        } else if (totalInclusiveRatePct > 0) {
-          taxableGross = Math.round(taxableGross * (1 + totalInclusiveRatePct / 100));
-        }
-      }
-      return Math.min(net, taxableGross);
-    };
-    const priorTaxableMu = priorDraws.reduce((s, d) => s + getPriorTaxableGrossMu(d), 0);
-    const priorNonTaxableMu = priorDraws.reduce((s, d) => {
-      const net = Math.max(0, d.subtotalMu - d.discountTotalMu);
-      const tax = getPriorTaxableGrossMu(d);
-      return s + Math.max(0, net - tax);
-    }, 0);
-    const priorShippingMu = priorDraws.reduce((s, d) => s + Math.max(0, d.shippingFeeMu), 0);
-
-    drawTaxableMu = Math.max(0, sourceTaxableMu - priorTaxableMu);
-    drawNonTaxableMu = Math.max(0, sourceNonTaxableMu - priorNonTaxableMu);
-    drawShippingMu = Math.max(0, sourceShippingMu - priorShippingMu);
+    drawTaxableMu = remainingTaxableMu;
+    drawNonTaxableMu = remainingNonTaxableMu;
+    drawShippingMu = remainingShippingMu;
   } else {
-    drawTaxableMu = Math.round((sourceTaxableMu * requestedPercentBps) / 10_000);
-    drawNonTaxableMu = Math.round((sourceNonTaxableMu * requestedPercentBps) / 10_000);
-    drawShippingMu = Math.round((sourceShippingMu * requestedPercentBps) / 10_000);
+    drawTaxableMu = Math.min(
+      remainingTaxableMu,
+      Math.round((sourceTaxableMu * requestedPercentBps) / 10_000)
+    );
+    drawNonTaxableMu = Math.min(
+      remainingNonTaxableMu,
+      Math.round((sourceNonTaxableMu * requestedPercentBps) / 10_000)
+    );
+    drawShippingMu = Math.min(
+      remainingShippingMu,
+      Math.round((sourceShippingMu * requestedPercentBps) / 10_000)
+    );
   }
 
   const pctStr = formatPercentLabel(requestedPercentBps);
   const suffix = label?.trim() ? ` — ${label.trim()}` : '';
   const baseDesc = `Progress Draw #${drawIndex} (${pctStr}% of ${sourceQuote.invoiceNumber})${suffix}`;
-  const lineItems: LineItem[] = [];
 
-  if (drawTaxableMu > 0) {
-    lineItems.push({
-      id: `draw_${drawIndex}_tax`,
-      description: drawNonTaxableMu > 0 ? `${baseDesc} (Taxable)` : baseDesc,
-      quantity: 1,
-      unitType: 'flat',
-      unitPrice: fromMinorUnits(drawTaxableMu, currencyCode),
-      discount: 0,
-      taxable: true,
-    });
-  }
-  if (drawNonTaxableMu > 0) {
-    lineItems.push({
-      id: `draw_${drawIndex}_nontax`,
-      description: drawTaxableMu > 0 ? `${baseDesc} (Non-taxable)` : baseDesc,
-      quantity: 1,
-      unitType: 'flat',
-      unitPrice: fromMinorUnits(drawNonTaxableMu, currencyCode),
-      discount: 0,
-      taxable: false,
-    });
-  }
-  if (lineItems.length === 0) {
-    lineItems.push({
-      id: `draw_${drawIndex}_flat`,
-      description: baseDesc,
-      quantity: 1,
-      unitType: 'flat',
-      unitPrice: 0,
-      discount: 0,
-      taxable: false,
-    });
-  }
-
-  const totals = calculateInvoiceTotals(
-    lineItems,
-    'flat',
-    0,
-    effectiveTaxRate,
-    fromMinorUnits(drawShippingMu, currencyCode),
-    0,
-    'Draft',
-    currencyCode,
-    {
-      reverseCharge: snap?.reverseCharge,
-      smallBusinessExempt: snap?.smallBusinessExempt,
-      secondaryTaxRate: snap?.secondaryTaxRate,
-      taxInclusive: isInclusive,
-      withholdingTaxRate: bpsToPercent(sourceQuote.withholdingRateBps ?? 0),
-      ratePpm: effectiveTaxRatePpm,
+  const buildComputed = (taxableMu: number, nonTaxableMu: number, shippingMu: number): ComputedProgressDraw => {
+    const lineItems: LineItem[] = [];
+    if (taxableMu > 0) {
+      lineItems.push({
+        id: `draw_${drawIndex}_tax`,
+        description: nonTaxableMu > 0 ? `${baseDesc} (Taxable)` : baseDesc,
+        quantity: 1,
+        unitType: 'flat',
+        unitPrice: fromMinorUnits(taxableMu, currencyCode),
+        discount: 0,
+        taxable: true,
+      });
     }
-  );
+    if (nonTaxableMu > 0) {
+      lineItems.push({
+        id: `draw_${drawIndex}_nontax`,
+        description: taxableMu > 0 ? `${baseDesc} (Non-taxable)` : baseDesc,
+        quantity: 1,
+        unitType: 'flat',
+        unitPrice: fromMinorUnits(nonTaxableMu, currencyCode),
+        discount: 0,
+        taxable: false,
+      });
+    }
+    if (lineItems.length === 0) {
+      lineItems.push({
+        id: `draw_${drawIndex}_flat`,
+        description: baseDesc,
+        quantity: 1,
+        unitType: 'flat',
+        unitPrice: 0,
+        discount: 0,
+        taxable: false,
+      });
+    }
 
-  return {
-    lineItems,
-    shippingFeeMu: drawShippingMu,
-    subtotalMu: toMinorUnits(totals.subtotal, currencyCode),
-    taxableSubtotalMu: toMinorUnits(totals.taxableSubtotal, currencyCode),
-    taxTotalMu: toMinorUnits(totals.taxTotal, currencyCode),
-    grandTotalMu: toMinorUnits(totals.grandTotal, currencyCode),
+    const totals = calculateInvoiceTotals(
+      lineItems,
+      'flat',
+      0,
+      effectiveTaxRate,
+      fromMinorUnits(shippingMu, currencyCode),
+      0,
+      'Draft',
+      currencyCode,
+      {
+        reverseCharge: snap?.reverseCharge,
+        smallBusinessExempt: snap?.smallBusinessExempt,
+        secondaryTaxRate: snap?.secondaryTaxRate,
+        taxInclusive: isInclusive,
+        withholdingTaxRate: bpsToPercent(sourceQuote.withholdingRateBps ?? 0),
+        ratePpm: effectiveTaxRatePpm,
+      }
+    );
+
+    return {
+      lineItems,
+      shippingFeeMu: shippingMu,
+      subtotalMu: toMinorUnits(totals.subtotal, currencyCode),
+      taxableSubtotalMu: toMinorUnits(totals.taxableSubtotal, currencyCode),
+      taxTotalMu: toMinorUnits(totals.taxTotal, currencyCode),
+      grandTotalMu: toMinorUnits(totals.grandTotal, currencyCode),
+    };
   };
+
+  let computed = buildComputed(drawTaxableMu, drawNonTaxableMu, drawShippingMu);
+
+  const hasPriorGrandTotals = priorDraws.some((d) => typeof d.grandTotalMu === 'number');
+  if (hasPriorGrandTotals && sourceQuote.grandTotalMu > 0) {
+    const priorBilledTotalMu = priorDraws.reduce(
+      (s, d) => s + Math.max(0, d.grandTotalMu ?? 0),
+      0
+    );
+    const remainingTotalMu = Math.max(0, sourceQuote.grandTotalMu - priorBilledTotalMu);
+    if (computed.grandTotalMu > remainingTotalMu) {
+      let excessMu = computed.grandTotalMu - remainingTotalMu;
+      if (drawNonTaxableMu > 0) {
+        const cut = Math.min(drawNonTaxableMu, excessMu);
+        drawNonTaxableMu -= cut;
+        computed = buildComputed(drawTaxableMu, drawNonTaxableMu, drawShippingMu);
+        excessMu = Math.max(0, computed.grandTotalMu - remainingTotalMu);
+      }
+      if (excessMu > 0 && drawShippingMu > 0) {
+        const cut = Math.min(drawShippingMu, excessMu);
+        drawShippingMu -= cut;
+        computed = buildComputed(drawTaxableMu, drawNonTaxableMu, drawShippingMu);
+        excessMu = Math.max(0, computed.grandTotalMu - remainingTotalMu);
+      }
+      if (excessMu > 0 && drawTaxableMu > 0) {
+        let lo = 0;
+        let hi = drawTaxableMu;
+        let bestComputed = buildComputed(0, drawNonTaxableMu, drawShippingMu);
+        if (bestComputed.grandTotalMu <= remainingTotalMu) {
+          let bestTaxableMu = 0;
+          while (lo <= hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            const candidate = buildComputed(mid, drawNonTaxableMu, drawShippingMu);
+            if (candidate.grandTotalMu <= remainingTotalMu) {
+              bestTaxableMu = mid;
+              bestComputed = candidate;
+              lo = mid + 1;
+            } else {
+              hi = mid - 1;
+            }
+          }
+          drawTaxableMu = bestTaxableMu;
+        }
+        computed = bestComputed;
+      }
+    }
+  }
+
+  return computed;
 }

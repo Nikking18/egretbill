@@ -116,6 +116,7 @@ export async function POST(
       clientCompany: sourceInv.clientSnapshot?.company || preview.extracted.clientCompany || null,
       poNumber: preview.extracted.poNumber || sourceInv.poNumber || null,
       isChangeOrder: true,
+      authorUserId: ctx.user.id,
     };
 
     const now = new Date();

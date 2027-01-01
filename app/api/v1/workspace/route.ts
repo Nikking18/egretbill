@@ -15,6 +15,7 @@ import {
 import { clientIp, trialIpHash } from '../../../../lib/server/ip';
 import { nextUtcMonthIso, peekFreeMonthlyUsed } from '../../../../lib/server/monthlyQuota';
 import { assertPermission, hasPermission } from '../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../lib/server/session';
 import { CONTROL_CHARS_RE } from '../../../../lib/server/schemas';
 
@@ -34,6 +35,12 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'workspace:read');
+    await enforceRateLimit({
+      key: `ws-read:${ctx.user.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
     const entitlements = getEntitlements(ctx.effectivePlan);
     const db = getDb();
 
@@ -170,6 +177,12 @@ export async function PATCH(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'profile:write');
+    await enforceRateLimit({
+      key: `ws-write:${ctx.user.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const { name } = await parseJsonBody(req, RenameWorkspaceSchema, 4_000);
     const db = getDb();

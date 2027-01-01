@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -8,9 +8,11 @@ import * as schema from '../../../../../lib/server/db/schema';
 import { getResendClient, normalizeSingleRecipientEmail, sanitizeEmailHeaderValue, withResendTimeout } from '../../../../../lib/server/email';
 import {
   ApiError,
+  assertSameOrigin,
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  sanitizeErrorForLog,
 } from '../../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../lib/server/schemas';
@@ -20,7 +22,15 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ClientHubMessageSchema = z.object({
-  senderName: z.string().trim().min(1, 'Please enter your name.').max(120),
+  senderName: z
+    .string()
+    .transform((v) =>
+      v
+        .replace(/\r\n/g, ' ')
+        .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+        .trim()
+    )
+    .pipe(z.string().min(1, 'Please enter your name.').max(120)),
   senderEmail: z
     .string()
     .max(320)
@@ -69,6 +79,8 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     const { token } = await context.params;
     await enforceRateLimit({
       key: `pub-hub-msg:${ipRateLimitIdentifier(req)}`,
@@ -94,6 +106,20 @@ export async function POST(
       );
     }
 
+    const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 24);
+    await enforceRateLimit({
+      key: `pub-hub-msg-tok:${tokenHash}`,
+      limit: 10,
+      windowSeconds: 3600,
+      req,
+    });
+    await enforceRateLimit({
+      key: `pub-hub-msg-org:${bundle.organizationId}`,
+      limit: 30,
+      windowSeconds: 3600,
+      req,
+    });
+
     const now = new Date();
     const snoozeUntil = addDaysIso(now, 14);
     const db = await ensureDbReady();
@@ -118,6 +144,18 @@ export async function POST(
       : `Client Hub: ${topicLabel} (${bundle.client.name})`;
 
     const result = await db.transaction(async (tx) => {
+      // Lock client row to serialize concurrent thread creation when openInvoices.length === 0.
+      await tx
+        .select({ id: schema.clients.id })
+        .from(schema.clients)
+        .where(
+          and(
+            eq(schema.clients.id, bundle.client.id),
+            eq(schema.clients.organizationId, bundle.organizationId)
+          )
+        )
+        .for('update');
+
       let thread: typeof schema.arInboxThreads.$inferSelect | null = null;
 
       if (targetInvoice) {
@@ -130,22 +168,40 @@ export async function POST(
               eq(schema.arInboxThreads.invoiceId, targetInvoice.id)
             )
           )
+          .orderBy(asc(schema.arInboxThreads.createdAt))
+          .for('update')
           .limit(1);
         thread = existing ?? null;
+      } else {
+        const [existingClientThread] = await tx
+          .select()
+          .from(schema.arInboxThreads)
+          .where(
+            and(
+              eq(schema.arInboxThreads.organizationId, bundle.organizationId),
+              eq(schema.arInboxThreads.clientId, bundle.client.id),
+              inArray(schema.arInboxThreads.status, ['open', 'snoozed', 'disputed'])
+            )
+          )
+          .orderBy(desc(schema.arInboxThreads.lastMessageAt))
+          .for('update')
+          .limit(1);
+        thread = existingClientThread ?? null;
       }
 
       if (thread) {
+        const isDisputed = thread.status === 'disputed';
         [thread] = await tx
           .update(schema.arInboxThreads)
           .set({
-            status: thread.status === 'disputed' ? 'disputed' : 'open',
+            status: isDisputed ? 'disputed' : 'open',
             lastIntent:
               input.topic === 'w9' || input.topic === 'statement'
                 ? 'request_w9_or_statement'
                 : 'client_question',
             snoozedUntil: snoozeUntil,
             autoRemindersPaused: true,
-            pauseReason: 'client_hub_message',
+            pauseReason: isDisputed ? thread.pauseReason : 'client_hub_message',
             lastMessageAt: now,
             updatedAt: now,
           })
@@ -191,7 +247,7 @@ export async function POST(
         createdAt: now,
       });
 
-      let pausedInvoiceCount = 0;
+      let pausedInvoiceIds: string[] = [];
       if (openIds.length > 0) {
         const pausedRows = await tx
           .update(schema.invoices)
@@ -209,10 +265,10 @@ export async function POST(
             )
           )
           .returning({ id: schema.invoices.id });
-        pausedInvoiceCount = pausedRows.length;
+        pausedInvoiceIds = pausedRows.map((r) => r.id);
       }
 
-      await writeAuditLog(
+      const auditRow = await writeAuditLog(
         {
           organizationId: bundle.organizationId,
           actorUserId: null,
@@ -225,13 +281,36 @@ export async function POST(
             threadId: thread.id,
             topic: input.topic,
             senderName: input.senderName,
-            pausedInvoiceCount,
+            pausedInvoiceCount: pausedInvoiceIds.length,
             snoozedUntil: snoozeUntil,
           },
           req,
         },
         tx
       );
+
+      if (pausedInvoiceIds.length > 0) {
+        await tx.insert(schema.agentActions).values({
+          organizationId: bundle.organizationId,
+          actionType: 'ar.client_hub_snooze',
+          entityType: 'ar_inbox_thread',
+          entityId: thread.id,
+          trustMode: 'deterministic',
+          reasoning: `Snoozed automated reminders on ${pausedInvoiceIds.length} open invoice(s) until ${snoozeUntil} after Client Hub message.`,
+          evidenceRefsJson: {
+            topic: input.topic,
+            selectedInvoiceId: input.invoiceId ?? null,
+            snoozedUntil: snoozeUntil,
+          },
+          undoPayloadJson: {
+            resumeInvoiceIds: pausedInvoiceIds,
+            threadId: thread.id,
+          },
+          auditLogId: auditRow.id,
+          status: 'executed',
+          createdAt: now,
+        });
+      }
 
       await tx.insert(schema.notifications).values({
         organizationId: bundle.organizationId,
@@ -246,34 +325,71 @@ export async function POST(
         sentAt: now,
       });
 
-      return { threadId: thread.id, pausedInvoiceCount };
+      return { threadId: thread.id, pausedInvoiceCount: pausedInvoiceIds.length };
     });
 
-    // Best-effort email notification to the business owner (non-fatal if mail fails or unconfigured).
+    // Best-effort email notification to the verified business owner (non-fatal if mail fails or unconfigured).
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    let notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
-    if (apiKey && !notifyTo) {
-      const [ownerMember] = await db
-        .select({ email: schema.user.email })
-        .from(schema.member)
-        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
-        .where(
-          and(
-            eq(schema.member.organizationId, bundle.organizationId),
-            eq(schema.member.role, 'owner')
+    const [orgRow] = apiKey
+      ? await db
+          .select({ emailSendingPaused: schema.organization.emailSendingPaused })
+          .from(schema.organization)
+          .where(eq(schema.organization.id, bundle.organizationId))
+          .limit(1)
+      : [];
+
+    let notifyTo: string | null = null;
+    if (apiKey && !orgRow?.emailSendingPaused) {
+      if (bundle.profile.emailVerified === true) {
+        notifyTo = normalizeSingleRecipientEmail(bundle.profile.email?.trim());
+      } else {
+        const [verifiedProfile] = await db
+          .select({
+            email: schema.businessProfiles.email,
+            emailVerified: schema.businessProfiles.emailVerified,
+          })
+          .from(schema.businessProfiles)
+          .where(
+            and(
+              eq(schema.businessProfiles.organizationId, bundle.organizationId),
+              eq(schema.businessProfiles.isDefault, true),
+              eq(schema.businessProfiles.emailVerified, true)
+            )
           )
-        )
-        .limit(1);
-      notifyTo = normalizeSingleRecipientEmail(ownerMember?.email?.trim());
+          .limit(1);
+        notifyTo = normalizeSingleRecipientEmail(verifiedProfile?.email?.trim());
+      }
+
+      if (!notifyTo) {
+        const [ownerMember] = await db
+          .select({ email: schema.user.email })
+          .from(schema.member)
+          .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+          .where(
+            and(
+              eq(schema.member.organizationId, bundle.organizationId),
+              eq(schema.member.role, 'owner'),
+              eq(schema.user.emailVerified, true)
+            )
+          )
+          .limit(1);
+        notifyTo = normalizeSingleRecipientEmail(ownerMember?.email?.trim());
+      }
     }
-    if (apiKey && notifyTo) {
+
+    if (apiKey && !orgRow?.emailSendingPaused && notifyTo) {
       try {
         const resend = getResendClient(apiKey);
         const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
         const from =
           process.env.RESEND_FROM_EMAIL?.trim() ||
           `EgretBill Alerts <invoices@${fromDomain}>`;
-        const replyTo = normalizeSingleRecipientEmail(fromEmail) ?? undefined;
+        const clientEmailNorm = bundle.client.email.trim().toLowerCase();
+        const inputEmailNorm = input.senderEmail.trim().toLowerCase();
+        const replyTo =
+          inputEmailNorm && clientEmailNorm && inputEmailNorm === clientEmailNorm
+            ? (normalizeSingleRecipientEmail(clientEmailNorm) ?? undefined)
+            : undefined;
         const { error } = await withResendTimeout(
           resend.emails.send({
             from,
@@ -307,7 +423,7 @@ export async function POST(
       } catch (mailErr) {
         console.warn(
           '[client-hub] non-fatal email alert failure:',
-          mailErr instanceof Error ? mailErr.message : String(mailErr)
+          sanitizeErrorForLog(mailErr)
         );
       }
     }

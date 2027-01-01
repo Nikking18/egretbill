@@ -2,6 +2,7 @@ import { renderToBuffer } from '@react-pdf/renderer';
 import type { BusinessProfile, Invoice } from '../types';
 import { calculateInvoiceTotals, calculateLineItemTotal, getInvoiceCurrency } from '../calculations';
 import { getEntitlements, resolveTemplate, type Plan } from '../entitlements';
+import { ApiError } from '../server/http';
 import type { PublicStatementBundle } from '../server/statements';
 import type { WorkspaceTaxSummaryResult } from '../server/taxSummary';
 import { registerPdfFonts } from './fonts';
@@ -10,11 +11,79 @@ import { StatementDocument } from './StatementDocument';
 import { TaxSummaryDocument, type TaxFilingProfile } from './TaxSummaryDocument';
 
 export const PDF_RENDER_TIMEOUT_MS = 25_000;
+export const MAX_CONCURRENT_PDF_RENDERS = 8;
+export const MAX_QUEUED_PDF_RENDERS = 32;
+export const PDF_QUEUE_WAIT_MS = 10_000;
+
+let activePdfRenders = 0;
+const pdfRenderQueue: Array<() => void> = [];
+
+function releasePdfRenderSlot(): void {
+  const next = pdfRenderQueue.shift();
+  if (next) {
+    next();
+  } else {
+    activePdfRenders = Math.max(0, activePdfRenders - 1);
+  }
+}
+
+async function acquirePdfRenderSlot(): Promise<void> {
+  if (activePdfRenders < MAX_CONCURRENT_PDF_RENDERS) {
+    activePdfRenders += 1;
+    return;
+  }
+  if (pdfRenderQueue.length >= MAX_QUEUED_PDF_RENDERS) {
+    throw new ApiError(
+      503,
+      'service_unavailable',
+      'PDF renderer is temporarily busy. Please try again in a moment.',
+      { retryAfter: 2 }
+    );
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const wake = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(waitTimer);
+      resolve();
+    };
+    const waitTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const idx = pdfRenderQueue.indexOf(wake);
+      if (idx !== -1) {
+        pdfRenderQueue.splice(idx, 1);
+      }
+      reject(
+        new ApiError(
+          503,
+          'service_unavailable',
+          'PDF renderer is temporarily busy. Please try again in a moment.',
+          { retryAfter: 2 }
+        )
+      );
+    }, PDF_QUEUE_WAIT_MS);
+    pdfRenderQueue.push(wake);
+  });
+}
 
 async function renderToBufferWithTimeout(
   element: Parameters<typeof renderToBuffer>[0],
   timeoutMs = PDF_RENDER_TIMEOUT_MS
 ): Promise<Buffer> {
+  await acquirePdfRenderSlot();
+  let renderPromise: Promise<Buffer>;
+  try {
+    renderPromise = Promise.resolve(renderToBuffer(element)).finally(() => {
+      releasePdfRenderSlot();
+    });
+  } catch (syncErr) {
+    releasePdfRenderSlot();
+    throw syncErr;
+  }
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
@@ -22,7 +91,7 @@ async function renderToBufferWithTimeout(
     }, timeoutMs);
   });
   try {
-    return await Promise.race([renderToBuffer(element), timeoutPromise]);
+    return await Promise.race([renderPromise, timeoutPromise]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -32,11 +101,17 @@ export interface RenderPolicy {
   plan: Plan;
   watermark: boolean;
   logoOnExport: boolean;
+  estimateAgreements: boolean;
 }
 
 export function policyFor(plan: Plan): RenderPolicy {
   const e = getEntitlements(plan);
-  return { plan, watermark: e.watermark, logoOnExport: e.logoOnExport };
+  return {
+    plan,
+    watermark: e.watermark,
+    logoOnExport: e.logoOnExport,
+    estimateAgreements: e.estimateAgreements,
+  };
 }
 
 function resolveActiveLateFeeLineItemId(invoice: Invoice, currencyCode: string): string | undefined {
@@ -93,13 +168,21 @@ export async function renderInvoicePdf(invoice: Invoice, profile: BusinessProfil
   );
 
   const safeProfile: BusinessProfile = policy.logoOnExport ? profile : { ...profile, logoBase64: '' };
+  const safeInvoice: Invoice = policy.estimateAgreements
+    ? invoice
+    : {
+        ...invoice,
+        agreementTitle: undefined,
+        agreementBody: undefined,
+        agreementAcceptedAt: undefined,
+      };
 
   return renderToBufferWithTimeout(
     <InvoiceDocument
-      invoice={invoice}
+      invoice={safeInvoice}
       profile={safeProfile}
       totals={totals}
-      templateStyle={resolveTemplate(policy.plan, invoice.templateStyle)}
+      templateStyle={resolveTemplate(policy.plan, safeInvoice.templateStyle)}
       currency={currency}
       watermark={policy.watermark}
       showLogo={policy.logoOnExport}

@@ -36,13 +36,16 @@ import { getObjectStorage } from '../../../../../lib/server/storage';
 import {
   buildWorkspaceTaxSummary,
   MAX_EXPORT_ATTACHMENTS_BYTES,
+  MAX_EXPORT_PACK_ENTRIES,
   MAX_EXPORT_PACK_PDFS,
+  MAX_EXPORT_SCAN_ROWS,
   partitionExportAssets,
   resolveTaxPeriodFilter,
 } from '../../../../../lib/server/taxSummary';
 import {
   createStoreZip,
   sanitizeZipEntryName,
+  sanitizeZipSegment,
   type ZipEntryInput,
 } from '../../../../../lib/server/zipWriter';
 import { serializeCreditNote, serializePayment } from '../../../../../lib/server/payments';
@@ -54,7 +57,8 @@ export const maxDuration = 60;
 
 /** Hard per-request cap to prevent serverless memory/timeout spikes on large workspaces. */
 const EXPORT_QUERY_ID_CHUNK = 500;
-const MAX_EXPORT_SCAN_ROWS = 50_000;
+const MAX_EXPORT_LINE_ITEMS = 250_000;
+const MAX_ZIP_ENTRIES_SAFE_BOUND = 65_000;
 
 function parseOptionalPartParam(raw: string | null): number | null {
   if (raw === null || raw.trim() === '') return null;
@@ -130,9 +134,61 @@ export async function GET(req: Request) {
       conditions.push(lte(schema.invoices.issueDate, period.endDate));
     }
 
-    const [invRows, profileRow, clientRows] = await Promise.all([
+    const [rawInvRows, profileRow, clientRows] = await Promise.all([
       db
-        .select()
+        .select({
+          id: schema.invoices.id,
+          organizationId: schema.invoices.organizationId,
+          createdByUserId: schema.invoices.createdByUserId,
+          businessProfileId: schema.invoices.businessProfileId,
+          clientId: schema.invoices.clientId,
+          externalLocalId: schema.invoices.externalLocalId,
+          invoiceNumber: schema.invoices.invoiceNumber,
+          publicToken: schema.invoices.publicToken,
+          status: schema.invoices.status,
+          issueDate: schema.invoices.issueDate,
+          dueDate: schema.invoices.dueDate,
+          paymentTerms: schema.invoices.paymentTerms,
+          currencyCode: schema.invoices.currencyCode,
+          currencySymbol: schema.invoices.currencySymbol,
+          templateStyle: schema.invoices.templateStyle,
+          invoiceLanguage: schema.invoices.invoiceLanguage,
+          clientSnapshot: schema.invoices.clientSnapshot,
+          issuerSnapshot: schema.invoices.issuerSnapshot,
+          projectTitle: schema.invoices.projectTitle,
+          poNumber: schema.invoices.poNumber,
+          discountType: schema.invoices.discountType,
+          discountValue: schema.invoices.discountValue,
+          taxRateBps: schema.invoices.taxRateBps,
+          taxRatePpm: schema.invoices.taxRatePpm,
+          shippingFeeMu: schema.invoices.shippingFeeMu,
+          subtotalMu: schema.invoices.subtotalMu,
+          discountTotalMu: schema.invoices.discountTotalMu,
+          taxableSubtotalMu: schema.invoices.taxableSubtotalMu,
+          taxTotalMu: schema.invoices.taxTotalMu,
+          grandTotalMu: schema.invoices.grandTotalMu,
+          amountPaidMu: schema.invoices.amountPaidMu,
+          balanceDueMu: schema.invoices.balanceDueMu,
+          notes: schema.invoices.notes,
+          paymentInstructions: schema.invoices.paymentInstructions,
+          terms: schema.invoices.terms,
+          paymentLink: schema.invoices.paymentLink,
+          sentAt: schema.invoices.sentAt,
+          cachedPdfStorageKey: schema.invoices.cachedPdfStorageKey,
+          pdfContentHash: schema.invoices.pdfContentHash,
+          lastViewedAt: schema.invoices.lastViewedAt,
+          voidedAt: schema.invoices.voidedAt,
+          voidReason: schema.invoices.voidReason,
+          depositRequiredMu: schema.invoices.depositRequiredMu,
+          estimateApprovedAt: schema.invoices.estimateApprovedAt,
+          estimateApprovedBy: schema.invoices.estimateApprovedBy,
+          convertedFromId: schema.invoices.convertedFromId,
+          reminderEnabled: schema.invoices.reminderEnabled,
+          taxMode: schema.invoices.taxMode,
+          withholdingRateBps: schema.invoices.withholdingRateBps,
+          createdAt: schema.invoices.createdAt,
+          updatedAt: schema.invoices.updatedAt,
+        })
         .from(schema.invoices)
         .where(and(...conditions))
         .orderBy(
@@ -155,16 +211,8 @@ export async function GET(req: Request) {
       })(),
     ]);
 
-    const taxSummary = await buildWorkspaceTaxSummary(db, ctx.organization.id, {
-      taxYear: searchParams.get('taxYear'),
-      regime: searchParams.get('regime'),
-      from: searchParams.get('from'),
-      to: searchParams.get('to'),
-      includeDrafts,
-    });
-
     const excludedInvIds = new Set<string>();
-    const filteredRows = invRows.filter((inv) => {
+    const filteredRows = rawInvRows.filter((inv) => {
       const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
       if (
         inv.voidedAt ||
@@ -178,7 +226,17 @@ export async function GET(req: Request) {
       if (!includeDrafts && inv.status === 'Draft') return false;
       return true;
     });
+    // Release excluded/quote/estimate rows immediately before heavy summary/line-item queries.
+    rawInvRows.length = 0;
     const invoiceIds = filteredRows.map((i) => i.id);
+
+    const taxSummary = await buildWorkspaceTaxSummary(db, ctx.organization.id, {
+      taxYear: searchParams.get('taxYear'),
+      regime: searchParams.get('regime'),
+      from: searchParams.get('from'),
+      to: searchParams.get('to'),
+      includeDrafts,
+    });
 
     const payConditions = [
       eq(schema.payments.organizationId, ctx.organization.id),
@@ -205,19 +263,7 @@ export async function GET(req: Request) {
       expConditions.push(lte(schema.expenses.expenseDate, period.endDate));
     }
 
-    const [lineRows, attachmentRows, paymentRows, creditRows, expenseRows] = await Promise.all([
-      queryByIdChunks(invoiceIds, (chunkIds) =>
-        db
-          .select()
-          .from(schema.invoiceLineItems)
-          .where(
-            and(
-              eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
-              inArray(schema.invoiceLineItems.invoiceId, chunkIds)
-            )
-          )
-          .orderBy(asc(schema.invoiceLineItems.position))
-      ),
+    const [attachmentRows, paymentRows, creditRows, expenseRows] = await Promise.all([
       queryByIdChunks(invoiceIds, (chunkIds) =>
         db
           .select()
@@ -291,35 +337,113 @@ export async function GET(req: Request) {
       );
     }
     const activePart = requestedPart !== null ? partitionParts[requestedPart - 1] : null;
-    const partInvoiceIdSet = activePart ? new Set(activePart.invoiceIds) : null;
+    // When ?part= is omitted, scope PDFs, attachments, and receipts cleanly to Part 1.
+    const effectivePart = activePart ?? partitionParts[0];
+    const partInvoiceIdSet = new Set(effectivePart.invoiceIds);
 
-    // Prune heavy drawn-signature payloads from rows not rendered as PDFs in this request
-    if (partInvoiceIdSet) {
-      for (const row of filteredRows) {
-        if (!partInvoiceIdSet.has(row.id)) {
-          row.estimateSignatureData = null;
-        }
-      }
-    } else {
-      for (let i = MAX_EXPORT_PACK_PDFS; i < filteredRows.length; i += 1) {
-        filteredRows[i].estimateSignatureData = null;
-      }
+    const pdfTargetRows = filteredRows
+      .filter((row) => partInvoiceIdSet.has(row.id))
+      .slice(0, MAX_EXPORT_PACK_PDFS);
+    const pdfTargetIds = pdfTargetRows.map((row) => row.id);
+    const pdfTargetIdSet = new Set(pdfTargetIds);
+
+    // 1a. Fetch line items for the selected part's PDFs unconditionally first so
+    // emitted invoice PDFs always have 100% complete line items and accurate totals.
+    const pdfLineRows = await queryByIdChunks(pdfTargetIds, (chunkIds) =>
+      db
+        .select()
+        .from(schema.invoiceLineItems)
+        .where(
+          and(
+            eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+            inArray(schema.invoiceLineItems.invoiceId, chunkIds)
+          )
+        )
+        .orderBy(asc(schema.invoiceLineItems.position))
+    );
+    const pdfLinesByInvoiceId = new Map<
+      string,
+      Array<typeof schema.invoiceLineItems.$inferSelect>
+    >();
+    for (const li of pdfLineRows) {
+      const list = pdfLinesByInvoiceId.get(li.invoiceId) ?? [];
+      list.push(li);
+      pdfLinesByInvoiceId.set(li.invoiceId, list);
     }
 
-    const linesByInv = new Map<string, Array<typeof schema.invoiceLineItems.$inferSelect>>();
-    for (const li of lineRows) {
-      const list = linesByInv.get(li.invoiceId) ?? [];
-      list.push(li);
-      linesByInv.set(li.invoiceId, list);
+    // 1b. Fetch remaining period-wide line items for CSV ledgers under MAX_EXPORT_LINE_ITEMS.
+    const csvOnlyInvoiceIds = invoiceIds.filter((id) => !pdfTargetIdSet.has(id));
+    let lineItemsTruncated = false;
+    let remainingCsvLineBudget = Math.max(0, MAX_EXPORT_LINE_ITEMS - pdfLineRows.length);
+    const csvExtraLinesByInv = new Map<
+      string,
+      Array<typeof schema.invoiceLineItems.$inferSelect>
+    >();
+    for (let i = 0; i < csvOnlyInvoiceIds.length; i += EXPORT_QUERY_ID_CHUNK) {
+      const chunkIds = csvOnlyInvoiceIds.slice(i, i + EXPORT_QUERY_ID_CHUNK);
+      if (remainingCsvLineBudget <= 0) {
+        const probe = await db
+          .select({ id: schema.invoiceLineItems.id })
+          .from(schema.invoiceLineItems)
+          .where(
+            and(
+              eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+              inArray(schema.invoiceLineItems.invoiceId, chunkIds)
+            )
+          )
+          .limit(1);
+        if (probe.length > 0) {
+          lineItemsTruncated = true;
+          break;
+        }
+        continue;
+      }
+      const rows = await db
+        .select()
+        .from(schema.invoiceLineItems)
+        .where(
+          and(
+            eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+            inArray(schema.invoiceLineItems.invoiceId, chunkIds)
+          )
+        )
+        .orderBy(
+          asc(schema.invoiceLineItems.invoiceId),
+          asc(schema.invoiceLineItems.position)
+        )
+        .limit(remainingCsvLineBudget + 1);
+      if (rows.length > remainingCsvLineBudget) {
+        lineItemsTruncated = true;
+        break;
+      }
+      for (const li of rows) {
+        const list = csvExtraLinesByInv.get(li.invoiceId) ?? [];
+        list.push(li);
+        csvExtraLinesByInv.set(li.invoiceId, list);
+      }
+      remainingCsvLineBudget -= rows.length;
+    }
+
+    if (lineItemsTruncated) {
+      throw new ApiError(
+        413,
+        'payload_too_large',
+        'Export period contains too many invoice line items for a single export pack. Narrow your date range (for example, Q1–Q4) and try again.'
+      );
     }
 
     const invMetaById = new Map<string, { invoiceNumber: string; clientName: string }>();
+    const serializedByInvId = new Map<string, ReturnType<typeof serializeInvoice>>();
     const serializedInvoices = filteredRows.map((row) => {
       invMetaById.set(row.id, {
         invoiceNumber: row.invoiceNumber,
         clientName: row.clientSnapshot?.name || '',
       });
-      return serializeInvoice(row, linesByInv.get(row.id) ?? []);
+      const lines =
+        pdfLinesByInvoiceId.get(row.id) ?? csvExtraLinesByInv.get(row.id) ?? [];
+      const serialized = serializeInvoice(row, lines);
+      serializedByInvId.set(row.id, serialized);
+      return serialized;
     });
 
     const baseProfile = serializeProfile(profileRow);
@@ -332,16 +456,14 @@ export async function GET(req: Request) {
 
     const zipEntries: ZipEntryInput[] = [];
     const renderPolicy = policyFor(ctx.effectivePlan);
-    const pdfTargets = partInvoiceIdSet
-      ? filteredRows
-          .map((row, idx) => ({ row, inv: serializedInvoices[idx] }))
-          .filter((item) => partInvoiceIdSet.has(item.row.id))
-      : filteredRows
-          .slice(0, MAX_EXPORT_PACK_PDFS)
-          .map((row, idx) => ({ row, inv: serializedInvoices[idx] }));
-    const truncated = !activePart && filteredRows.length > MAX_EXPORT_PACK_PDFS;
+    const pdfTargets = pdfTargetRows.map((row) => ({
+      row,
+      inv: serializedByInvId.get(row.id)!,
+    }));
+    const truncated =
+      !activePart && (totalParts > 1 || filteredRows.length > MAX_EXPORT_PACK_PDFS);
 
-    // 1. Render invoice PDFs (scoped to selected part or capped safely at MAX_EXPORT_PACK_PDFS)
+    // 1. Render invoice PDFs (scoped to selected part or Part 1, capped at MAX_EXPORT_PACK_PDFS)
     for (const { row, inv } of pdfTargets) {
       const effectiveProfile = applyIssuerSnapshot(baseProfile, row.issuerSnapshot);
       const pdfBuf = await renderInvoicePdf(inv, effectiveProfile, renderPolicy);
@@ -351,15 +473,34 @@ export async function GET(req: Request) {
       });
     }
 
-    // 2. Supporting file attachments (scoped to selected part and bounded by 25 MB guardrail)
-    const partAttachmentIdSet = activePart ? new Set(activePart.attachmentIds) : null;
-    const targetAttachments = partAttachmentIdSet
-      ? attachmentRows.filter((att) => partAttachmentIdSet.has(att.id))
-      : attachmentRows;
+    // 2. Supporting file attachments (scoped to selected part / Part 1, 25 MB & entry cap guardrails)
+    const partAttachmentIdSet = new Set(effectivePart.attachmentIds);
+    const targetAttachments = attachmentRows.filter((att) => partAttachmentIdSet.has(att.id));
+    let assetEntriesIncluded = pdfTargets.length;
     let attachmentBytesIncluded = 0;
     let attachmentsOmitted = 0;
     const omittedAssetReasons: string[] = [];
-    for (const att of targetAttachments) {
+    for (let i = 0; i < targetAttachments.length; i += 1) {
+      if (attachmentBytesIncluded >= MAX_EXPORT_ATTACHMENTS_BYTES) {
+        const remaining = targetAttachments.length - i;
+        attachmentsOmitted += remaining;
+        omittedAssetReasons.push(
+          `${remaining} remaining invoice attachment(s) omitted because the 25 MB per-ZIP budget was reached.`
+        );
+        break;
+      }
+      if (
+        assetEntriesIncluded >= MAX_EXPORT_PACK_ENTRIES ||
+        zipEntries.length >= MAX_ZIP_ENTRIES_SAFE_BOUND
+      ) {
+        const remaining = targetAttachments.length - i;
+        attachmentsOmitted += remaining;
+        omittedAssetReasons.push(
+          `${remaining} remaining invoice attachment(s) omitted because the ${MAX_EXPORT_PACK_ENTRIES} per-ZIP entry cap was reached.`
+        );
+        break;
+      }
+      const att = targetAttachments[i];
       if (att.sizeBytes > MAX_EXPORT_ATTACHMENTS_BYTES) {
         attachmentsOmitted += 1;
         omittedAssetReasons.push(
@@ -395,10 +536,12 @@ export async function GET(req: Request) {
           continue;
         }
         attachmentBytesIncluded += stored.body.byteLength;
-        const invNum = sanitizeZipEntryName(
-          invMetaById.get(att.invoiceId)?.invoiceNumber || att.invoiceId
+        assetEntriesIncluded += 1;
+        const invNum = sanitizeZipSegment(
+          invMetaById.get(att.invoiceId)?.invoiceNumber || att.invoiceId,
+          att.invoiceId
         );
-        const safeAttName = sanitizeZipEntryName(att.fileName);
+        const safeAttName = sanitizeZipSegment(att.fileName, 'attachment.bin');
         zipEntries.push({
           name: `attachments/${invNum}/${safeAttName}`,
           data: stored.body,
@@ -630,13 +773,39 @@ export async function GET(req: Request) {
         name: 'expenses-by-category.csv',
         data: serializeExpensesByCategoryToCsv(serializedExpenses),
       });
-      const partReceiptIdSet = activePart ? new Set(activePart.receiptIds) : null;
-      const targetReceiptExpenses = partReceiptIdSet
-        ? expenseRows.filter((exp) => partReceiptIdSet.has(exp.id))
-        : expenseRows.filter((exp) => Boolean(exp.receiptStorageKey));
+      const partReceiptIdSet = new Set(effectivePart.receiptIds);
+      const targetReceiptExpenses = expenseRows.filter((exp) => partReceiptIdSet.has(exp.id));
 
-      for (const exp of targetReceiptExpenses) {
+      for (let i = 0; i < targetReceiptExpenses.length; i += 1) {
+        const exp = targetReceiptExpenses[i];
         if (!exp.receiptStorageKey) continue;
+        if (attachmentBytesIncluded >= MAX_EXPORT_ATTACHMENTS_BYTES) {
+          const remaining = targetReceiptExpenses
+            .slice(i)
+            .filter((r) => Boolean(r.receiptStorageKey)).length;
+          if (remaining > 0) {
+            attachmentsOmitted += remaining;
+            omittedAssetReasons.push(
+              `${remaining} remaining expense receipt(s) omitted because the 25 MB per-ZIP budget was reached.`
+            );
+          }
+          break;
+        }
+        if (
+          assetEntriesIncluded >= MAX_EXPORT_PACK_ENTRIES ||
+          zipEntries.length >= MAX_ZIP_ENTRIES_SAFE_BOUND
+        ) {
+          const remaining = targetReceiptExpenses
+            .slice(i)
+            .filter((r) => Boolean(r.receiptStorageKey)).length;
+          if (remaining > 0) {
+            attachmentsOmitted += remaining;
+            omittedAssetReasons.push(
+              `${remaining} remaining expense receipt(s) omitted because the ${MAX_EXPORT_PACK_ENTRIES} per-ZIP entry cap was reached.`
+            );
+          }
+          break;
+        }
         const sizeHint = Math.max(0, exp.receiptSizeBytes ?? 0);
         const recLabel = exp.receiptFileName || `${exp.expenseDate}-${exp.vendor}`;
         if (sizeHint > MAX_EXPORT_ATTACHMENTS_BYTES) {
@@ -671,6 +840,7 @@ export async function GET(req: Request) {
             continue;
           }
           attachmentBytesIncluded += stored.body.byteLength;
+          assetEntriesIncluded += 1;
           const ext =
             exp.receiptContentType === 'image/png'
               ? 'png'
@@ -679,7 +849,10 @@ export async function GET(req: Request) {
                 : exp.receiptContentType === 'image/webp'
                   ? 'webp'
                   : 'pdf';
-          const safeVendor = exp.vendor.trim().replace(/\s+/g, '-').slice(0, 32);
+          const safeVendor = sanitizeZipSegment(
+            exp.vendor.trim().replace(/\s+/g, '-').slice(0, 32),
+            'vendor'
+          );
           const safeEntry = sanitizeZipEntryName(`${exp.expenseDate}-${safeVendor}-${exp.id.slice(0, 8)}.${ext}`);
           zipEntries.push({
             name: `receipts/${safeEntry}`,
@@ -709,7 +882,7 @@ export async function GET(req: Request) {
       ];
       if (truncated) {
         noticeLines.push(
-          `Note: PDF bundling is capped at ${MAX_EXPORT_PACK_PDFS} PDFs per ZIP request to prevent timeouts. Use ?part=1..${totalParts} or narrow the date range (from/to) to export remaining PDFs.`
+          `Note: Unpartitioned export bundles Part 1 only (capped at ${MAX_EXPORT_PACK_PDFS} PDFs, 25 MB attachments/receipts, and ${MAX_EXPORT_PACK_ENTRIES} asset entries per ZIP) to prevent timeouts. Use ?part=1..${totalParts} or narrow the date range (from/to) to export remaining parts.`
         );
       }
       if (attachmentsOmitted > 0) {

@@ -29,7 +29,11 @@ function getActionSigningSecret(): string {
     return secret;
   }
 
-  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+  if (
+    process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
+    !process.env.VERCEL_ENV
+  ) {
     return secret || 'egretbill-test-client-action-secret';
   }
 

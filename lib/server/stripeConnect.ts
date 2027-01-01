@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Plan } from '../entitlements';
-import { ApiError } from './http';
+import { ApiError, sanitizeErrorForLog } from './http';
 
 export type StripeFetchImpl = typeof fetch;
 
@@ -112,7 +112,7 @@ export async function stripeRequest<T>(
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
-    console.error('[stripe-connect] network error:', err);
+    console.error('[stripe-connect] network error:', sanitizeErrorForLog(err));
     throw new ApiError(
       503,
       'billing_unavailable',
@@ -132,9 +132,20 @@ export async function stripeRequest<T>(
     const stripeMsg =
       (parsed as { error?: { message?: string; code?: string } } | null)?.error?.message ||
       `Stripe request failed (${res.status}).`;
+    console.error(
+      '[stripe-connect] upstream error:',
+      res.status,
+      sanitizeErrorForLog(stripeMsg)
+    );
     const status = res.status >= 400 && res.status < 500 ? 400 : 503;
     const code = status === 503 ? 'billing_unavailable' : 'validation_error';
-    throw new ApiError(status, code, stripeMsg);
+    throw new ApiError(
+      status,
+      code,
+      status === 503
+        ? 'Payment provider is temporarily unavailable.'
+        : 'Payment request could not be processed.'
+    );
   }
 
   return parsed as T;

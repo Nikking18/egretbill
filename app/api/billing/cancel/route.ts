@@ -69,11 +69,29 @@ export async function POST(req: Request) {
 
     const db = getDb();
     const updated = await db.transaction(async (tx) => {
+      const [lockedOrg] = await tx
+        .select()
+        .from(schema.organization)
+        .where(eq(schema.organization.id, ctx.organization.id))
+        .for('update');
+
+      if (
+        !lockedOrg ||
+        lockedOrg.billingSubscriptionId !== subscriptionId ||
+        lockedOrg.subscriptionStatus === 'canceled'
+      ) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Workspace subscription changed while updating cancellation status.'
+        );
+      }
+
       const [row] = await tx
         .update(schema.organization)
         .set({
           cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
-          currentPeriodEnd: snapshot.currentPeriodEnd ?? ctx.organization.currentPeriodEnd,
+          currentPeriodEnd: snapshot.currentPeriodEnd ?? lockedOrg.currentPeriodEnd,
           updatedAt: new Date(),
         })
         .where(eq(schema.organization.id, ctx.organization.id))

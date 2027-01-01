@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { renderStatementPdf } from '../../../../lib/pdf/render';
-import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { handleApiError, jsonNoStore, sanitizeErrorForLog } from '../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import { loadPublicStatementByToken } from '../../../../lib/server/statements';
 
@@ -28,6 +29,19 @@ export async function GET(
     });
 
     const { token } = await context.params;
+    if (!token || token.length < 16 || token.length > 120) {
+      return jsonNoStore(
+        { error: 'not_found', message: 'Statement link not found.' },
+        404
+      );
+    }
+    const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 24);
+    await enforceRateLimit({
+      key: `pubstmtpdf:tok:${tokenHash}`,
+      limit: 30,
+      windowSeconds: 300,
+      req,
+    });
     const bundle = await loadPublicStatementByToken(token);
     if (!bundle) {
       return jsonNoStore(
@@ -53,7 +67,7 @@ export async function GET(
     if (err instanceof Error && err.name === 'ApiError') {
       return handleApiError(err);
     }
-    console.error('[public-statement-pdf] render error:', err);
+    console.error('[public-statement-pdf] render error:', sanitizeErrorForLog(err));
     return jsonNoStore(
       { error: 'server_error', message: 'Could not generate statement PDF.' },
       500

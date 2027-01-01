@@ -158,7 +158,7 @@ export function parseXmlSafe(xml) {
     return '';
   });
 
-  const tokenRe = /<(\/?)([A-Za-z_:][A-Za-z0-9_.:-]*)([\s\S]*?)(\/?)>|([^<]+)/g;
+  const tokenRe = /<(\/?)([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s+([^>]*?))?(\/?)>|([^<]+)/g;
   const stack = [];
   let root = null;
   let pos = 0;
@@ -817,6 +817,8 @@ function tryRunKositJar(xmlFiles) {
     '-Djavax.xml.accessExternalDTD=',
     '-Djavax.xml.accessExternalSchema=',
     '-Djavax.xml.accessExternalStylesheet=',
+    '-Djdk.xml.entityExpansionLimit=0',
+    '-Djavax.xml.FEATURE_SECURE_PROCESSING=true',
     '-jar',
     jarPath,
   ];
@@ -848,6 +850,7 @@ function main() {
   }
 
   let failed = 0;
+  const safeFileTargets = [];
   for (const t of targets) {
     const res = validateXRechnungXml(t.xml, {
       allowExpectedMultiTaxDiagnostic: t.allowExpectedMultiTaxDiagnostic === true,
@@ -860,11 +863,17 @@ function main() {
     for (const w of res.warnings) {
       console.log(`  WARN  [${w.rule}] ${w.message}`);
     }
-    if (!res.ok) failed += 1;
+    if (!res.ok) {
+      failed += 1;
+    } else if (t.filePath) {
+      safeFileTargets.push(t.filePath);
+    }
   }
 
-  const fileTargets = targets.filter((t) => t.filePath).map((t) => t.filePath);
-  const kosit = tryRunKositJar(fileTargets);
+  const kosit =
+    safeFileTargets.length > 0
+      ? tryRunKositJar(safeFileTargets)
+      : { ran: false, ok: true };
 
   console.log(`Summary: ${targets.length - failed}/${targets.length} passed, ${failed} failed.`);
   if (failed > 0 || !kosit.ok) {

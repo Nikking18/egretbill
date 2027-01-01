@@ -16,6 +16,7 @@ import {
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
+  sanitizeErrorForLog,
 } from '../../../../lib/server/http';
 import { assertPermission } from '../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
@@ -183,7 +184,10 @@ export async function POST(req: Request) {
           )
         )
         .catch((cleanupErr) => {
-          console.error('[billing/save-offer] failed to release pending reservation:', cleanupErr);
+          console.error(
+            '[billing/save-offer] failed to release pending reservation:',
+            sanitizeErrorForLog(cleanupErr)
+          );
         });
       throw err;
     }
@@ -201,15 +205,33 @@ export async function POST(req: Request) {
           organizationId: ctx.organization.id,
           subscriptionId,
           code: spec.code,
-          error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),
+          error: sanitizeErrorForLog(resumeErr),
         });
       }
     }
 
-    // Phase 3: Finalize spot & audit log in a short DB transaction.
+    // Phase 3: Re-lock org, verify subscription was not detached, finalize spot & audit log.
     const finalizedAt = new Date();
     try {
-      await db.transaction(async (tx) => {
+      const phase3Result = await db.transaction(async (tx) => {
+        const lockedOrg = await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
+        if (
+          !lockedOrg ||
+          lockedOrg.billingSubscriptionId !== subscriptionId ||
+          lockedOrg.subscriptionStatus === 'canceled'
+        ) {
+          // Dodo already applied the discount in Phase 2; finalize the billingSaveOffers record
+          // rather than leaving it in PENDING: state, without mutating the detached/canceled org.
+          await tx
+            .update(schema.billingSaveOffers)
+            .set({
+              code: spec.code,
+              claimedAt: finalizedAt,
+            })
+            .where(eq(schema.billingSaveOffers.id, reservation.id));
+          return { conflict: true as const };
+        }
+
         await tx
           .update(schema.billingSaveOffers)
           .set({
@@ -247,8 +269,19 @@ export async function POST(req: Request) {
           },
           tx
         );
+        return { conflict: false as const };
       });
+      if (phase3Result.conflict) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Workspace subscription changed while applying your retention discount.'
+        );
+      }
     } catch (phase3Err) {
+      if (phase3Err instanceof ApiError) {
+        throw phase3Err;
+      }
       console.error(
         '[billing/save-offer] reconciliation_needed: Dodo discount applied but Phase 3 DB finalize failed',
         {
@@ -256,7 +289,7 @@ export async function POST(req: Request) {
           subscriptionId,
           reservationId: reservation.id,
           code: spec.code,
-          error: phase3Err instanceof Error ? phase3Err.message : String(phase3Err),
+          error: sanitizeErrorForLog(phase3Err),
         }
       );
       await db

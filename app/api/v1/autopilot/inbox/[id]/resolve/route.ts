@@ -139,70 +139,66 @@ export async function POST(
               )
             );
         }
-        if (
-          thread.pauseReason === 'Auto-paused on client email reply' ||
-          thread.pauseReason === 'client_reported_payment'
-        ) {
-          const activePauseActions = await tx
-            .select({
-              id: schema.agentActions.id,
-              undoPayloadJson: schema.agentActions.undoPayloadJson,
-            })
-            .from(schema.agentActions)
-            .where(
-              and(
-                eq(schema.agentActions.organizationId, ctx.organization.id),
-                eq(schema.agentActions.entityType, 'ar_inbox_thread'),
-                eq(schema.agentActions.entityId, thread.id),
-                inArray(schema.agentActions.actionType, [
-                  'ar.auto_pause_on_reply',
-                  'ar.payment_sent_snooze',
-                ]),
-                eq(schema.agentActions.status, 'executed')
-              )
+        const activePauseActions = await tx
+          .select({
+            id: schema.agentActions.id,
+            undoPayloadJson: schema.agentActions.undoPayloadJson,
+          })
+          .from(schema.agentActions)
+          .where(
+            and(
+              eq(schema.agentActions.organizationId, ctx.organization.id),
+              eq(schema.agentActions.entityType, 'ar_inbox_thread'),
+              eq(schema.agentActions.entityId, thread.id),
+              inArray(schema.agentActions.actionType, [
+                'ar.auto_pause_on_reply',
+                'ar.payment_sent_snooze',
+                'ar.client_hub_snooze',
+              ]),
+              eq(schema.agentActions.status, 'executed')
             )
-            .orderBy(desc(schema.agentActions.createdAt));
+          )
+          .orderBy(desc(schema.agentActions.createdAt));
 
-          const resumeIds = new Set<string>();
-          const reversedActionIds: string[] = [];
-          for (const act of activePauseActions) {
-            reversedActionIds.push(act.id);
-            const ids = (act.undoPayloadJson as { resumeInvoiceIds?: unknown } | null)
-              ?.resumeInvoiceIds;
-            if (Array.isArray(ids)) {
-              for (const rawId of ids) {
-                if (typeof rawId === 'string' && UUID_RE.test(rawId)) {
-                  resumeIds.add(rawId);
-                }
+        const resumeIds = new Set<string>();
+        const reversedActionIds: string[] = [];
+        for (const act of activePauseActions) {
+          reversedActionIds.push(act.id);
+          const ids = (act.undoPayloadJson as { resumeInvoiceIds?: unknown } | null)
+            ?.resumeInvoiceIds;
+          if (Array.isArray(ids)) {
+            for (const rawId of ids) {
+              if (typeof rawId === 'string' && UUID_RE.test(rawId)) {
+                resumeIds.add(rawId);
               }
             }
           }
-          if (resumeIds.size > 0) {
-            await tx
-              .update(schema.invoices)
-              .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
-              .where(
-                and(
-                  eq(schema.invoices.organizationId, ctx.organization.id),
-                  inArray(schema.invoices.id, Array.from(resumeIds)),
-                  isNull(schema.invoices.voidedAt),
-                  ne(schema.invoices.status, 'Paid'),
-                  ne(schema.invoices.status, 'Cancelled')
-                )
-              );
-          }
-          if (reversedActionIds.length > 0) {
-            await tx
-              .update(schema.agentActions)
-              .set({ status: 'undone' })
-              .where(
-                and(
-                  eq(schema.agentActions.organizationId, ctx.organization.id),
-                  inArray(schema.agentActions.id, reversedActionIds),
-                  eq(schema.agentActions.status, 'executed')
-                )
-              );
-          }
+        }
+        if (resumeIds.size > 0) {
+          await tx
+            .update(schema.invoices)
+            .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
+            .where(
+              and(
+                eq(schema.invoices.organizationId, ctx.organization.id),
+                inArray(schema.invoices.id, Array.from(resumeIds)),
+                isNull(schema.invoices.voidedAt),
+                ne(schema.invoices.status, 'Paid'),
+                ne(schema.invoices.status, 'Cancelled')
+              )
+            );
+        }
+        if (reversedActionIds.length > 0) {
+          await tx
+            .update(schema.agentActions)
+            .set({ status: 'undone' })
+            .where(
+              and(
+                eq(schema.agentActions.organizationId, ctx.organization.id),
+                inArray(schema.agentActions.id, reversedActionIds),
+                eq(schema.agentActions.status, 'executed')
+              )
+            );
         }
       }
 

@@ -13,9 +13,21 @@ export const dynamic = 'force-dynamic';
 
 const MAX_AUTH_BODY_BYTES = 64_000;
 
+function isBlockedOrganizationAuthRoute(req: Request): boolean {
+  try {
+    const pathname = new URL(req.url).pathname;
+    return (
+      pathname === '/api/auth/organization' ||
+      pathname.startsWith('/api/auth/organization/')
+    );
+  } catch {
+    return true;
+  }
+}
+
 export async function GET(req: Request) {
   try {
-    if (isClerkServerConfigured()) {
+    if (isClerkServerConfigured() || isBlockedOrganizationAuthRoute(req)) {
       return jsonNoStore({ error: 'not_found', message: 'Not found.' }, 404);
     }
     await ensureDbReady();
@@ -27,7 +39,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    if (isClerkServerConfigured()) {
+    if (isClerkServerConfigured() || isBlockedOrganizationAuthRoute(req)) {
       return jsonNoStore({ error: 'not_found', message: 'Not found.' }, 404);
     }
     const rawBody = await readRequestTextWithLimit(req, MAX_AUTH_BODY_BYTES);

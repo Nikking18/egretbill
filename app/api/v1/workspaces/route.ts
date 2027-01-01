@@ -89,10 +89,11 @@ export async function POST(req: Request) {
         )
         .where(eq(schema.member.userId, ctx.user.id));
 
-      // Count and evaluate plan eligibility ONLY on organizations owned by this user
-      // so invited bookkeepers with 10+ client ('accountant') memberships are never blocked.
+      // Count and evaluate plan eligibility ONLY on actively paid organizations owned by this user
+      // (blocking unpaid 'trialing' and 'past_due' grace states from spawning 9 permanent Free workspaces).
       const ownedOrgs = memberships.filter((m) => m.role === 'owner');
       const hasPaidOwnedOrg = ownedOrgs.some((m) => {
+        if (m.subscriptionStatus !== 'active') return false;
         const eff = getEffectivePlan(m, now);
         return eff === 'pro' || eff === 'business';
       });
