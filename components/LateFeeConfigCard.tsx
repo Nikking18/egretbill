@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Loader2, Lock, Percent, Save } from 'lucide-react';
+import { AlertCircle, Loader2, Lock, Percent, RefreshCw, Save } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
 import { hasPermission } from '../lib/roles';
 import { currencyFactor, currencyMinorDigits } from '../lib/server/money';
@@ -19,6 +19,8 @@ interface LateFeePolicyDto {
 
 export function LateFeeConfigCard() {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [allowed, setAllowed] = useState(false);
   const [canWriteProfile, setCanWriteProfile] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -28,15 +30,16 @@ export function LateFeeConfigCard() {
   const [enabled, setEnabled] = useState(false);
   const [mode, setMode] = useState<'flat' | 'percent'>('percent');
   const [displayValue, setDisplayValue] = useState('2');
-  const [graceDays, setGraceDays] = useState(7);
+  const [graceDaysInput, setGraceDaysInput] = useState('7');
   const [label, setLabel] = useState('Late fee');
   const [currencyCode, setCurrencyCode] = useState('USD');
+  const [profileDefaultCurrency, setProfileDefaultCurrency] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [res, wsRes] = await Promise.all([
+        const [res, wsRes, profileRes] = await Promise.all([
           fetch('/api/v1/late-fees/config', {
             cache: 'no-store',
             credentials: 'same-origin',
@@ -45,20 +48,41 @@ export function LateFeeConfigCard() {
             cache: 'no-store',
             credentials: 'same-origin',
           }).catch(() => null),
+          fetch('/api/v1/profile', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          }).catch(() => null),
         ]);
-        if (!res.ok) return;
+        if (!active) return;
+        if (!res.ok) {
+          const errJson = (await res.json().catch(() => ({}))) as { message?: string };
+          if (!active) return;
+          setLoadError(
+            errJson.message || `Could not load late fee settings (HTTP ${res.status}).`
+          );
+          return;
+        }
         const json = (await res.json()) as { allowed?: boolean; policy?: LateFeePolicyDto };
         const wsJson =
           wsRes && wsRes.ok
             ? ((await wsRes.json().catch(() => null)) as { role?: string } | null)
             : null;
+        const profileJson =
+          profileRes && profileRes.ok
+            ? ((await profileRes.json().catch(() => null)) as {
+                profile?: { defaultCurrency?: string };
+              } | null)
+            : null;
         if (!active) return;
+
+        const defaultCur = profileJson?.profile?.defaultCurrency?.trim().toUpperCase() || null;
+        setProfileDefaultCurrency(defaultCur);
         setAllowed(Boolean(json.allowed));
         setCanWriteProfile(
           typeof wsJson?.role === 'string' && hasPermission(wsJson.role, 'profile:write')
         );
         if (json.policy) {
-          const policyCur = json.policy.currencyCode || 'USD';
+          const policyCur = (json.policy.currencyCode || defaultCur || 'USD').trim().toUpperCase();
           const isZeroDec = currencyMinorDigits(policyCur) === 0;
           const nextMode =
             json.policy.mode === 'flat' && !isZeroDec ? 'flat' : 'percent';
@@ -69,12 +93,18 @@ export function LateFeeConfigCard() {
               ? String((json.policy.value || 0) / currencyFactor(policyCur))
               : String((json.policy.value || 200) / 100)
           );
-          setGraceDays(json.policy.graceDays || 7);
+          const clampedGrace = Math.max(
+            1,
+            Math.min(90, Math.round(json.policy.graceDays ?? 7))
+          );
+          setGraceDaysInput(String(clampedGrace));
           setLabel(json.policy.label || 'Late fee');
-          if (json.policy.currencyCode) setCurrencyCode(json.policy.currencyCode);
+          setCurrencyCode(policyCur);
         }
       } catch {
-        // Leave calm default state
+        if (active) {
+          setLoadError('Network error while loading late fee settings. Please try again.');
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -82,7 +112,13 @@ export function LateFeeConfigCard() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
+
+  const handleRetryLoad = () => {
+    setLoading(true);
+    setLoadError(null);
+    setReloadTick((t) => t + 1);
+  };
 
   const sym = CURRENCIES.find((c) => c.code === currencyCode)?.symbol || '$';
   const isZeroDecimalCurrency = currencyMinorDigits(currencyCode) === 0;
@@ -98,27 +134,45 @@ export function LateFeeConfigCard() {
       : effectiveMode === 'percent'
         ? '2%'
         : formatCurrency(25, currencyCode, sym);
-  const safeDays = Math.max(1, Math.min(90, Math.round(graceDays || 7)));
+  const parsedGrace = graceDaysInput.trim() === '' ? NaN : Number(graceDaysInput);
+  const safeDays = Number.isFinite(parsedGrace)
+    ? Math.max(1, Math.min(90, Math.round(parsedGrace)))
+    : 7;
   const previewText = `${(label || 'Late fee').trim()}: ${previewAmount} applies to unpaid balances ${safeDays}+ days past due.`;
+
+  const handleCurrencyChange = (nextCurrency: string) => {
+    const normalized = nextCurrency.trim().toUpperCase();
+    setCurrencyCode(normalized);
+    if (currencyMinorDigits(normalized) === 0 && mode === 'flat') {
+      setMode('percent');
+      setDisplayValue('2');
+    }
+  };
 
   const handleSave = async () => {
     setError(null);
     setSavedMsg(null);
-    if (isZeroDecimalCurrency && mode === 'flat') {
+    if (isZeroDecimalCurrency && effectiveMode === 'flat') {
       setError(`Flat late fees are unavailable for zero-decimal currencies like ${currencyCode}. Choose Percentage (%) instead.`);
       return;
     }
     const num = Number(displayValue);
     if (!Number.isFinite(num) || num <= 0) {
-      setError(mode === 'percent' ? 'Enter a percentage between 0.01% and 25%.' : 'Enter a valid flat late fee amount.');
+      setError(effectiveMode === 'percent' ? 'Enter a percentage between 0.01% and 25%.' : 'Enter a valid flat late fee amount.');
       return;
     }
-    const valueInt = mode === 'percent' ? Math.round(num * 100) : Math.round(num * flatFactor);
-    if (mode === 'percent' && (valueInt < 1 || valueInt > 2500)) {
+    if (graceDaysInput.trim() === '' || !Number.isFinite(parsedGrace)) {
+      setError('Enter a grace period between 1 and 90 days.');
+      return;
+    }
+    setGraceDaysInput(String(safeDays));
+
+    const valueInt = effectiveMode === 'percent' ? Math.round(num * 100) : Math.round(num * flatFactor);
+    if (effectiveMode === 'percent' && (valueInt < 1 || valueInt > 2500)) {
       setError('Percentage late fee must be between 0.01% and 25%.');
       return;
     }
-    if (mode === 'flat' && valueInt < 1) {
+    if (effectiveMode === 'flat' && valueInt < 1) {
       setError('Enter a valid flat late fee amount.');
       return;
     }
@@ -131,7 +185,7 @@ export function LateFeeConfigCard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           enabled,
-          mode,
+          mode: effectiveMode,
           value: valueInt,
           graceDays: safeDays,
           label: (label || 'Late fee').trim().slice(0, 80),
@@ -171,7 +225,7 @@ export function LateFeeConfigCard() {
             </p>
           </div>
         </div>
-        {!loading && allowed && (
+        {!loading && !loadError && allowed && (
           <label className={`inline-flex items-center gap-2 text-xs font-semibold text-[#0D1912] ${canWriteProfile ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
             <input
               type="checkbox"
@@ -189,6 +243,24 @@ export function LateFeeConfigCard() {
         <div className="text-xs text-[#4C6255] flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           <span>Loading late fee rule...</span>
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-900"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" aria-hidden="true" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetryLoad}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#112A1F] text-[#9FE870] font-semibold hover:bg-[#1B3E2E] cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Retry</span>
+          </button>
         </div>
       ) : !allowed ? (
         <div className="p-3.5 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -265,8 +337,13 @@ export function LateFeeConfigCard() {
                 disabled={!canWriteProfile}
                 min={1}
                 max={90}
-                value={graceDays}
-                onChange={(e) => setGraceDays(Number(e.target.value))}
+                value={graceDaysInput}
+                onChange={(e) => setGraceDaysInput(e.target.value)}
+                onBlur={() => {
+                  if (graceDaysInput.trim() !== '' && Number.isFinite(parsedGrace)) {
+                    setGraceDaysInput(String(safeDays));
+                  }
+                }}
                 className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
               />
             </div>
@@ -284,6 +361,39 @@ export function LateFeeConfigCard() {
                 className="w-full rounded-lg border border-[#D4DFD7] bg-white px-3 py-2 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
               />
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="late-fee-currency" className="font-semibold text-[#0D1912]">
+                Policy Currency:
+              </label>
+              <select
+                id="late-fee-currency"
+                disabled={!canWriteProfile}
+                value={currencyCode}
+                onChange={(e) => handleCurrencyChange(e.target.value)}
+                className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 py-1 text-xs text-[#0D1912] disabled:bg-slate-50 disabled:text-slate-500"
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol})
+                  </option>
+                ))}
+              </select>
+              {profileDefaultCurrency && profileDefaultCurrency !== currencyCode && canWriteProfile && (
+                <button
+                  type="button"
+                  onClick={() => handleCurrencyChange(profileDefaultCurrency)}
+                  className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-950 font-semibold cursor-pointer transition-colors"
+                >
+                  Sync to workspace default ({profileDefaultCurrency})
+                </button>
+              )}
+            </div>
+            <span className="text-[11px] text-[#4C6255]">
+              Flat fees apply only to invoices matching {currencyCode}; percentage fees apply to all currencies.
+            </span>
           </div>
 
           <div className="rounded-xl bg-[#F5F8F5] border border-[#DCE6DF] px-3.5 py-2.5 text-xs text-[#112A1F]">

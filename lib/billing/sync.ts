@@ -322,6 +322,7 @@ export async function applySubscriptionSnapshot(
       billingSeatItemId: isCanceled ? null : snapshot.seatItemId,
       currentPeriodEnd: isCanceled ? null : snapshot.currentPeriodEnd,
       cancelAtPeriodEnd: isCanceled ? false : snapshot.cancelAtPeriodEnd,
+      ...(isCanceled ? { saveOfferCode: null } : {}),
       gracePeriodEndsAt: nextGraceEnd,
       // Persist unpaid Dodo trial window when trialing; clear once a paid cycle becomes active.
       ...(nextStatus === 'trialing' && snapshot.trialEndsAt

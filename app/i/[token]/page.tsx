@@ -84,14 +84,28 @@ function isBotOrPrefetchRequest(hdrs: Headers): boolean {
   return false;
 }
 
+function getPublicDocTypeLabel(docType: string | undefined): string {
+  switch (docType) {
+    case 'quote':
+      return 'Quote';
+    case 'estimate':
+      return 'Estimate';
+    case 'receipt':
+      return 'Receipt';
+    default:
+      return 'Invoice';
+  }
+}
+
 export async function generateMetadata(context: {
   params: Promise<{ token: string }>;
 }): Promise<Metadata> {
   const { token } = await context.params;
   await enforceCachedInvoiceRateLimit(token);
   const bundle = await getCachedPublicInvoice(token);
+  const docLabel = bundle ? getPublicDocTypeLabel(bundle.invoice.documentType) : 'Invoice';
   const title = bundle
-    ? `Invoice ${bundle.invoice.invoiceNumber} — ${bundle.profile.name || 'EgretBill'}`
+    ? `${docLabel} ${bundle.invoice.invoiceNumber} — ${bundle.profile.name || 'EgretBill'}`
     : 'Invoice Not Found | EgretBill';
 
   return {
@@ -262,7 +276,10 @@ export default async function PublicInvoicePage(context: {
       ? invoice.depositRequired
       : null;
   const isOpen = invoice.status !== 'Paid' && invoice.status !== 'Cancelled' && !invoice.voidedAt;
-  const isEstimateLike = invoice.documentType === 'quote' || invoice.documentType === 'estimate';
+  const docType = invoice.documentType ?? 'invoice';
+  const docLabel = getPublicDocTypeLabel(docType);
+  const docLabelLower = docLabel.toLowerCase();
+  const isEstimateLike = docType === 'quote' || docType === 'estimate';
   const payUrl =
     !isOpen || amountDue <= 0 ? null : getSafePayUrl(invoice.paymentLink);
   const reviewLinkUrl =
@@ -315,9 +332,15 @@ export default async function PublicInvoicePage(context: {
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Invoice{' '}
+                {docLabel}{' '}
                 <strong className="font-mono text-slate-800">{invoice.invoiceNumber}</strong>
-                {invoice.dueDate ? ` · Due ${formatDate(invoice.dueDate)}` : ''}
+                {invoice.dueDate
+                  ? isEstimateLike
+                    ? ` · Valid until ${formatDate(invoice.dueDate)}`
+                    : docType === 'receipt'
+                      ? ` · ${formatDate(invoice.dueDate)}`
+                      : ` · Due ${formatDate(invoice.dueDate)}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -332,7 +355,7 @@ export default async function PublicInvoicePage(context: {
               </p>
               {amountDue === 0 && invoice.grandTotal > 0 && (
                 <p className="text-[10px] font-mono tabular-nums text-slate-500">
-                  Invoice total: {totalFormatted}
+                  {docLabel} total: {totalFormatted}
                 </p>
               )}
             </div>
@@ -371,7 +394,7 @@ export default async function PublicInvoicePage(context: {
           <div className="no-print p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 text-xs flex items-center gap-2.5 shadow-2xs">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
             <span className="font-semibold">
-              Thank you! Your payment was submitted and will reflect on this invoice once settlement completes.
+              Thank you! Your payment was submitted and will reflect on this {docLabelLower} once settlement completes.
             </span>
           </div>
         )}
@@ -404,7 +427,7 @@ export default async function PublicInvoicePage(context: {
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
               <span className="font-semibold">
-                This invoice has been marked as Paid. Thank you for your business!
+                This {docLabelLower} has been marked as Paid. Thank you for your business!
               </span>
             </div>
             {reviewLinkUrl && (
@@ -498,7 +521,7 @@ export default async function PublicInvoicePage(context: {
         >
           <div>
             <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
-              Invoice Total
+              {docLabel} Total
             </p>
             <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
               {totalFormatted}
@@ -546,7 +569,7 @@ export default async function PublicInvoicePage(context: {
           />
         </div>
 
-        {isOpen && !isEstimateLike && (
+        {isOpen && !isEstimateLike && docType !== 'receipt' && (
           <PublicClientActionsCard
             token={token}
             initialAction={query.action ?? null}
@@ -608,7 +631,7 @@ export default async function PublicInvoicePage(context: {
         <div className="inline-flex flex-wrap items-center justify-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-slate-600">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Verified invoice document</span>
+            <span>Verified {docLabelLower} document</span>
           </span>
           <span className="text-slate-300">·</span>
           <span className="inline-flex items-center gap-1">

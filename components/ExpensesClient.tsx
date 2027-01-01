@@ -181,6 +181,7 @@ export interface ExpenseModalProps {
   formReceiptFile: File | null;
   clients: ClientOption[];
   saving: boolean;
+  deletingReceipt?: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onChangeDate: (v: string) => void;
@@ -195,6 +196,7 @@ export interface ExpenseModalProps {
   onChangeDeductibility: (v: DeductibilityOption) => void;
   onChangeClientId: (v: string) => void;
   onChangeReceiptFile: (f: File | null) => void;
+  onDeleteReceipt?: () => void;
 }
 
 export function ExpenseModal({
@@ -216,6 +218,7 @@ export function ExpenseModal({
   formReceiptFile,
   clients,
   saving,
+  deletingReceipt = false,
   onClose,
   onSubmit,
   onChangeDate,
@@ -230,6 +233,7 @@ export function ExpenseModal({
   onChangeDeductibility,
   onChangeClientId,
   onChangeReceiptFile,
+  onDeleteReceipt,
 }: ExpenseModalProps) {
   if (!open) return null;
   const isEditingRebilled = Boolean(editing?.rebilledInvoiceId);
@@ -467,34 +471,55 @@ export function ExpenseModal({
             )}
           </div>
 
-          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] focus-within:ring-2 focus-within:ring-[#112A1F] cursor-pointer">
-            <Upload className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
-            <span className="truncate text-[#0D1912]">
-              {formReceiptFile
-                ? formReceiptFile.name
-                : editing?.hasReceipt
-                  ? `Replace receipt (${editing.receiptFileName || 'attached'})`
-                  : 'Attach receipt (PDF, PNG, JPG, WebP · max 5 MB)'}
-            </span>
-            <input
-              type="file"
-              accept="application/pdf,image/png,image/jpeg,image/webp"
-              className="sr-only"
-              onChange={(e) => onChangeReceiptFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2.5 p-3 rounded-xl border border-dashed border-[#B8CBBF] bg-white hover:bg-[#F5F8F5] focus-within:ring-2 focus-within:ring-[#112A1F] cursor-pointer">
+              <Upload className="w-4 h-4 text-[#1A6E35] shrink-0" aria-hidden="true" />
+              <span className="truncate text-[#0D1912]">
+                {formReceiptFile
+                  ? formReceiptFile.name
+                  : editing?.hasReceipt
+                    ? `Replace receipt (${editing.receiptFileName || 'attached'})`
+                    : 'Attach receipt (PDF, PNG, JPG, WebP · max 5 MB)'}
+              </span>
+              <input
+                type="file"
+                accept="application/pdf,image/png,image/jpeg,image/webp"
+                className="sr-only"
+                disabled={saving || deletingReceipt}
+                onChange={(e) => onChangeReceiptFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            {editing?.hasReceipt && onDeleteReceipt && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={saving || deletingReceipt}
+                  onClick={onDeleteReceipt}
+                  className="inline-flex items-center gap-1.5 px-3 h-7 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {deletingReceipt ? (
+                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  <span>{deletingReceipt ? 'Removing receipt...' : 'Remove receipt'}</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
+              disabled={saving || deletingReceipt}
               onClick={onClose}
-              className="px-4 h-9 rounded-full border border-[#D4DFD7] text-[#0D1912] font-semibold cursor-pointer"
+              className="px-4 h-9 rounded-full border border-[#D4DFD7] text-[#0D1912] font-semibold cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || deletingReceipt}
               className="inline-flex items-center gap-1.5 px-5 h-9 rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] font-bold cursor-pointer disabled:opacity-50"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
@@ -553,6 +578,7 @@ export function ExpensesClient() {
   const [formClientId, setFormClientId] = useState('');
   const [formReceiptFile, setFormReceiptFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingReceipt, setDeletingReceipt] = useState(false);
   const modalDialogRef = useRef<HTMLDivElement>(null);
   const handledNewContractorRef = useRef(false);
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -918,6 +944,33 @@ export function ExpensesClient() {
       setModalError(err instanceof Error ? err.message : 'Could not save expense.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteReceipt = async () => {
+    if (!editing?.id || !editing.hasReceipt || deletingReceipt || saving) return;
+    setModalError(null);
+    setDeletingReceipt(true);
+    try {
+      const res = await fetch(`/api/v1/expenses/${encodeURIComponent(editing.id)}/receipt`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message || 'Could not remove receipt.');
+      }
+      setEditing((prev) =>
+        prev && prev.id === editing.id
+          ? { ...prev, hasReceipt: false, receiptFileName: null }
+          : prev
+      );
+      setFormReceiptFile(null);
+      await loadData();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Could not remove receipt.');
+    } finally {
+      setDeletingReceipt(false);
     }
   };
 
@@ -1516,6 +1569,7 @@ export function ExpensesClient() {
         formReceiptFile={formReceiptFile}
         clients={clients}
         saving={saving}
+        deletingReceipt={deletingReceipt}
         onClose={() => setModalOpen(false)}
         onSubmit={(e) => void handleSave(e)}
         onChangeDate={setFormDate}
@@ -1530,6 +1584,7 @@ export function ExpensesClient() {
         onChangeDeductibility={setFormDeductibility}
         onChangeClientId={setFormClientId}
         onChangeReceiptFile={setFormReceiptFile}
+        onDeleteReceipt={() => void handleDeleteReceipt()}
       />
     </div>
   );

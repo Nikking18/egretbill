@@ -15,6 +15,7 @@ import {
 } from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -132,7 +133,11 @@ export async function POST(
             sourceQuoteGrandTotalMu,
           });
           if (!approvalCheck.ok) {
-            throw new ApiError(403, 'forbidden', approvalCheck.reason);
+            throw new ApiError(
+              403,
+              'dual_approval_required' as ApiErrorCode,
+              approvalCheck.reason
+            );
           }
         }
       }

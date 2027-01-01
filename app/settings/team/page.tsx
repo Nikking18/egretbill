@@ -722,6 +722,16 @@ export default function TeamSettingsPage() {
   const allocatedSeats = team.seats.activeMembers + team.seats.pendingInvites;
   const minAdjustableSeats = Math.max(BUSINESS_INCLUDED_SEATS, allocatedSeats);
   const extraSeatRate = team.organization.billingInterval === 'year' ? '$60/yr' : '$7/mo';
+  const isPaidActiveSubscription =
+    team.organization.hasActiveSubscription &&
+    team.organization.subscriptionStatus === 'active';
+  const canAdjustSeats = team.canManageBilling && isPaidActiveSubscription;
+  const seatStatusNotice =
+    team.organization.subscriptionStatus === 'trialing'
+      ? 'Paid seat changes unlock once your 7-day free trial activates into a paid Business subscription.'
+      : team.organization.subscriptionStatus === 'past_due'
+        ? 'Your Business subscription is past due. Update your payment method before adjusting seats.'
+        : null;
 
   return (
     <VoltAppShell
@@ -1091,7 +1101,7 @@ export default function TeamSettingsPage() {
                   </span>
                 </div>
 
-                {team.canManageBilling && team.organization.hasActiveSubscription ? (
+                {canAdjustSeats ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
                       <div className="inline-flex items-center gap-2">
@@ -1139,10 +1149,20 @@ export default function TeamSettingsPage() {
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-600 tabular-nums">
-                    {team.seats.purchased} paid seats ({team.seats.activeMembers} active,{' '}
-                    {team.seats.pendingInvites} pending).
-                  </p>
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-600 tabular-nums">
+                      {team.seats.purchased} paid seats ({team.seats.activeMembers} active,{' '}
+                      {team.seats.pendingInvites} pending).
+                    </p>
+                    {team.canManageBilling && team.organization.hasActiveSubscription && seatStatusNotice && (
+                      <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                        {seatStatusNotice}{' '}
+                        <Link href="/settings/billing" className="font-semibold underline hover:text-amber-950">
+                          Manage billing
+                        </Link>
+                      </p>
+                    )}
+                  </div>
                 )}
                 {team.seats.freeSeats && (() => {
                   const freeLimit = team.seats.freeSeats.limit ?? MAX_FREE_OBSERVER_SEATS;
@@ -1208,20 +1228,35 @@ export default function TeamSettingsPage() {
                 </form>
 
                 {seatLimitHit && team.canManageBilling && team.organization.hasActiveSubscription && (
-                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
-                    <span>
-                      All {team.seats.purchased} seats are full. Add 1 extra seat (+{extraSeatRate}, prorated) to
-                      invite this teammate right away.
-                    </span>
-                    <button
-                      type="button"
-                      disabled={updatingSeats}
-                      onClick={() => void handleUpdateSeats(team.seats.purchased + 1)}
-                      className="shrink-0 px-3.5 py-2 bg-[#0F172A] hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
-                    >
-                      + Add 1 Seat ({extraSeatRate})
-                    </button>
-                  </div>
+                  canAdjustSeats ? (
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
+                      <span>
+                        All {team.seats.purchased} seats are full. Add 1 extra seat (+{extraSeatRate}, prorated) to
+                        invite this teammate right away.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={updatingSeats}
+                        onClick={() => void handleUpdateSeats(team.seats.purchased + 1)}
+                        className="shrink-0 px-3.5 py-2 bg-[#0F172A] hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
+                      >
+                        + Add 1 Seat ({extraSeatRate})
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
+                      <span>
+                        All {team.seats.purchased} seats are full.{' '}
+                        {seatStatusNotice || 'Seat adjustments require an active paid Business subscription.'}
+                      </span>
+                      <Link
+                        href="/settings/billing"
+                        className="shrink-0 px-3.5 py-2 bg-[#0F172A] hover:bg-slate-800 text-white font-semibold rounded-lg text-center"
+                      >
+                        Billing Settings
+                      </Link>
+                    </div>
+                  )
                 )}
               </section>
             )}

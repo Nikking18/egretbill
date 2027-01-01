@@ -271,7 +271,8 @@ export function calculateInvoiceTotals(
     effectiveAmountPaid = netPayable;
   }
 
-  const balanceDue = Math.max(0, r(netPayable - effectiveAmountPaid));
+  const balanceDue =
+    status === 'Cancelled' ? 0 : Math.max(0, r(netPayable - effectiveAmountPaid));
 
   return {
     subtotal: r(subtotal),

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -132,6 +132,14 @@ interface AdaptersStatus {
 }
 
 type ActiveTab = 'drafts' | 'match' | 'replies' | 'safety';
+
+function parseAutopilotTab(search: string): ActiveTab {
+  const requested = new URLSearchParams(search).get('tab');
+  if (requested === 'match' || requested === 'replies' || requested === 'safety') {
+    return requested;
+  }
+  return 'drafts';
+}
 
 function sourceChannelLabel(channel: InboundDraftRow['sourceChannel']): string {
   if (channel === 'paste') return 'From paste';
@@ -279,8 +287,39 @@ export function AutopilotClient() {
   const isSignedIn = Boolean(authData?.user);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('drafts');
-  const didApplyUrlTabRef = useRef(false);
   const [showArAddress, setShowArAddress] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncTabFromUrl = () => {
+      setActiveTab(parseAutopilotTab(window.location.search));
+    };
+    queueMicrotask(syncTabFromUrl);
+    window.addEventListener('popstate', syncTabFromUrl);
+
+    const origPushState = window.history.pushState;
+    const origReplaceState = window.history.replaceState;
+    const wrappedPushState: History['pushState'] = function (...args) {
+      origPushState.apply(window.history, args);
+      queueMicrotask(syncTabFromUrl);
+    };
+    const wrappedReplaceState: History['replaceState'] = function (...args) {
+      origReplaceState.apply(window.history, args);
+      queueMicrotask(syncTabFromUrl);
+    };
+    window.history.pushState = wrappedPushState;
+    window.history.replaceState = wrappedReplaceState;
+
+    return () => {
+      window.removeEventListener('popstate', syncTabFromUrl);
+      if (window.history.pushState === wrappedPushState) {
+        window.history.pushState = origPushState;
+      }
+      if (window.history.replaceState === wrappedReplaceState) {
+        window.history.replaceState = origReplaceState;
+      }
+    };
+  }, []);
   const [refreshTick, setRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [signedOutError, setSignedOutError] = useState(false);
@@ -412,13 +451,6 @@ export function AutopilotClient() {
         setActions(Array.isArray(aData.actions) ? aData.actions : []);
         if (typeof wsData?.role === 'string') {
           setWorkspaceRole(wsData.role);
-        }
-        if (!didApplyUrlTabRef.current && typeof window !== 'undefined') {
-          didApplyUrlTabRef.current = true;
-          const requested = new URLSearchParams(window.location.search).get('tab');
-          if (requested === 'match' || requested === 'replies' || requested === 'safety') {
-            setActiveTab(requested);
-          }
         }
         setError(null);
       } catch (err) {
@@ -680,6 +712,8 @@ export function AutopilotClient() {
       : Boolean(addresses.bill);
   const canWriteProfile =
     workspaceRole !== null && hasPermission(workspaceRole, 'profile:write');
+  const canManagePrivileged =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:privileged_state');
   const pendingDraftsCount = drafts.filter((d) => d.reviewStatus === 'pending').length;
   const openThreadsCount = threads.filter(
     (t) => t.status === 'open' || t.status === 'disputed' || t.status === 'snoozed'
@@ -1521,40 +1555,46 @@ export function AutopilotClient() {
                   </div>
                 ) : (
                   <div className="rounded-2xl bg-white border border-[#D4DFD7] divide-y divide-[#E4ECE6] overflow-hidden shadow-[0_1px_2px_rgba(13,25,18,0.04)]">
-                    {actions.map((a) => (
-                      <div
-                        key={a.id}
-                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-[#0D1912]">
-                              {friendlyActionTitle(a.actionType)}
-                            </span>
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
-                              {a.status}
-                            </span>
-                            <span className="font-mono text-[10px] text-[#7A8F82]">
-                              {formatTimestamp(a.createdAt)}
-                            </span>
+                    {actions.map((a) => {
+                      const canUndoThisAction =
+                        a.actionType === 'payment.reconciled'
+                          ? canManagePrivileged
+                          : canWriteDraft;
+                      return (
+                        <div
+                          key={a.id}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-[#0D1912]">
+                                {friendlyActionTitle(a.actionType)}
+                              </span>
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
+                                {a.status}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#7A8F82]">
+                                {formatTimestamp(a.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#4A5D52] leading-relaxed">
+                              {humanizeReasoning(a.reasoning)}
+                            </p>
                           </div>
-                          <p className="text-xs text-[#4A5D52] leading-relaxed">
-                            {humanizeReasoning(a.reasoning)}
-                          </p>
+                          {canUndoThisAction && (a.status === 'queued' || a.status === 'executed') && (
+                            <button
+                              type="button"
+                              disabled={busyKey === `undo:${a.id}`}
+                              onClick={() => void handleUndoAction(a.id)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
+                            >
+                              <Undo2 className="w-3 h-3" aria-hidden="true" />
+                              {a.status === 'queued' ? 'Cancel Before Send' : 'Undo / Flag'}
+                            </button>
+                          )}
                         </div>
-                        {canWriteDraft && (a.status === 'queued' || a.status === 'executed') && (
-                          <button
-                            type="button"
-                            disabled={busyKey === `undo:${a.id}`}
-                            onClick={() => void handleUndoAction(a.id)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DFD7] hover:bg-[#EFF5F0] px-3.5 py-1.5 text-xs font-semibold text-[#0D1912] cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
-                          >
-                            <Undo2 className="w-3 h-3" aria-hidden="true" />
-                            {a.status === 'queued' ? 'Cancel Before Send' : 'Undo / Flag'}
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

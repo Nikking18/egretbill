@@ -107,6 +107,8 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
     agentActionId: string | null;
     summary: string;
     undone: boolean;
+    fingerprints: string[];
+    previousOpenInvoices: OpenInvoiceCandidate[] | null;
   } | null>(null);
 
   const [matchResult, setMatchResult] = useState<MatchApiResponse | null>(null);
@@ -208,10 +210,49 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
       if (!res.ok) {
         throw new Error(body.message || 'Could not record matched payments.');
       }
+      const prevOpenInvoices = matchResult?.openInvoices ?? null;
+      const updatedById = new Map((body.invoicesUpdated ?? []).map((u) => [u.id, u]));
+      setMatchResult((prev) => {
+        if (!prev) return prev;
+        const nextOpenInvoices = prev.openInvoices
+          .map((inv) => {
+            const upd = updatedById.get(inv.id);
+            if (!upd) return inv;
+            return {
+              ...inv,
+              status: upd.status,
+              balanceDueMu: upd.balanceDueMu,
+            };
+          })
+          .filter(
+            (inv) =>
+              inv.balanceDueMu > 0 &&
+              inv.status !== 'Paid' &&
+              inv.status !== 'Cancelled'
+          );
+        return {
+          ...prev,
+          openInvoices: nextOpenInvoices,
+        };
+      });
+      setManualSelection((prev) => {
+        const next = { ...prev };
+        for (const [fp, invId] of Object.entries(next)) {
+          const upd = updatedById.get(invId);
+          if (
+            upd &&
+            (upd.balanceDueMu <= 0 || upd.status === 'Paid' || upd.status === 'Cancelled')
+          ) {
+            delete next[fp];
+          }
+        }
+        return next;
+      });
+      const fingerprints = items.map((item) => item.depositFingerprint);
       setAppliedFps((prev) => {
         const next = { ...prev };
-        for (const item of items) {
-          next[item.depositFingerprint] = true;
+        for (const fp of fingerprints) {
+          next[fp] = true;
         }
         return next;
       });
@@ -222,6 +263,8 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
         agentActionId: body.agentActionId,
         summary: `Applied ${body.appliedPaymentCount} payment(s) across ${body.invoicesUpdated.length} invoice(s)${receiptNote}.`,
         undone: false,
+        fingerprints,
+        previousOpenInvoices: prevOpenInvoices,
       });
       onApplied?.();
     } catch (err) {
@@ -243,12 +286,32 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
       if (!res.ok) {
         throw new Error(body.message || 'Could not undo payment batch.');
       }
+      const undoneFingerprints = lastBatch.fingerprints;
+      const restoredOpenInvoices = lastBatch.previousOpenInvoices;
+      setAppliedFps((prev) => {
+        const next = { ...prev };
+        for (const fp of undoneFingerprints) {
+          delete next[fp];
+        }
+        return next;
+      });
+      if (restoredOpenInvoices) {
+        setMatchResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                openInvoices: restoredOpenInvoices,
+              }
+            : prev
+        );
+      }
       setLastBatch({
         agentActionId: null,
         summary: body.message || 'Payment batch reversed and invoices reopened.',
         undone: true,
+        fingerprints: [],
+        previousOpenInvoices: null,
       });
-      setAppliedFps({});
       onApplied?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Undo failed.');
@@ -653,7 +716,7 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
                       <p className="text-xs text-[#283B30] truncate">{item.deposit.description}</p>
                     </div>
                     {canManagePayments && (
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0 lg:shrink-0">
                         <select
                           value={selectedId}
                           aria-label={`Select invoice for ${item.deposit.description}`}
@@ -663,7 +726,7 @@ export function PaymentMatcherPanel({ onApplied }: { onApplied?: () => void }) {
                               [item.deposit.fingerprint]: e.target.value,
                             }))
                           }
-                          className="rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-1.5 text-xs text-[#0D1912]"
+                          className="w-full sm:w-auto max-w-full min-w-0 rounded-xl border border-[#D4DFD7] bg-[#FBFDFB] px-3 py-1.5 text-xs text-[#0D1912]"
                         >
                           <option value="">
                             {candidates.length > 0

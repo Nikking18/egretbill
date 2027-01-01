@@ -465,7 +465,7 @@ export async function convertTimeEntriesToInvoice(
     if (groupBy === 'by_project') {
       const grouped = new Map<
         string,
-        { label: string; totalMinutes: number; totalQuantityMilli: number; hourlyRateMu: number }
+        { label: string; totalMinutes: number; hourlyRateMu: number }
       >();
       for (const r of rows) {
         const label = r.projectName.trim() || 'Tracked Time';
@@ -473,15 +473,13 @@ export async function convertTimeEntriesToInvoice(
         const bucket = grouped.get(key) ?? {
           label,
           totalMinutes: 0,
-          totalQuantityMilli: 0,
           hourlyRateMu: r.hourlyRateMu,
         };
         bucket.totalMinutes += r.durationMinutes;
-        bucket.totalQuantityMilli += minutesToQuantityMilli(r.durationMinutes);
         grouped.set(key, bucket);
       }
       for (const bucket of grouped.values()) {
-        const quantityMilli = bucket.totalQuantityMilli;
+        const quantityMilli = minutesToQuantityMilli(bucket.totalMinutes);
         const lineTotalMu = Math.round((quantityMilli * bucket.hourlyRateMu) / 1000);
         lineSpecs.push({
           description: `${bucket.label} (${formatDurationLabel(bucket.totalMinutes)})`,
@@ -558,8 +556,10 @@ export async function convertTimeEntriesToInvoice(
         grandTotalMu: totalMu,
         amountPaidMu: 0,
         balanceDueMu: totalMu,
-        notes: 'Time billed from tracked hours.',
-        paymentInstructions: defaultProfile?.defaultNotes || '',
+        notes: defaultProfile?.defaultNotes?.trim()
+          ? `Time billed from tracked hours.\n\n${defaultProfile.defaultNotes.trim()}`
+          : 'Time billed from tracked hours.',
+        paymentInstructions: defaultProfile?.defaultPaymentInstructions || '',
         paymentLink: defaultProfile?.defaultPaymentLink || '',
         terms: defaultProfile?.defaultTerms || '',
       })

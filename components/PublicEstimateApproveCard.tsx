@@ -2,6 +2,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
@@ -64,6 +65,7 @@ export function PublicEstimateApproveCard({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDrawingRef = useRef<boolean>(false);
   const submittingRef = useRef<boolean>(false);
+  const router = useRouter();
 
   const label = documentType === 'quote' ? 'Quote' : 'Estimate';
 
@@ -264,6 +266,7 @@ export function PublicEstimateApproveCard({
       setSigType(data.signatureType || mode);
       setSigData(data.signatureData || signatureDataPayload || trimmedName);
       setSavedTitle(data.signerTitle ?? (signerTitle.trim() || null));
+      router.refresh();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : `Unable to approve ${label.toLowerCase()} right now.`

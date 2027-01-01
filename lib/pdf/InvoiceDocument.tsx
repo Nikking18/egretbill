@@ -132,7 +132,13 @@ export function InvoiceDocument({
   const money = (n: number) => formatCurrency(n, currency.code, currency.symbol);
   const clientName = getSanitizedClientName(invoice.clientName);
   const logo = showLogo && isEmbeddableImage(profile.logoBase64) ? profile.logoBase64 : null;
-  const paid = Math.max(0, netPayable - totals.balanceDue);
+  const isVoidedOrCancelled = Boolean(invoice.voidedAt) || invoice.status === 'Cancelled';
+  const paid =
+    invoice.status === 'Paid'
+      ? netPayable
+      : isVoidedOrCancelled
+        ? Math.min(netPayable, Math.max(0, invoice.amountPaid || 0))
+        : Math.max(0, netPayable - totals.balanceDue);
   const safePayLink =
     sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
       rejectPrivateHosts: true,
@@ -210,8 +216,20 @@ export function InvoiceDocument({
       borderRadius: isModern || theme.headerBand ? 10 : 3,
       borderWidth: theme.headerBand ? 0 : 1,
       borderColor: '#CBD5E1',
-      backgroundColor: theme.headerBand ? '#34D399' : '#F8FAFC',
-      color: theme.headerBand ? '#0F172A' : '#334155',
+      backgroundColor: theme.headerBand
+        ? isVoidedOrCancelled
+          ? '#FECDD3'
+          : '#34D399'
+        : isVoidedOrCancelled
+          ? '#FFF1F2'
+          : '#F8FAFC',
+      color: theme.headerBand
+        ? isVoidedOrCancelled
+          ? '#881337'
+          : '#0F172A'
+        : isVoidedOrCancelled
+          ? '#9F1239'
+          : '#334155',
     },
     infoRow: { flexDirection: 'row', marginBottom: 14 },
     box: {
@@ -366,8 +384,23 @@ export function InvoiceDocument({
   const BusinessBlock = (
     <View style={{ maxWidth: '58%', minWidth: 0, overflow: 'hidden' }}>
       {logo ? (
-        // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
-        <Image src={logo} style={{ maxHeight: 46, maxWidth: 180, objectFit: 'contain', marginBottom: 6 }} />
+        theme.headerBand ? (
+          <View
+            style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.12)',
+              padding: 5,
+              borderRadius: 6,
+              alignSelf: 'flex-start',
+              marginBottom: 6,
+            }}
+          >
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop */}
+            <Image src={logo} style={{ maxHeight: 46, maxWidth: 180, objectFit: 'contain' }} />
+          </View>
+        ) : (
+          // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
+          <Image src={logo} style={{ maxHeight: 46, maxWidth: 180, objectFit: 'contain', marginBottom: 6 }} />
+        )
       ) : (
         <Text style={s.bizName}>{profile.name || 'Your Business Name'}</Text>
       )}
@@ -617,21 +650,21 @@ export function InvoiceDocument({
                   </>
                 ) : null}
                 {paid > 0 ? (
-                  <>
-                    <View style={s.totRow}>
-                      <Text style={s.totLabel}>{labels.amountPaid}</Text>
-                      <Text style={s.totValue}>-{money(paid)}</Text>
-                    </View>
-                    <View style={[s.grand, { borderTopWidth: 0.75 }]}>
-                      <Text style={s.grandText}>{labels.balanceDue}</Text>
-                      <Text style={s.grandAmount}>{money(totals.balanceDue)}</Text>
-                    </View>
-                  </>
+                  <View style={s.totRow}>
+                    <Text style={s.totLabel}>{labels.amountPaid}</Text>
+                    <Text style={s.totValue}>-{money(paid)}</Text>
+                  </View>
+                ) : null}
+                {totals.balanceDue !== netPayable || paid > 0 ? (
+                  <View style={[s.grand, { borderTopWidth: 0.75 }]}>
+                    <Text style={s.grandText}>{labels.balanceDue}</Text>
+                    <Text style={s.grandAmount}>{money(totals.balanceDue)}</Text>
+                  </View>
                 ) : null}
               </View>
             </View>
 
-            {invoice.estimateApprovedAt ? (
+            {invoice.estimateApprovedAt && !isVoidedOrCancelled ? (
               <View style={s.signatureBlock} wrap={false}>
                 <Text style={s.signatureLabel}>Approved &amp; Signed</Text>
                 {invoice.estimateSignatureType === 'drawn' &&
@@ -667,7 +700,15 @@ export function InvoiceDocument({
 
       {(invoice.documentType === 'quote' || invoice.documentType === 'estimate') &&
       invoice.agreementBody?.trim() ? (
-        <Page size="A4" style={{ padding: theme.pagePadding, fontFamily: PDF_FONT_SANS, color: '#0F172A' }}>
+        <Page
+          size="A4"
+          style={{
+            padding: theme.pagePadding,
+            paddingBottom: theme.pagePadding + 20,
+            fontFamily: PDF_FONT_SANS,
+            color: '#0F172A',
+          }}
+        >
           <View style={{ borderBottomWidth: 1.5, borderBottomColor: theme.accent, paddingBottom: 10, marginBottom: 16 }}>
             <Text style={{ fontSize: 9, textTransform: 'uppercase', letterSpacing: 1, color: theme.muted, marginBottom: 4 }}>
               {docLabels.title} {invoice.invoiceNumber} — Scope &amp; Agreement
@@ -681,7 +722,7 @@ export function InvoiceDocument({
             {invoice.agreementBody.trim()}
           </Text>
 
-          {invoice.agreementAcceptedAt ? (
+          {invoice.agreementAcceptedAt && !isVoidedOrCancelled ? (
             <View
               style={{
                 marginTop: 22,

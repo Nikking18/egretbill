@@ -266,6 +266,7 @@ export function ArDashboardPanel() {
   const openInvoicesRef = useRef<HTMLDivElement | null>(null);
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [exportingPack, setExportingPack] = useState(false);
   const [ftuDismissed, setFtuDismissed] = useState(false);
   const [dismissingFtu, setDismissingFtu] = useState(false);
   const [convertingEstimateId, setConvertingEstimateId] = useState<string | null>(null);
@@ -371,7 +372,10 @@ export function ArDashboardPanel() {
         setAging(agingJson);
         setFtuDismissed(Boolean(agingJson.ftu?.dismissed));
       } else {
-        setAging(null);
+        const agingErr = (await agingRes.json().catch(() => ({}))) as { message?: string };
+        setError(
+          agingErr.message || 'Could not load dashboard balances right now. Please try refreshing.'
+        );
       }
 
       if (recRes.ok) {
@@ -427,7 +431,12 @@ export function ArDashboardPanel() {
           setAging(agingJson);
           setFtuDismissed(Boolean(agingJson.ftu?.dismissed));
         } else {
+          const agingErr = (await agingRes.json().catch(() => ({}))) as { message?: string };
+          if (!active) return;
           setAging(null);
+          setError(
+            agingErr.message || 'Could not load dashboard balances right now. Please try refreshing.'
+          );
         }
 
         if (recRes.ok) {
@@ -484,6 +493,8 @@ export function ArDashboardPanel() {
   const activeSym = activeEntry?.currencySymbol || activeCode;
   const canWriteDraft =
     workspaceRole !== null && hasPermission(workspaceRole, 'invoice:write_draft');
+  const canManagePrivileged =
+    workspaceRole !== null && hasPermission(workspaceRole, 'invoice:privileged_state');
   const canWriteProfile =
     workspaceRole !== null && hasPermission(workspaceRole, 'profile:write');
 
@@ -625,6 +636,38 @@ export function ArDashboardPanel() {
     }
   };
 
+  const handleExportZipPack = async () => {
+    if (exportingPack) return;
+    setExportingPack(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/v1/exports/pack?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}&csvFormat=standard`,
+        { credentials: 'same-origin' }
+      );
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(json.message || 'Could not export tax pack ZIP right now.');
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get('content-disposition') || '';
+      const fileMatch = disp.match(/filename="?([^";]+)"?/i);
+      const fileName = fileMatch?.[1] || `egretbill-tax-pack-${taxYear}-${taxRegime}.zip`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not export tax pack ZIP.');
+    } finally {
+      setExportingPack(false);
+    }
+  };
+
   const handleDeleteSchedule = async (id: string) => {
     setBusyScheduleId(id);
     setError(null);
@@ -694,7 +737,7 @@ export function ArDashboardPanel() {
 
   const ftu = aging?.ftu;
   const completedCount = FTU_TASK_LIST.filter((task) => isFtuTaskDone(ftu, task.id)).length;
-  const showFtu = !ftuDismissed && completedCount < FTU_TASK_LIST.length;
+  const showFtu = Boolean(aging) && !ftuDismissed && completedCount < FTU_TASK_LIST.length;
 
   const draftingStage = activeEntry?.pipeline?.drafting ?? { count: 0, amountMu: 0, amount: 0 };
   const sentStage = activeEntry?.pipeline?.sent ?? { count: 0, amountMu: 0, amount: 0 };
@@ -808,6 +851,8 @@ export function ArDashboardPanel() {
         </div>
       )}
 
+      {aging && (
+      <>
       {/* Unified 3-Card KPI Strip */}
       <section aria-label="Money summary" className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="rounded-2xl bg-white border border-[#DCE6DF] p-5 space-y-2 shadow-[0_1px_2px_rgba(13,25,18,0.03)]">
@@ -1312,6 +1357,8 @@ export function ArDashboardPanel() {
           )}
         </aside>
       </div>
+      </>
+      )}
 
       {/* Collapsible More Reports & Automation Section */}
       <section
@@ -1343,6 +1390,8 @@ export function ArDashboardPanel() {
 
         {showMoreReports && (
           <div className="p-5 pt-2 space-y-5 border-t border-[#E7EEE9] bg-[#FBFDFB]">
+            {aging && (
+              <>
             {/* 4-Stage Interactive Horizontal Pipeline */}
             <div
               aria-label="Invoice cash pipeline"
@@ -1585,6 +1634,8 @@ export function ArDashboardPanel() {
             )}
           </div>
         </div>
+              </>
+            )}
 
       {/* Active Recurring Schedules */}
       <section aria-label="Recurring invoice schedules" className="bg-white border border-[#D4DFD7] rounded-2xl overflow-hidden">
@@ -1687,58 +1738,62 @@ export function ArDashboardPanel() {
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleToggleActive(item)}
-                            aria-label={item.active ? `Pause ${item.invoiceNumber}` : `Resume ${item.invoiceNumber}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            {item.active ? (
-                              <>
-                                <Pause className="w-3 h-3" aria-hidden="true" />
-                                Pause
-                              </>
-                            ) : (
-                              <>
-                                <Play className="w-3 h-3" aria-hidden="true" />
-                                Resume
-                              </>
-                            )}
-                          </button>
-
-                          {confirmingDelete ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleDeleteSchedule(item.id)}
-                                className="px-2.5 py-1.5 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold cursor-pointer disabled:opacity-50"
-                              >
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="px-2.5 py-1.5 rounded-full border border-[#D4DFD7] text-[#4A5D52] hover:bg-[#EFF5F0] cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
+                        {canManagePrivileged ? (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => setConfirmDeleteId(item.id)}
-                              aria-label={`Delete schedule for ${item.invoiceNumber}`}
-                              className="p-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#FDECE9] hover:text-[#B91C1C] hover:border-[#F5B7B1] text-[#4A5D52] transition-colors cursor-pointer disabled:opacity-50"
+                              onClick={() => void handleToggleActive(item)}
+                              aria-label={item.active ? `Pause ${item.invoiceNumber}` : `Resume ${item.invoiceNumber}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] font-semibold transition-colors cursor-pointer disabled:opacity-50"
                             >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              {item.active ? (
+                                <>
+                                  <Pause className="w-3 h-3" aria-hidden="true" />
+                                  Pause
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="w-3 h-3" aria-hidden="true" />
+                                  Resume
+                                </>
+                              )}
                             </button>
-                          )}
-                        </div>
+
+                            {confirmingDelete ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDeleteSchedule(item.id)}
+                                  className="px-2.5 py-1.5 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2.5 py-1.5 rounded-full border border-[#D4DFD7] text-[#4A5D52] hover:bg-[#EFF5F0] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(item.id)}
+                                aria-label={`Delete schedule for ${item.invoiceNumber}`}
+                                className="p-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#FDECE9] hover:text-[#B91C1C] hover:border-[#F5B7B1] text-[#4A5D52] transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[#5A6C61]">View only</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1801,13 +1856,19 @@ export function ArDashboardPanel() {
             >
               <span>Open Tax Prep Center →</span>
             </Link>
-            <a
-              href={`/api/v1/exports/pack?taxYear=${taxYear}&regime=${encodeURIComponent(taxRegime)}&csvFormat=standard`}
-              className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors whitespace-nowrap"
+            <button
+              type="button"
+              disabled={exportingPack}
+              onClick={() => void handleExportZipPack()}
+              className="inline-flex items-center gap-1.5 px-4 h-9 rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
-              <Archive className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export ZIP Pack</span>
-            </a>
+              {exportingPack ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Archive className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{exportingPack ? 'Exporting ZIP...' : 'Export ZIP Pack'}</span>
+            </button>
           </div>
         </div>
 

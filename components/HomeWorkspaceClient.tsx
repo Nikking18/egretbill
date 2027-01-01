@@ -226,6 +226,14 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
 
   const hasCurrentInvoice = Boolean(ws.currentInvoice);
   const hasHandledEditParamRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Support deep-link `/builder?edit=<invoiceId>` from the Money-in-Flight dashboard
   useEffect(() => {
@@ -242,11 +250,11 @@ export function HomeWorkspaceClient({ initialTab = 'builder', seoOverview }: Hom
     const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
     window.history.replaceState(null, '', nextUrl);
     if (target) {
-      const id = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!isMountedRef.current) return;
         ws.showInBuilder(target, { resetEditor: true });
         setActiveTab('builder');
       });
-      return () => cancelAnimationFrame(id);
     }
   }, [ws]);
 

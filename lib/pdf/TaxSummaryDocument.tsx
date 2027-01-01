@@ -363,7 +363,7 @@ export function TaxSummaryDocument({
                     </Text>
                   </View>
                 </View>
-                {filingProfile === 'ca' && craGstCliff ? (
+                {filingProfile === 'ca' && craGstCliff && cc === 'CAD' ? (
                   <View style={s.checkRow} wrap={false}>
                     <Text style={[s.sub, { color: '#0D1912', fontWeight: 700 }]}>
                       CRA $30,000 CAD GST/HST Cliff:{' '}

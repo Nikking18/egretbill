@@ -1,5 +1,10 @@
 import DodoPayments from 'dodopayments';
-import type { Subscription, SubscriptionStatus, TimeInterval } from 'dodopayments/resources/subscriptions';
+import type {
+  CancellationFeedback,
+  Subscription,
+  SubscriptionStatus,
+  TimeInterval,
+} from 'dodopayments/resources/subscriptions';
 import type { Payment } from 'dodopayments/resources/payments';
 import {
   BUSINESS_INCLUDED_SEATS,
@@ -52,6 +57,25 @@ export function getDodoClient(): DodoPayments {
     };
   }
   return globalThis.__figDodoClient.client;
+}
+
+const DODO_CANCELLATION_FEEDBACK_SET = new Set<CancellationFeedback>([
+  'too_expensive',
+  'missing_features',
+  'switched_service',
+  'unused',
+  'customer_service',
+  'low_quality',
+  'too_complex',
+  'other',
+]);
+
+function normalizeCancellationFeedback(feedback?: string): CancellationFeedback | undefined {
+  if (!feedback) return undefined;
+  const normalized = feedback.trim() === 'switching_to_alternative' ? 'switched_service' : feedback.trim();
+  return DODO_CANCELLATION_FEEDBACK_SET.has(normalized as CancellationFeedback)
+    ? (normalized as CancellationFeedback)
+    : undefined;
 }
 
 function mapDodoStatus(
@@ -203,7 +227,7 @@ export function normalizeDodoSubscription(
   const nextBillingIsFutureCycle =
     nextBillingDate !== null &&
     computedTrialEnd !== null &&
-    nextBillingDate.getTime() > computedTrialEnd.getTime() + 60_000;
+    nextBillingDate.getTime() > computedTrialEnd.getTime() + 12 * 3_600_000;
   const inUnpaidTrial =
     status === 'active' &&
     computedTrialEnd !== null &&
@@ -364,12 +388,13 @@ export class DodoBillingProvider implements BillingProvider {
     input: CancelSubscriptionInput
   ): Promise<NormalizedSubscriptionSnapshot> {
     const dodo = getDodoClient();
+    const feedback = normalizeCancellationFeedback(input.feedback);
     const updated = await dodo.subscriptions.update(input.subscriptionId, {
       cancel_at_next_billing_date: input.cancelAtPeriodEnd,
       ...(input.cancelAtPeriodEnd
         ? {
             cancel_reason: 'cancelled_by_customer',
-            ...(input.feedback ? { cancellation_feedback: input.feedback as never } : {}),
+            ...(feedback ? { cancellation_feedback: feedback } : {}),
             ...(input.comment ? { cancellation_comment: input.comment.slice(0, 500) } : {}),
           }
         : {}),

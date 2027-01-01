@@ -540,7 +540,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
     // Skip invoices snoozed while bank transfer / ACH is clearing
     if (isReminderSnoozed(inv.reminderSnoozedUntil, todayIso)) continue;
 
-    // Double safety net: never nag if an AR Inbox thread is disputed or auto-paused
+    // Double safety net: never nag if an AR Inbox thread is disputed, auto-paused, or actively snoozed
     const [pausedThread] = await db
       .select({
         id: schema.arInboxThreads.id,
@@ -552,7 +552,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         and(
           eq(schema.arInboxThreads.organizationId, org.id),
           eq(schema.arInboxThreads.invoiceId, inv.id),
-          sql`(${schema.arInboxThreads.autoRemindersPaused} = true OR ${schema.arInboxThreads.status} = 'disputed')`
+          sql`(${schema.arInboxThreads.autoRemindersPaused} = true OR ${schema.arInboxThreads.status} = 'disputed' OR (${schema.arInboxThreads.status} = 'snoozed' AND ${schema.arInboxThreads.snoozedUntil} >= ${todayIso}))`
         )
       )
       .limit(1);

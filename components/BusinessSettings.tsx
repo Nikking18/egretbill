@@ -177,6 +177,8 @@ export function BusinessSettings({
       prevProfile.defaultTerms === profile.defaultTerms &&
       prevProfile.defaultTemplateStyle === profile.defaultTemplateStyle &&
       prevProfile.defaultInvoiceLanguage === profile.defaultInvoiceLanguage &&
+      (prevProfile.brandAccentColor || '') === (profile.brandAccentColor || '') &&
+      (prevProfile.invoiceNumberPrefix || '') === (profile.invoiceNumberPrefix || '') &&
       (prevProfile.defaultPaymentLink || '') === (profile.defaultPaymentLink || '') &&
       (prevProfile.defaultPaymentInstructions || '') ===
         (profile.defaultPaymentInstructions || '');

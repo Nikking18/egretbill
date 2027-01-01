@@ -3,6 +3,15 @@ import { resolve } from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
 import { BusinessSettings } from '../../components/BusinessSettings';
 import { Header } from '../../components/Header';
 import { InvoiceBuilder } from '../../components/InvoiceBuilder';
@@ -114,8 +123,8 @@ describe('R2a UI Cleanup — Milestone C Component & Portal Contracts', () => {
     expect(portalSrc).toContain('Leave a Review');
   });
 
-  it('PaymentsAndCreditsDrawer renders settlement summary, Record Payment, Issue Credit Note, and Convert Estimate to Invoice when open', () => {
-    const html = renderToStaticMarkup(
+  it('PaymentsAndCreditsDrawer renders settlement summary, Record Payment, Issue Credit Note (for invoices only), and Convert Estimate to Invoice when open', () => {
+    const estimateHtml = renderToStaticMarkup(
       React.createElement(PaymentsAndCreditsDrawer, {
         open: true,
         onClose: vi.fn(),
@@ -135,10 +144,34 @@ describe('R2a UI Cleanup — Milestone C Component & Portal Contracts', () => {
       })
     );
 
-    expect(html).toContain('Record Payment');
-    expect(html).toContain('Issue Credit Note');
-    expect(html).toContain('Convert Estimate to Invoice');
-    expect(html).toContain('400.00');
+    expect(estimateHtml).toContain('Record Payment');
+    expect(estimateHtml).not.toContain('Issue Credit Note');
+    expect(estimateHtml).toContain('Convert Estimate to Invoice');
+    expect(estimateHtml).toContain('400.00');
+
+    const invoiceHtml = renderToStaticMarkup(
+      React.createElement(PaymentsAndCreditsDrawer, {
+        open: true,
+        onClose: vi.fn(),
+        canManagePayments: true,
+        canConvert: false,
+        invoice: {
+          id: '550e8400-e29b-41d4-a716-446655440001',
+          invoiceNumber: 'INV-2026-01',
+          status: 'Sent',
+          currencyCode: 'USD',
+          currencySymbol: '$',
+          grandTotal: 500,
+          amountPaid: 100,
+          balanceDue: 400,
+          documentType: 'invoice',
+        },
+      })
+    );
+
+    expect(invoiceHtml).toContain('Record Payment');
+    expect(invoiceHtml).toContain('Issue Credit Note');
+    expect(invoiceHtml).toContain('400.00');
   });
 
   it('InvoiceBuilder collapses Advanced / EU Compliance by default, auto-opens when active, and renders AR controls', () => {

@@ -187,7 +187,7 @@ const KNOWN_COUNTRY_NAMES =
 const KNOWN_COUNTRY_SUFFIX_RE = new RegExp(`,\\s*(?:${KNOWN_COUNTRY_NAMES})\\s*$`, 'i');
 const KNOWN_COUNTRY_ONLY_RE = new RegExp(`^,?\\s*(?:${KNOWN_COUNTRY_NAMES})\\.?\\s*$`, 'i');
 
-function parsePostalAddress(rawAddress: string): {
+export function parsePostalAddress(rawAddress: string): {
   street: string;
   city: string;
   postalZone: string;
@@ -772,8 +772,17 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     primaryCat.code === 'Z'
       ? 0
       : Math.max(0, roundAmount(taxExclusiveAmount - taxableBase, currencyCode));
+  const hasPrimaryLineOrAllowance =
+    lineEntries.some((entry) => entry.cat.code === primaryCat.code) ||
+    (allowanceTotalAmount > 0 && taxableDiscount > 0);
+  const hasZeroLineOrAllowance =
+    lineEntries.some((entry) => entry.cat.code === 'Z') ||
+    (allowanceTotalAmount > 0 && zeroDiscount > 0) ||
+    safeShipping > 0;
   const emitPrimarySubtotal =
-    primaryCat.code !== 'S' || rawTaxableSubtotal > 0 || untaxedRemainder <= 0.0001;
+    primaryCat.code !== 'S' ||
+    hasPrimaryLineOrAllowance ||
+    (!hasZeroLineOrAllowance && untaxedRemainder <= 0.0001);
 
   parts.push(
     '  <cac:TaxTotal>',
@@ -818,7 +827,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   }
 
   // Separate zero-rated subtotal for non-taxable items or shipping (on S, AE, or E invoices)
-  if (untaxedRemainder > 0.0001) {
+  if (primaryCat.code !== 'Z' && (untaxedRemainder > 0.0001 || hasZeroLineOrAllowance)) {
     parts.push(
       '    <cac:TaxSubtotal>',
       `      <cbc:TaxableAmount currencyID="${cur}">${fmtAmount(untaxedRemainder, currencyCode)}</cbc:TaxableAmount>`,

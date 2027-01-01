@@ -96,6 +96,21 @@ export async function POST(req: Request, context: RouteContext) {
           'Cannot issue a credit note against a voided invoice.'
         );
       }
+      const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+      if (docType === 'quote' || docType === 'estimate') {
+        throw new ApiError(
+          400,
+          'validation_error',
+          `Credit notes cannot be issued against a ${docType}. Convert it to an invoice first.`
+        );
+      }
+      if (inv.status === 'Draft') {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Cannot issue a credit note against a Draft invoice. Send or finalize the invoice first.'
+        );
+      }
 
       const activeOrg = lockedOrg ?? ctx.organization;
       if (getEffectivePlan(activeOrg) === 'business') {

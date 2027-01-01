@@ -1,7 +1,5 @@
-import { and, eq, gte, lte } from 'drizzle-orm';
 import { ensureDbReady } from '../../../../../lib/server/db';
-import * as schema from '../../../../../lib/server/db/schema';
-import { summarizeExpensesByCurrency } from '../../../../../lib/server/expenses';
+import { summarizeWorkspaceExpensesByCurrencyInPeriod } from '../../../../../lib/server/expenses';
 import { handleApiError, jsonNoStore } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
@@ -33,32 +31,27 @@ export async function GET(req: Request) {
       includeDrafts: searchParams.get('includeDrafts') === 'true',
     });
 
-    const expConds = [eq(schema.expenses.organizationId, ctx.organization.id)];
-    if (summary.period.startDate) {
-      expConds.push(gte(schema.expenses.expenseDate, summary.period.startDate));
+    const expensesByCurrency = await summarizeWorkspaceExpensesByCurrencyInPeriod(
+      db,
+      ctx.organization.id,
+      summary.period.startDate,
+      summary.period.endDate
+    );
+
+    const byCurrency = { ...summary.byCurrency };
+    for (const [cc, expSummary] of Object.entries(expensesByCurrency)) {
+      if (byCurrency[cc]) {
+        byCurrency[cc] = {
+          ...byCurrency[cc],
+          expenseSummary: expSummary,
+        };
+      }
     }
-    if (summary.period.endDate) {
-      expConds.push(lte(schema.expenses.expenseDate, summary.period.endDate));
-    }
-    const expenseRows = await db
-      .select({
-        currencyCode: schema.expenses.currencyCode,
-        amountMu: schema.expenses.amountMu,
-        taxMu: schema.expenses.taxMu,
-        category: schema.expenses.category,
-        isBillable: schema.expenses.isBillable,
-        isContractorPayment: schema.expenses.isContractorPayment,
-        deductibility: schema.expenses.deductibility,
-        rebilledInvoiceId: schema.expenses.rebilledInvoiceId,
-        receiptStorageKey: schema.expenses.receiptStorageKey,
-      })
-      .from(schema.expenses)
-      .where(and(...expConds));
 
     return jsonNoStore({
       period: summary.period,
-      byCurrency: summary.byCurrency,
-      expensesByCurrency: summarizeExpensesByCurrency(expenseRows),
+      byCurrency,
+      expensesByCurrency,
       invoiceCount: summary.matchingInvoiceIds.length,
       businessProfileSummary: summary.businessProfileSummary,
       readinessChecks: summary.readinessChecks,

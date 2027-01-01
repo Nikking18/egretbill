@@ -375,6 +375,7 @@ export interface CurrencyTaxSummary {
 export interface WorkspaceTaxSummaryResult {
   period: TaxSummaryPeriod;
   byCurrency: Record<string, CurrencyTaxSummary>;
+  expensesByCurrency: Record<string, ExpenseCurrencySummary>;
   matchingInvoiceIds: string[];
   businessProfileSummary: TaxBusinessProfileSummary;
   readinessChecks: TaxReadinessCheck[];
@@ -1630,7 +1631,8 @@ export async function buildWorkspaceTaxSummary(
     attachmentBytes: totalAttachmentBytes,
     exceedsLimits:
       eligibleInvoices.length > MAX_EXPORT_PACK_PDFS ||
-      totalAttachmentBytes > MAX_EXPORT_ATTACHMENTS_BYTES,
+      totalAttachmentBytes > MAX_EXPORT_ATTACHMENTS_BYTES ||
+      partitionedParts.length > 1,
     quarters: quarterRanges.map((qr) => quarterVolumeMap.get(qr.quarter)!),
     suggestedParts: partitionedParts.map((p) => ({
       part: p.part,
@@ -1863,6 +1865,7 @@ export async function buildWorkspaceTaxSummary(
   return {
     period,
     byCurrency,
+    expensesByCurrency: periodExpenseSummaryByCurrency,
     matchingInvoiceIds: eligibleIds,
     businessProfileSummary,
     readinessChecks,

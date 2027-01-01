@@ -64,7 +64,7 @@ export function PaymentFeeCalculator() {
                 id="fee-calc-currency"
                 value={currencyCode}
                 onChange={(e) => setCurrencyCode(e.target.value as CalculatorCurrency['code'])}
-                className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-[#0D1912] focus:outline-none focus:border-[#112A1F] focus:ring-2 focus:ring-[#9FE870]/45"
+                className="rounded-lg border border-[#D4DFD7] bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-[#0D1912] focus:outline-none focus:border-[#112A1F] focus:ring-2 focus:ring-[#9FE870]/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#112A1F]"
               >
                 {CALCULATOR_CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>

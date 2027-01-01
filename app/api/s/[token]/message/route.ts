@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -30,7 +30,7 @@ const ClientHubMessageSchema = z.object({
         .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
         .trim()
     )
-    .pipe(z.string().min(1, 'Please enter your name.').max(120)),
+    .pipe(z.string().min(1, 'Please enter your name.').max(200)),
   senderEmail: z
     .string()
     .max(320)
@@ -191,6 +191,10 @@ export async function POST(
 
       if (thread) {
         const isDisputed = thread.status === 'disputed';
+        const nextThreadSnooze =
+          thread.snoozedUntil && thread.snoozedUntil > snoozeUntil
+            ? thread.snoozedUntil
+            : snoozeUntil;
         [thread] = await tx
           .update(schema.arInboxThreads)
           .set({
@@ -199,7 +203,7 @@ export async function POST(
               input.topic === 'w9' || input.topic === 'statement'
                 ? 'request_w9_or_statement'
                 : 'client_question',
-            snoozedUntil: snoozeUntil,
+            snoozedUntil: nextThreadSnooze,
             autoRemindersPaused: true,
             pauseReason: isDisputed ? thread.pauseReason : 'client_hub_message',
             lastMessageAt: now,
@@ -248,13 +252,14 @@ export async function POST(
       });
 
       let pausedInvoiceIds: string[] = [];
+      const previousSnoozeByInvoiceId: Record<string, string | null> = {};
       if (openIds.length > 0) {
-        const pausedRows = await tx
-          .update(schema.invoices)
-          .set({
-            reminderSnoozedUntil: snoozeUntil,
-            updatedAt: now,
+        const lockedOpenRows = await tx
+          .select({
+            id: schema.invoices.id,
+            reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
           })
+          .from(schema.invoices)
           .where(
             and(
               eq(schema.invoices.organizationId, bundle.organizationId),
@@ -264,8 +269,34 @@ export async function POST(
               ne(schema.invoices.status, 'Cancelled')
             )
           )
-          .returning({ id: schema.invoices.id });
-        pausedInvoiceIds = pausedRows.map((r) => r.id);
+          .orderBy(asc(schema.invoices.id))
+          .for('update');
+        const priorSnoozeById = new Map(
+          lockedOpenRows.map((r) => [r.id, r.reminderSnoozedUntil ?? null])
+        );
+        const activeOpenIds = lockedOpenRows.map((r) => r.id);
+        if (activeOpenIds.length > 0) {
+          const pausedRows = await tx
+            .update(schema.invoices)
+            .set({
+              reminderSnoozedUntil: sql`CASE WHEN ${schema.invoices.reminderSnoozedUntil} IS NOT NULL AND ${schema.invoices.reminderSnoozedUntil} > ${snoozeUntil} THEN ${schema.invoices.reminderSnoozedUntil} ELSE ${snoozeUntil} END`,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(schema.invoices.organizationId, bundle.organizationId),
+                inArray(schema.invoices.id, activeOpenIds),
+                isNull(schema.invoices.voidedAt),
+                ne(schema.invoices.status, 'Paid'),
+                ne(schema.invoices.status, 'Cancelled')
+              )
+            )
+            .returning({ id: schema.invoices.id });
+          pausedInvoiceIds = pausedRows.map((r) => r.id);
+          for (const invId of pausedInvoiceIds) {
+            previousSnoozeByInvoiceId[invId] = priorSnoozeById.get(invId) ?? null;
+          }
+        }
       }
 
       const auditRow = await writeAuditLog(
@@ -305,6 +336,8 @@ export async function POST(
           undoPayloadJson: {
             resumeInvoiceIds: pausedInvoiceIds,
             threadId: thread.id,
+            appliedSnoozeUntil: snoozeUntil,
+            previousSnoozeByInvoiceId,
           },
           auditLogId: auditRow.id,
           status: 'executed',

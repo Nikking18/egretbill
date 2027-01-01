@@ -92,7 +92,13 @@ export const BoldTemplate = memo(function BoldTemplate({ invoice, businessProfil
     .toFixed(2)
     .replace(/\.00$/, '');
 
-  const paidAmount = Math.max(0, netPayable - totals.balanceDue);
+  const isVoidedOrCancelled = Boolean(invoice.voidedAt) || invoice.status === 'Cancelled';
+  const paidAmount =
+    invoice.status === 'Paid'
+      ? netPayable
+      : isVoidedOrCancelled
+        ? Math.min(netPayable, Math.max(0, invoice.amountPaid || 0))
+        : Math.max(0, netPayable - totals.balanceDue);
 
   return (
     <div
@@ -114,7 +120,13 @@ export const BoldTemplate = memo(function BoldTemplate({ invoice, businessProfil
               #{invoice.invoiceNumber || 'INV-0000'}
             </p>
             <div className="pt-1">
-              <span className="inline-block px-3 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-400 text-slate-950 rounded-full">
+              <span
+                className={`inline-block px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-full ${
+                  isVoidedOrCancelled
+                    ? 'bg-rose-200 text-rose-950'
+                    : 'bg-emerald-400 text-slate-950'
+                }`}
+              >
                 {invoice.status}
               </span>
             </div>
@@ -462,7 +474,7 @@ export const BoldTemplate = memo(function BoldTemplate({ invoice, businessProfil
           </div>
         </div>
 
-        {invoice.estimateApprovedAt && (
+        {invoice.estimateApprovedAt && !isVoidedOrCancelled && (
           <div className="mt-5 p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70">
             <p className="text-[10px] uppercase tracking-wider font-bold text-emerald-800 mb-1">
               Approved &amp; Signed

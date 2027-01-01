@@ -801,16 +801,30 @@ export function matchDepositsToOpenInvoices(
   }
 
   // Pass 2: split_or_partial (ambiguous exact, multi-invoice split, partial) and unmatched
+  const originalBalanceById = new Map<string, number>();
+  const remainingByInvoiceId = new Map<string, number>();
+  for (const inv of openInvoices) {
+    const orig = Math.max(0, inv.balanceDueMu);
+    originalBalanceById.set(inv.id, orig);
+    remainingByInvoiceId.set(inv.id, claimedExactInvoiceIds.has(inv.id) ? 0 : orig);
+  }
+
   for (const idx of pendingIndices) {
     if (results[idx]) continue;
     const dep = deposits[idx];
     const sameCurrency = openInvoices
-      .filter(
-        (inv) =>
+      .filter((inv) => {
+        const rem = remainingByInvoiceId.get(inv.id) ?? 0;
+        return (
           inv.currencyCode.toUpperCase() === dep.currencyCode.toUpperCase() &&
-          inv.balanceDueMu > 0 &&
+          rem > 0 &&
           !claimedExactInvoiceIds.has(inv.id)
-      )
+        );
+      })
+      .map((inv) => ({
+        ...inv,
+        balanceDueMu: remainingByInvoiceId.get(inv.id) ?? inv.balanceDueMu,
+      }))
       .sort(comparePreferredInvoice);
 
     const textUpper = `${dep.description} ${dep.reference}`.toUpperCase();
@@ -859,6 +873,9 @@ export function matchDepositsToOpenInvoices(
     }
 
     if (splitMatch) {
+      for (const inv of splitMatch) {
+        remainingByInvoiceId.set(inv.id, 0);
+      }
       const nums = splitMatch.map((i) => i.invoiceNumber).join(' + ');
       results[idx] = {
         deposit: dep,
@@ -871,15 +888,23 @@ export function matchDepositsToOpenInvoices(
       continue;
     }
 
-    // Partial payment match when invoice # or client name hits and amount < balance
+    // Partial payment match when invoice # or client name hits and amount <= remaining balance
+    const canPartiallyApply = (inv: OpenInvoiceCandidate) => {
+      const orig = originalBalanceById.get(inv.id) ?? inv.balanceDueMu;
+      return dep.amountMu < inv.balanceDueMu || (inv.balanceDueMu < orig && dep.amountMu <= inv.balanceDueMu);
+    };
     const partialByNum = sameCurrency.filter(
-      (inv) => dep.amountMu < inv.balanceDueMu && hasInvoiceNumberHit(textUpper, inv.invoiceNumber)
+      (inv) => canPartiallyApply(inv) && hasInvoiceNumberHit(textUpper, inv.invoiceNumber)
     );
     const partialByClient = sameCurrency.filter(
-      (inv) => dep.amountMu < inv.balanceDueMu && hasClientHit(textLower, inv)
+      (inv) => canPartiallyApply(inv) && hasClientHit(textLower, inv)
     );
     const partialPick = partialByNum[0] ?? (partialByClient.length === 1 ? partialByClient[0] : null);
     if (partialPick) {
+      remainingByInvoiceId.set(
+        partialPick.id,
+        Math.max(0, partialPick.balanceDueMu - dep.amountMu)
+      );
       results[idx] = {
         deposit: dep,
         bucket: 'split_or_partial',

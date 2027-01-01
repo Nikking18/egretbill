@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { UUID_RE } from '../../../../../../../lib/types';
+import { utcIsoDate } from '../../../../../../../lib/server/arAutomation';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../../lib/server/db';
 import * as schema from '../../../../../../../lib/server/db/schema';
@@ -112,23 +113,16 @@ export async function POST(
         .returning();
 
       if (input.resumeReminders) {
+        const candidateIds = new Set<string>();
         if (thread.invoiceId) {
-          await tx
-            .update(schema.invoices)
-            .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
-            .where(
-              and(
-                eq(schema.invoices.organizationId, ctx.organization.id),
-                eq(schema.invoices.id, thread.invoiceId)
-              )
-            );
+          candidateIds.add(thread.invoiceId);
         }
         const shouldResumeAllClientInvoices =
           Boolean(thread.clientId) && thread.pauseReason === 'client_hub_message';
         if (shouldResumeAllClientInvoices && thread.clientId) {
-          await tx
-            .update(schema.invoices)
-            .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
+          const clientOpenRows = await tx
+            .select({ id: schema.invoices.id })
+            .from(schema.invoices)
             .where(
               and(
                 eq(schema.invoices.organizationId, ctx.organization.id),
@@ -138,6 +132,9 @@ export async function POST(
                 ne(schema.invoices.status, 'Cancelled')
               )
             );
+          for (const row of clientOpenRows) {
+            candidateIds.add(row.id);
+          }
         }
         const activePauseActions = await tx
           .select({
@@ -160,7 +157,6 @@ export async function POST(
           )
           .orderBy(desc(schema.agentActions.createdAt));
 
-        const resumeIds = new Set<string>();
         const reversedActionIds: string[] = [];
         for (const act of activePauseActions) {
           reversedActionIds.push(act.id);
@@ -169,24 +165,99 @@ export async function POST(
           if (Array.isArray(ids)) {
             for (const rawId of ids) {
               if (typeof rawId === 'string' && UUID_RE.test(rawId)) {
-                resumeIds.add(rawId);
+                candidateIds.add(rawId);
               }
             }
           }
         }
-        if (resumeIds.size > 0) {
-          await tx
-            .update(schema.invoices)
-            .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
+        const allCandidates = Array.from(candidateIds);
+        if (allCandidates.length > 0) {
+          const todayIso = utcIsoDate(now);
+          const coveringThreads = await tx
+            .select({
+              invoiceId: schema.arInboxThreads.invoiceId,
+              status: schema.arInboxThreads.status,
+              snoozedUntil: schema.arInboxThreads.snoozedUntil,
+              autoRemindersPaused: schema.arInboxThreads.autoRemindersPaused,
+            })
+            .from(schema.arInboxThreads)
             .where(
               and(
-                eq(schema.invoices.organizationId, ctx.organization.id),
-                inArray(schema.invoices.id, Array.from(resumeIds)),
-                isNull(schema.invoices.voidedAt),
-                ne(schema.invoices.status, 'Paid'),
-                ne(schema.invoices.status, 'Cancelled')
+                eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                ne(schema.arInboxThreads.id, thread.id),
+                inArray(schema.arInboxThreads.invoiceId, allCandidates),
+                or(
+                  inArray(schema.arInboxThreads.status, ['open', 'disputed']),
+                  and(
+                    eq(schema.arInboxThreads.status, 'snoozed'),
+                    gte(schema.arInboxThreads.snoozedUntil, todayIso)
+                  ),
+                  and(
+                    ne(schema.arInboxThreads.status, 'resolved'),
+                    ne(schema.arInboxThreads.status, 'ignored'),
+                    eq(schema.arInboxThreads.autoRemindersPaused, true)
+                  )
+                )
               )
             );
+          const enableBlockedIds = new Set<string>();
+          const unsnoozeBlockedIds = new Set<string>();
+          for (const t of coveringThreads) {
+            if (typeof t.invoiceId !== 'string') continue;
+            if (
+              t.status === 'open' ||
+              t.status === 'disputed' ||
+              t.autoRemindersPaused === true
+            ) {
+              enableBlockedIds.add(t.invoiceId);
+            }
+            if (
+              t.status === 'open' ||
+              t.status === 'disputed' ||
+              (t.status === 'snoozed' &&
+                t.snoozedUntil !== null &&
+                t.snoozedUntil >= todayIso)
+            ) {
+              unsnoozeBlockedIds.add(t.invoiceId);
+            }
+          }
+          const enableAndUnsnoozeIds = allCandidates.filter(
+            (invId) => !enableBlockedIds.has(invId) && !unsnoozeBlockedIds.has(invId)
+          );
+          const enableOnlyIds = allCandidates.filter(
+            (invId) => !enableBlockedIds.has(invId) && unsnoozeBlockedIds.has(invId)
+          );
+          const unsnoozeOnlyIds = allCandidates.filter(
+            (invId) => enableBlockedIds.has(invId) && !unsnoozeBlockedIds.has(invId)
+          );
+
+          const baseActiveInvoiceFilter = (ids: string[]) =>
+            and(
+              eq(schema.invoices.organizationId, ctx.organization.id),
+              inArray(schema.invoices.id, ids),
+              isNull(schema.invoices.voidedAt),
+              ne(schema.invoices.status, 'Paid'),
+              ne(schema.invoices.status, 'Cancelled')
+            );
+
+          if (enableAndUnsnoozeIds.length > 0) {
+            await tx
+              .update(schema.invoices)
+              .set({ reminderEnabled: true, reminderSnoozedUntil: null, updatedAt: now })
+              .where(baseActiveInvoiceFilter(enableAndUnsnoozeIds));
+          }
+          if (enableOnlyIds.length > 0) {
+            await tx
+              .update(schema.invoices)
+              .set({ reminderEnabled: true, updatedAt: now })
+              .where(baseActiveInvoiceFilter(enableOnlyIds));
+          }
+          if (unsnoozeOnlyIds.length > 0) {
+            await tx
+              .update(schema.invoices)
+              .set({ reminderSnoozedUntil: null, updatedAt: now })
+              .where(baseActiveInvoiceFilter(unsnoozeOnlyIds));
+          }
         }
         if (reversedActionIds.length > 0) {
           await tx

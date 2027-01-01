@@ -29,6 +29,22 @@ export function ProgressDrawModal({
   sourceQuote,
   onCreated,
 }: ProgressDrawModalProps) {
+  if (!open) return null;
+  return (
+    <ProgressDrawModalContent
+      key={sourceQuote.id}
+      onClose={onClose}
+      sourceQuote={sourceQuote}
+      onCreated={onCreated}
+    />
+  );
+}
+
+function ProgressDrawModalContent({
+  onClose,
+  sourceQuote,
+  onCreated,
+}: Omit<ProgressDrawModalProps, 'open'>) {
   const [summary, setSummary] = useState<ProgressDrawSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -37,19 +53,17 @@ export function ProgressDrawModal({
   const [label, setLabel] = useState('');
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useDialogA11y(open, onClose, dialogRef);
+  useDialogA11y(true, onClose, dialogRef);
 
   useEffect(() => {
-    if (!open) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [open]);
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
     let active = true;
     fetch(`/api/v1/invoices/${encodeURIComponent(sourceQuote.id)}/progress-draw`, {
       cache: 'no-store',
@@ -79,9 +93,7 @@ export function ProgressDrawModal({
     return () => {
       active = false;
     };
-  }, [open, sourceQuote.id]);
-
-  if (!open) return null;
+  }, [sourceQuote.id]);
 
   const currencyCode = summary?.currencyCode || sourceQuote.currencyCode || 'USD';
   const currencySymbol = summary?.currencySymbol || sourceQuote.currencySymbol || '$';
@@ -93,7 +105,11 @@ export function ProgressDrawModal({
   const parsedPct = Number(percentInput);
   const requestedBps = Math.round(parsedPct * 100);
   const validPct =
-    Number.isFinite(parsedPct) && parsedPct >= 0.01 && requestedBps >= 1 && parsedPct <= remainingPct;
+    Number.isFinite(parsedPct) &&
+    parsedPct >= 0.01 &&
+    requestedBps >= 1 &&
+    parsedPct <= remainingPct &&
+    (!summary || (remainingPct > 0 && summary.remainingTotalMu > 0));
   const estimatedDrawMu =
     summary && validPct
       ? requestedBps === summary.remainingPercentBps
@@ -245,7 +261,7 @@ export function ProgressDrawModal({
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>This quote has already been fully converted to an invoice.</span>
                 </div>
-              ) : remainingPct <= 0 ? (
+              ) : remainingPct <= 0 || summary.remainingTotalMu <= 0 ? (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-900">
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>100% of this quote has been billed across progress draws.</span>

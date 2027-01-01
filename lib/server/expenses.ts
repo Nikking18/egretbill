@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../entitlements';
 import { computeDueDate } from '../invoiceDefaults';
 import { writeAuditLog } from './audit';
-import type { AppDb } from './db';
+import type { AppDb, DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { ApiError, planLimitError } from './http';
@@ -263,6 +263,116 @@ export function summarizeExpensesByCurrency(
     const catBucket = entry.byCategory[cat] ?? { count: 0, totalMu: 0, total: 0 };
     catBucket.count += 1;
     catBucket.totalMu += r.amountMu;
+    entry.byCategory[cat] = catBucket;
+  }
+
+  for (const [cc, entry] of Object.entries(map)) {
+    entry.total = fromMinorUnits(entry.totalMu, cc);
+    entry.deductibleTotal = fromMinorUnits(entry.deductibleTotalMu, cc);
+    entry.contractorTotal = fromMinorUnits(entry.contractorTotalMu, cc);
+    entry.tax = fromMinorUnits(entry.taxMu, cc);
+    entry.billableUnbilled = fromMinorUnits(entry.billableUnbilledMu, cc);
+    for (const cat of Object.values(entry.byCategory)) {
+      cat.total = fromMinorUnits(cat.totalMu, cc);
+    }
+  }
+  return map;
+}
+
+export async function summarizeWorkspaceExpensesByCurrencyInPeriod(
+  db: DbOrTx,
+  organizationId: string,
+  fromDate: string | null,
+  toDate: string | null
+): Promise<Record<string, ExpenseCurrencySummary>> {
+  const conditions = [eq(schema.expenses.organizationId, organizationId)];
+  if (fromDate) {
+    conditions.push(gte(schema.expenses.expenseDate, fromDate));
+  }
+  if (toDate) {
+    conditions.push(lte(schema.expenses.expenseDate, toDate));
+  }
+
+  const isRebilledExpr = sql<boolean>`${schema.expenses.rebilledInvoiceId} IS NOT NULL`;
+  const hasReceiptExpr = sql<boolean>`${schema.expenses.receiptStorageKey} IS NOT NULL`;
+
+  const groupedRows = await db
+    .select({
+      currencyCode: schema.expenses.currencyCode,
+      category: schema.expenses.category,
+      deductibility: schema.expenses.deductibility,
+      isContractorPayment: schema.expenses.isContractorPayment,
+      isBillable: schema.expenses.isBillable,
+      isRebilled: isRebilledExpr,
+      hasReceipt: hasReceiptExpr,
+      rowCount: sql<number>`COUNT(*)::int`,
+      sumAmountMu: sql<string | number>`COALESCE(SUM(${schema.expenses.amountMu}), 0)::bigint`,
+      sumTaxMu: sql<string | number>`COALESCE(SUM(${schema.expenses.taxMu}), 0)::bigint`,
+      sumDeductibleMu: sql<string | number>`COALESCE(SUM(CASE WHEN ${schema.expenses.deductibility} = 'no' THEN 0 WHEN ${schema.expenses.deductibility} = '50_meals' THEN ROUND(GREATEST(0, ${schema.expenses.amountMu}) / 2.0)::bigint ELSE GREATEST(0, ${schema.expenses.amountMu}) END), 0)::bigint`,
+    })
+    .from(schema.expenses)
+    .where(and(...conditions))
+    .groupBy(
+      schema.expenses.currencyCode,
+      schema.expenses.category,
+      schema.expenses.deductibility,
+      schema.expenses.isContractorPayment,
+      schema.expenses.isBillable,
+      isRebilledExpr,
+      hasReceiptExpr
+    );
+
+  const map: Record<string, ExpenseCurrencySummary> = {};
+  for (const r of groupedRows) {
+    const cc = r.currencyCode.trim().toUpperCase() || 'USD';
+    let entry = map[cc];
+    if (!entry) {
+      entry = {
+        currencyCode: cc,
+        count: 0,
+        totalMu: 0,
+        total: 0,
+        deductibleTotalMu: 0,
+        deductibleTotal: 0,
+        contractorCount: 0,
+        contractorTotalMu: 0,
+        contractorTotal: 0,
+        taxMu: 0,
+        tax: 0,
+        billableUnbilledCount: 0,
+        billableUnbilledMu: 0,
+        billableUnbilled: 0,
+        receiptCount: 0,
+        byCategory: {},
+      };
+      map[cc] = entry;
+    }
+
+    const rowCount = Math.max(0, Math.round(Number(r.rowCount ?? 0)));
+    const amountMu = Math.max(0, Math.round(Number(r.sumAmountMu ?? 0)));
+    const taxMu = Math.max(0, Math.round(Number(r.sumTaxMu ?? 0)));
+    const deductibleMu = Math.max(0, Math.round(Number(r.sumDeductibleMu ?? 0)));
+
+    entry.count += rowCount;
+    entry.totalMu += amountMu;
+    entry.deductibleTotalMu += deductibleMu;
+    if (r.isContractorPayment) {
+      entry.contractorCount += rowCount;
+      entry.contractorTotalMu += amountMu;
+    }
+    entry.taxMu += taxMu;
+    if (r.isBillable && !r.isRebilled) {
+      entry.billableUnbilledCount += rowCount;
+      entry.billableUnbilledMu += amountMu;
+    }
+    if (r.hasReceipt) {
+      entry.receiptCount += rowCount;
+    }
+
+    const cat = r.category || 'Other';
+    const catBucket = entry.byCategory[cat] ?? { count: 0, totalMu: 0, total: 0 };
+    catBucket.count += rowCount;
+    catBucket.totalMu += amountMu;
     entry.byCategory[cat] = catBucket;
   }
 

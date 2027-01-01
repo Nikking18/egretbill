@@ -2,8 +2,10 @@ import { waitUntil } from '@vercel/functions';
 import { NextResponse } from 'next/server';
 import { policyFor, renderInvoicePdf } from '../../../../../../lib/pdf/render';
 import {
+  ApiError,
   handleApiError,
   parseUuidParam,
+  sanitizeErrorForLog,
 } from '../../../../../../lib/server/http';
 import { loadOrgLogoDataUri } from '../../../../../../lib/server/logo';
 import {
@@ -141,7 +143,10 @@ export async function GET(
         if (!quota.retry) {
           await refundFreeMonthlyQuota(ctx.organization.id, contentHash);
         }
-        console.error('[saved-pdf] free render failed:', err);
+        if (err instanceof ApiError) {
+          return handleApiError(err);
+        }
+        console.error('[saved-pdf] free render failed:', sanitizeErrorForLog(err));
         return json(
           {
             error: 'server_error',

@@ -497,10 +497,12 @@ describe('Phase 1 QA Regression Suite (fix/qa-phase1-e3428f0)', () => {
       'Resend 429'
     );
 
-    // Verify invoice was snoozed & find the client_reported_payment thread
+    // Verify invoice was snoozed & find the thread (preserving 'open' question/W-9 thread)
     const threads = await handle.db.select().from(schema.arInboxThreads);
-    const paymentThread = threads.find((t) => t.pauseReason === 'client_reported_payment');
+    const paymentThread = threads.find((t) => t.lastIntent === 'payment_sent_claim');
     expect(paymentThread).toBeDefined();
+    expect(paymentThread!.status).toBe('open');
+    expect(paymentThread!.pauseReason).toBe('client_hub_message');
 
     // 3. Resolving the thread with resumeReminders=true clears snooze on client's invoices
     const resolveRes = await INBOX_RESOLVE_POST(

@@ -18,9 +18,27 @@ import { requireOrgContext } from '../../../../lib/server/session';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const DODO_CANCELLATION_FEEDBACK = [
+  'too_expensive',
+  'missing_features',
+  'switched_service',
+  'unused',
+  'customer_service',
+  'low_quality',
+  'too_complex',
+  'other',
+] as const;
+
 const CancelRequestSchema = z.object({
   action: z.enum(['cancel', 'resume']).default('cancel'),
-  feedback: z.string().trim().max(64).optional(),
+  feedback: z
+    .preprocess((val) => {
+      if (typeof val !== 'string') return val;
+      const trimmed = val.trim();
+      if (!trimmed) return undefined;
+      if (trimmed === 'switching_to_alternative') return 'switched_service';
+      return trimmed;
+    }, z.enum(DODO_CANCELLATION_FEEDBACK).optional()),
   comment: z.string().trim().max(500).optional(),
 });
 

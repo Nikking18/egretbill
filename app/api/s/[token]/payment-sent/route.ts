@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -49,7 +49,7 @@ const PaymentSentSchema = z.object({
         .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
         .trim()
     )
-    .pipe(z.string().min(1, 'Please enter your name.').max(120)),
+    .pipe(z.string().min(1, 'Please enter your name.').max(200)),
   senderEmail: z
     .string()
     .max(320)
@@ -205,7 +205,10 @@ export async function POST(
     const result = await db.transaction(async (tx) => {
       // Lock target open, non-voided, unpaid invoices first to serialize concurrent claims and prevent Paid/Void TOCTOU.
       const lockedOpenRows = await tx
-        .select({ id: schema.invoices.id })
+        .select({
+          id: schema.invoices.id,
+          reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
+        })
         .from(schema.invoices)
         .where(
           and(
@@ -216,6 +219,7 @@ export async function POST(
             ne(schema.invoices.status, 'Cancelled')
           )
         )
+        .orderBy(asc(schema.invoices.id))
         .for('update');
 
       if (lockedOpenRows.length === 0) {
@@ -248,14 +252,25 @@ export async function POST(
 
       if (thread) {
         const isDisputed = thread.status === 'disputed';
+        const isOpen = thread.status === 'open';
+        const nextThreadSnooze =
+          thread.snoozedUntil && thread.snoozedUntil > snoozeUntil
+            ? thread.snoozedUntil
+            : snoozeUntil;
         [thread] = await tx
           .update(schema.arInboxThreads)
           .set({
-            status: isDisputed ? 'disputed' : 'snoozed',
+            status: isDisputed ? 'disputed' : isOpen ? 'open' : 'snoozed',
             lastIntent: 'payment_sent_claim',
-            snoozedUntil: snoozeUntil,
+            snoozedUntil: nextThreadSnooze,
             autoRemindersPaused: isDisputed ? true : thread.autoRemindersPaused === true,
-            pauseReason: isDisputed ? thread.pauseReason : 'client_reported_payment',
+            pauseReason: isDisputed
+              ? thread.pauseReason
+              : isOpen
+                ? thread.pauseReason === 'client_hub_message'
+                  ? 'client_hub_message'
+                  : 'client_reported_payment'
+                : 'client_reported_payment',
             lastMessageAt: now,
             updatedAt: now,
           })
@@ -298,7 +313,7 @@ export async function POST(
       const pausedRows = await tx
         .update(schema.invoices)
         .set({
-          reminderSnoozedUntil: snoozeUntil,
+          reminderSnoozedUntil: sql`CASE WHEN ${schema.invoices.reminderSnoozedUntil} IS NOT NULL AND ${schema.invoices.reminderSnoozedUntil} > ${snoozeUntil} THEN ${schema.invoices.reminderSnoozedUntil} ELSE ${snoozeUntil} END`,
           updatedAt: now,
         })
         .where(
@@ -310,7 +325,24 @@ export async function POST(
             ne(schema.invoices.status, 'Cancelled')
           )
         )
-        .returning({ id: schema.invoices.id });
+        .returning({
+          id: schema.invoices.id,
+          reminderSnoozedUntil: schema.invoices.reminderSnoozedUntil,
+        });
+
+      const priorSnoozeById = new Map(
+        lockedOpenRows.map((r) => [r.id, r.reminderSnoozedUntil ?? null])
+      );
+      const previousSnoozeByInvoiceId: Record<string, string | null> = {};
+      for (const row of pausedRows) {
+        previousSnoozeByInvoiceId[row.id] = priorSnoozeById.get(row.id) ?? null;
+      }
+
+      const effectiveSnoozeUntil = pausedRows.reduce((earliest, row) => {
+        const val = row.reminderSnoozedUntil;
+        if (!val) return earliest;
+        return val < earliest ? val : earliest;
+      }, pausedRows[0]?.reminderSnoozedUntil || snoozeUntil);
 
       const auditRow = await writeAuditLog(
         {
@@ -328,7 +360,7 @@ export async function POST(
             amountNote: input.amountNote || null,
             reference: input.reference || null,
             pausedInvoiceCount: pausedRows.length,
-            snoozedUntil: snoozeUntil,
+            snoozedUntil: effectiveSnoozeUntil,
           },
           req,
         },
@@ -341,16 +373,18 @@ export async function POST(
         entityType: 'ar_inbox_thread',
         entityId: thread.id,
         trustMode: 'deterministic',
-        reasoning: `Snoozed automated reminders on ${pausedRows.length} open invoice(s) until ${snoozeUntil} after client reported payment.`,
+        reasoning: `Snoozed automated reminders on ${pausedRows.length} open invoice(s) until ${effectiveSnoozeUntil} after client reported payment.`,
         evidenceRefsJson: {
           method: input.method,
           selectedInvoiceId: input.invoiceId ?? null,
-          snoozedUntil: snoozeUntil,
+          snoozedUntil: effectiveSnoozeUntil,
         },
         undoPayloadJson: {
-          resumeInvoiceIds: targetInvoiceIds,
+          resumeInvoiceIds: pausedRows.map((r) => r.id),
           selectedInvoiceId: input.invoiceId ?? null,
           threadId: thread.id,
+          appliedSnoozeUntil: snoozeUntil,
+          previousSnoozeByInvoiceId,
         },
         auditLogId: auditRow.id,
         status: 'executed',
@@ -370,7 +404,11 @@ export async function POST(
         sentAt: now,
       });
 
-      return { threadId: thread.id, pausedInvoiceCount: pausedRows.length };
+      return {
+        threadId: thread.id,
+        pausedInvoiceCount: pausedRows.length,
+        snoozedUntil: effectiveSnoozeUntil,
+      };
     });
 
     // Best-effort email alert to the verified business owner (never marks paid; asks owner to verify bank receipt).
@@ -450,7 +488,7 @@ export async function POST(
               ...summaryLines,
               '',
               'Action required: Please verify receipt in your bank account or payment app, then record and confirm the payment inside EgretBill. EgretBill has NOT marked any invoice Paid automatically.',
-              `Automated reminders and late fees are paused until ${snoozeUntil} while you verify.`,
+              `Automated reminders and late fees are paused until ${result.snoozedUntil} while you verify.`,
             ]
               .filter(Boolean)
               .join('\n'),
@@ -460,7 +498,7 @@ export async function POST(
               <p style="margin:0 0 12px;font-size:13px;color:#475569;"><strong>Reported by:</strong> ${escapeHtml(input.senderName)}${fromEmail ? ` &lt;${escapeHtml(fromEmail)}&gt;` : ''}</p>
               <div style="padding:14px;border:1px solid #DCE6DF;border-radius:8px;background:#F5F8F5;white-space:pre-wrap;font-size:14px;">${escapeHtml(summaryLines.join('\n'))}</div>
               <p style="margin:14px 0 0;font-size:13px;color:#112A1F;font-weight:600;">Please verify the funds in your bank or payment app, then confirm and record the payment in EgretBill. No invoice was marked Paid automatically.</p>
-              <p style="margin:8px 0 0;font-size:12px;color:#64748b;">Automated reminders and late fees are paused until ${escapeHtml(snoozeUntil)} while you verify.</p>
+              <p style="margin:8px 0 0;font-size:12px;color:#64748b;">Automated reminders and late fees are paused until ${escapeHtml(result.snoozedUntil)} while you verify.</p>
             </div>`,
           }),
           'client hub payment-sent alert'
@@ -479,7 +517,7 @@ export async function POST(
     return jsonNoStore({
       ok: true,
       pausedInvoiceCount: result.pausedInvoiceCount,
-      snoozedUntil: snoozeUntil,
+      snoozedUntil: result.snoozedUntil,
     });
   } catch (err) {
     return handleApiError(err);

@@ -361,6 +361,13 @@ export async function GET(req: Request) {
         )
         .orderBy(asc(schema.invoiceLineItems.position))
     );
+    if (pdfLineRows.length > MAX_EXPORT_LINE_ITEMS) {
+      throw new ApiError(
+        413,
+        'payload_too_large',
+        'Export period contains too many invoice line items for a single export pack. Narrow your date range (for example, Q1–Q4) and try again.'
+      );
+    }
     const pdfLinesByInvoiceId = new Map<
       string,
       Array<typeof schema.invoiceLineItems.$inferSelect>

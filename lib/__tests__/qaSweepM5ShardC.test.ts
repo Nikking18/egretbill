@@ -181,7 +181,7 @@ describe('QA Sweep M5 Shard C Regression Tests (V11-V15 + D-V19)', () => {
       .select()
       .from(schema.invoices)
       .where(eq(schema.invoices.id, projInvJson.invoiceId));
-    expect(projInvRow.grandTotalMu).toBe(5010);
+    expect(projInvRow.grandTotalMu).toBe(5000);
 
     // Verify lockOrgForUpdate is wired in convertTimeEntriesToInvoice
     const timeTrackingSrc = readFileSync(path.join(REPO_ROOT, 'lib/server/timeTracking.ts'), 'utf8');

@@ -4,6 +4,15 @@ import { eq } from 'drizzle-orm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
 import { POST as PUBLIC_APPROVE_POST } from '../../app/api/i/[token]/approve/route';
 import { POST as INVOICES_POST } from '../../app/api/v1/invoices/route';
 import { POST as BATCH_POST } from '../../app/api/v1/invoices/batch/route';

@@ -193,14 +193,20 @@ export function isNonMaterialStatusOrPaymentAuditRow(row: {
     !Array.isArray(row.diffJson)
   ) {
     const d = row.diffJson as Record<string, unknown>;
+    if (d.statusOrPaymentOnly !== true) {
+      return false;
+    }
     const hasStatusDiff =
       'previousStatus' in d &&
       'nextStatus' in d &&
       'previousAmountPaidMu' in d &&
       'nextAmountPaidMu' in d;
-    const hasFinancialEditDiff =
-      'previousGrandTotalMu' in d || 'nextGrandTotalMu' in d;
-    if (hasStatusDiff && !hasFinancialEditDiff) {
+    const hasGrandTotalPair =
+      'previousGrandTotalMu' in d && 'nextGrandTotalMu' in d;
+    const grandTotalChanged = hasGrandTotalPair
+      ? d.previousGrandTotalMu !== d.nextGrandTotalMu
+      : 'previousGrandTotalMu' in d || 'nextGrandTotalMu' in d;
+    if (hasStatusDiff && !grandTotalChanged) {
       return true;
     }
   }
