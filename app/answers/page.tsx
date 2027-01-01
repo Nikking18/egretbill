@@ -344,7 +344,7 @@ export default function AnswersHubPage() {
                 <tr className="bg-emerald-50/40">
                   <td className="py-3 px-4 font-semibold text-slate-900">Small business invoice (vs Docs / Excel)</td>
                   <td className="py-3 px-4 text-slate-700">$0 Guest / Free Cloud</td>
-                  <td className="py-3 px-4 text-slate-700">60s PDF, GST/VAT math, 0%-fee PayPal/Wise/UPI link + 15-col CSV</td>
+                  <td className="py-3 px-4 text-slate-700">60s PDF, GST/VAT math, 0%-fee PayPal/Wise/UPI link + 20-col CSV</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/small-business-invoice-generator-free-guide"
@@ -357,7 +357,7 @@ export default function AnswersHubPage() {
                 <tr className="bg-emerald-50/25">
                   <td className="py-3 px-4 font-semibold text-slate-900">Export invoices to CSV for Excel / CPA</td>
                   <td className="py-3 px-4 text-slate-700">All Plans + Free Accountant Seat</td>
-                  <td className="py-3 px-4 text-slate-700">1-click 15-column CSV spreadsheet + JSON backup</td>
+                  <td className="py-3 px-4 text-slate-700">1-click 20-column CSV spreadsheet + JSON backup</td>
                   <td className="py-3 px-4">
                     <Link
                       href="/answers/export-invoices-csv-for-accountant"

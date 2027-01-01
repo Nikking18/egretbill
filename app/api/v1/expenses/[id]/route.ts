@@ -74,6 +74,8 @@ export async function PATCH(req: Request, context: RouteContext) {
       const existingCur = existing.currencyCode.trim().toUpperCase() || 'USD';
       const nextCur = input.currencyCode ?? existingCur;
 
+      // Note: isContractorPayment and deductibility remain editable even after rebilling;
+      // only currency, client, billable status, amount, and tax are locked.
       if (existing.rebilledInvoiceId) {
         if (input.currencyCode && input.currencyCode !== existingCur) {
           throw new ApiError(
@@ -143,6 +145,10 @@ export async function PATCH(req: Request, context: RouteContext) {
           amountMu,
           taxMu,
           ...(input.isBillable !== undefined ? { isBillable: input.isBillable } : {}),
+          ...(input.isContractorPayment !== undefined
+            ? { isContractorPayment: input.isContractorPayment }
+            : {}),
+          ...(input.deductibility !== undefined ? { deductibility: input.deductibility } : {}),
           clientId: verifiedClientId,
           updatedAt: new Date(),
         })
@@ -163,7 +169,13 @@ export async function PATCH(req: Request, context: RouteContext) {
           action: 'expense.updated',
           entityType: 'expense',
           entityId: validId,
-          diff: { vendor: saved.vendor, amountMu: saved.amountMu, currencyCode: nextCur },
+          diff: {
+            vendor: saved.vendor,
+            amountMu: saved.amountMu,
+            currencyCode: nextCur,
+            isContractorPayment: saved.isContractorPayment,
+            deductibility: saved.deductibility,
+          },
           req,
         },
         tx

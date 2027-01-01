@@ -251,6 +251,7 @@ export async function loadPublicInvoiceByToken(
   profile.defaultNotes = '';
   profile.defaultTerms = '';
   profile.defaultPaymentLink = '';
+  delete profile.defaultPaymentInstructions;
   profile.emailVerified = undefined;
 
   const stripeConnectChargesEnabled = Boolean(row.org.stripeConnectChargesEnabled);

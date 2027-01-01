@@ -34,7 +34,7 @@ const SUB_PROCESSORS = [
   {
     name: 'Neon / Postgres',
     purpose: 'Managed relational database for optional signed-in cloud workspaces.',
-    data: 'Workspace profiles, invoices, line items, clients, invoice_attachments metadata, drawn/typed estimate e-signatures (estimateSignatureData), payments, credit_notes, recurring_schedules, expenses, time_entries, autopilot_policies, autopilot_jobs, inbound_drafts, ar_inbox_threads, ar_thread_messages, delivery timestamps, audit_logs, and 6 RBAC roles (owner, admin, member, viewer, accountant, approver).',
+    data: 'Workspace profiles (including optional statement payment instructions), invoices, line items, clients, invoice_attachments metadata, drawn/typed estimate e-signatures (estimateSignatureData), payments, credit_notes, recurring_schedules, expenses (including optional contractor 1099-NEC and tax-deductibility fields), time_entries, autopilot_policies, autopilot_jobs, inbound_drafts, ar_inbox_threads, ar_thread_messages, delivery timestamps, audit_logs, and 6 RBAC roles (owner, admin, member, viewer, accountant, approver).',
     location: 'United States / EU-compatible cloud region',
   },
   {

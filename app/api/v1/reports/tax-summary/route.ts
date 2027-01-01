@@ -47,6 +47,8 @@ export async function GET(req: Request) {
         taxMu: schema.expenses.taxMu,
         category: schema.expenses.category,
         isBillable: schema.expenses.isBillable,
+        isContractorPayment: schema.expenses.isContractorPayment,
+        deductibility: schema.expenses.deductibility,
         rebilledInvoiceId: schema.expenses.rebilledInvoiceId,
         receiptStorageKey: schema.expenses.receiptStorageKey,
       })
@@ -61,6 +63,7 @@ export async function GET(req: Request) {
       businessProfileSummary: summary.businessProfileSummary,
       readinessChecks: summary.readinessChecks,
       craGstCliff: summary.craGstCliff,
+      exportVolume: summary.exportVolume,
     });
   } catch (err) {
     return handleApiError(err);

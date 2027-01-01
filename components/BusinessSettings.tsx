@@ -16,9 +16,12 @@ import { isTemplateAllowed } from '../lib/entitlements';
 import { GUEST_PLAN_INFO, RepoError, type WorkspaceMode, type WorkspacePlanInfo } from '../lib/repo/types';
 import { useTranslation } from '../lib/i18n/LanguageContext';
 import { sanitizeSafeUrl } from '../lib/safeUrl';
+import { NewWorkspaceModal } from './NewWorkspaceModal';
+import { StatementPaymentSettingsCard } from './StatementPaymentSettingsCard';
 import { TaxRatesManager } from './TaxRatesManager';
 import {
   Building2,
+  Briefcase,
   Upload,
   Trash2,
   Save,
@@ -29,6 +32,7 @@ import {
   Layout,
   Cloud,
   Loader2,
+  Plus,
   Sparkles,
   Check,
   X,
@@ -116,6 +120,7 @@ export function BusinessSettings({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [showNewWorkspaceModal, setShowNewWorkspaceModal] = useState(false);
   const [reviewLinkUrl, setReviewLinkUrl] = useState<string>('');
   const [reviewLinkDirty, setReviewLinkDirty] = useState<boolean>(false);
   const [verifyingEmail, setVerifyingEmail] = useState<boolean>(false);
@@ -171,7 +176,10 @@ export function BusinessSettings({
       prevProfile.defaultNotes === profile.defaultNotes &&
       prevProfile.defaultTerms === profile.defaultTerms &&
       prevProfile.defaultTemplateStyle === profile.defaultTemplateStyle &&
-      prevProfile.defaultInvoiceLanguage === profile.defaultInvoiceLanguage;
+      prevProfile.defaultInvoiceLanguage === profile.defaultInvoiceLanguage &&
+      (prevProfile.defaultPaymentLink || '') === (profile.defaultPaymentLink || '') &&
+      (prevProfile.defaultPaymentInstructions || '') ===
+        (profile.defaultPaymentInstructions || '');
 
     setPrevProfile(profile);
     if (onlyLogoChanged) {
@@ -553,6 +561,27 @@ export function BusinessSettings({
             </p>
           </div>
         </div>
+        {mode === 'cloud' && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {planInfo.workspaces.length > 1 && (
+              <Link
+                href="/workspaces"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
+              >
+                <Briefcase className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>View All Workspaces</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowNewWorkspaceModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#9FE870] bg-[#112A1F] hover:bg-[#193B2C] rounded-lg transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>+ New Workspace</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {notification && (
@@ -1148,6 +1177,14 @@ export function BusinessSettings({
               </p>
             </div>
 
+            <StatementPaymentSettingsCard
+              value={formData.defaultPaymentInstructions || ''}
+              onChange={(next) =>
+                setFormData({ ...formData, defaultPaymentInstructions: next })
+              }
+              disabled={!canEditOrgSettings}
+            />
+
             {mode === 'cloud' && (
               <div className="sm:col-span-2 md:col-span-4">
                 <label htmlFor="settings-review-link-url" className={LABEL_CLS}>
@@ -1281,6 +1318,13 @@ export function BusinessSettings({
             </div>
           </div>
         </div>
+      )}
+      {mode === 'cloud' && (
+        <NewWorkspaceModal
+          open={showNewWorkspaceModal}
+          onClose={() => setShowNewWorkspaceModal(false)}
+          defaultCurrencyCode={formData.defaultCurrency || 'USD'}
+        />
       )}
     </div>
   );

@@ -798,6 +798,9 @@ export const EXPENSES_CSV_HEADERS = [
   'Client',
   'Rebilled Invoice',
   'Receipt File',
+  'Contractor (1099-NEC)',
+  'Tax-Deductible',
+  'Deductible Amount',
 ] as const;
 
 export const EXPENSES_BY_CATEGORY_CSV_HEADERS = [
@@ -807,6 +810,8 @@ export const EXPENSES_BY_CATEGORY_CSV_HEADERS = [
   'Total',
   'Tax Paid',
 ] as const;
+
+export type CsvExpenseDeductibility = 'yes' | '50_meals' | 'no';
 
 export interface ExpenseCsvRow {
   expenseDate: string;
@@ -820,6 +825,25 @@ export interface ExpenseCsvRow {
   clientName?: string | null;
   rebilledInvoiceNumber?: string | null;
   receiptFileName?: string | null;
+  isContractorPayment?: boolean;
+  deductibility?: CsvExpenseDeductibility;
+  deductibleAmount?: number;
+}
+
+function formatDeductibilityCsvLabel(deductibility?: CsvExpenseDeductibility): string {
+  if (deductibility === 'no') return 'No';
+  if (deductibility === '50_meals') return '50% Meals';
+  return 'Yes';
+}
+
+function resolveDeductibleCsvAmount(row: ExpenseCsvRow): number {
+  if (typeof row.deductibleAmount === 'number' && Number.isFinite(row.deductibleAmount)) {
+    return Math.max(0, row.deductibleAmount);
+  }
+  const safeAmt = nonNegativeNumber(row.amount);
+  if (row.deductibility === 'no') return 0;
+  if (row.deductibility === '50_meals') return safeAmt * 0.5;
+  return safeAmt;
 }
 
 export function serializeExpensesToCsv(expenses: readonly ExpenseCsvRow[]): string {
@@ -837,6 +861,9 @@ export function serializeExpensesToCsv(expenses: readonly ExpenseCsvRow[]): stri
       e.clientName || '',
       e.rebilledInvoiceNumber || '',
       e.receiptFileName || '',
+      e.isContractorPayment ? 'Yes' : 'No',
+      formatDeductibilityCsvLabel(e.deductibility),
+      formatCsvAmount(resolveDeductibleCsvAmount(e), cc),
     ];
   });
   return buildCsvDocument(EXPENSES_CSV_HEADERS, rows);

@@ -8,6 +8,7 @@ import {
   Building2,
   CheckCircle2,
   Loader2,
+  Plus,
   RefreshCw,
   Search,
   Users,
@@ -20,6 +21,7 @@ import type {
 import { fromMinorUnits } from '../lib/server/money';
 import { clearCloudWorkspaceCache } from '../hooks/useRepository';
 import { useAuthBridge } from './AuthBridgeProvider';
+import { NewWorkspaceModal } from './NewWorkspaceModal';
 
 type FilterMode = 'all' | 'attention' | 'overdue' | 'tax';
 
@@ -79,6 +81,7 @@ export function BookkeeperConsoleClient() {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [switchingKey, setSwitchingKey] = useState<string | null>(null);
+  const [showNewWorkspaceModal, setShowNewWorkspaceModal] = useState(false);
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((t) => t + 1);
@@ -220,42 +223,64 @@ export function BookkeeperConsoleClient() {
 
   if (overview && overview.workspaces.length <= 1) {
     return (
-      <div className="max-w-xl mx-auto bg-white border border-[#D4DFD7] rounded-2xl p-8 text-center shadow-xs mt-6 space-y-5">
-        <div className="w-12 h-12 rounded-2xl bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F] mx-auto flex items-center justify-center">
-          <Users className="w-6 h-6" aria-hidden="true" />
+      <>
+        <div className="max-w-xl mx-auto bg-white border border-[#D4DFD7] rounded-2xl p-8 text-center shadow-xs mt-6 space-y-5">
+          <div className="w-12 h-12 rounded-2xl bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F] mx-auto flex items-center justify-center">
+            <Users className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912]">
+              Multi-Client View Turns On Automatically
+            </h1>
+            <p className="text-sm text-[#4A5D52] leading-relaxed">
+              Right now you belong to one workspace. Create a second USD or CAD workspace in 10
+              seconds—or accept a client&apos;s Accountant or Approver invite—and every workspace
+              rolls up right here with overdue totals and tax alerts.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowNewWorkspaceModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 h-10 text-xs font-bold cursor-pointer transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>+ New Workspace</span>
+            </button>
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] px-5 h-10 text-xs font-semibold transition-colors"
+            >
+              <span>Overview</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/autopilot"
+              className="inline-flex items-center rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] px-5 h-10 text-xs font-semibold transition-colors"
+            >
+              Autopilot
+            </Link>
+            <Link
+              href="/settings/team"
+              className="inline-flex items-center rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] px-5 h-10 text-xs font-semibold transition-colors"
+            >
+              Team Settings
+            </Link>
+          </div>
         </div>
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl font-extrabold tracking-[-0.03em] text-[#0D1912]">
-            Multi-Client View Turns On Automatically
-          </h1>
-          <p className="text-sm text-[#4A5D52] leading-relaxed">
-            Right now you belong to one workspace. As soon as you join or get invited to a second
-            workspace—such as through a client&apos;s 5 free Accountant or Approver seats on
-            Business—every workspace rolls up right here with overdue totals and tax alerts.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-[#9FE870] px-5 h-10 text-xs font-bold transition-colors"
-          >
-            <span>Overview</span>
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </Link>
-          <Link
-            href="/autopilot"
-            className="inline-flex items-center rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] px-5 h-10 text-xs font-semibold transition-colors"
-          >
-            Autopilot
-          </Link>
-          <Link
-            href="/settings/team"
-            className="inline-flex items-center rounded-full border border-[#D4DFD7] bg-white hover:bg-[#EFF5F0] text-[#0D1912] px-5 h-10 text-xs font-semibold transition-colors"
-          >
-            Team Settings
-          </Link>
-        </div>
-      </div>
+        <NewWorkspaceModal
+          open={showNewWorkspaceModal}
+          onClose={() => setShowNewWorkspaceModal(false)}
+          onCreated={(created) => {
+            setShowNewWorkspaceModal(false);
+            if (created.switched) {
+              window.location.assign('/dashboard');
+            } else {
+              triggerRefresh();
+            }
+          }}
+        />
+      </>
     );
   }
 
@@ -278,14 +303,24 @@ export function BookkeeperConsoleClient() {
             workspaces you manage—sorted by urgency.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={triggerRefresh}
-          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer self-start sm:self-auto"
-        >
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setShowNewWorkspaceModal(true)}
+            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-[#112A1F] hover:bg-[#193B2C] text-xs font-bold text-[#9FE870] cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>+ New Workspace</span>
+          </button>
+          <button
+            type="button"
+            onClick={triggerRefresh}
+            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-white border border-[#D4DFD7] hover:bg-[#EFF5F0] text-xs font-semibold text-[#0D1912] cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -487,6 +522,19 @@ export function BookkeeperConsoleClient() {
           })
         )}
       </div>
+
+      <NewWorkspaceModal
+        open={showNewWorkspaceModal}
+        onClose={() => setShowNewWorkspaceModal(false)}
+        onCreated={(created) => {
+          setShowNewWorkspaceModal(false);
+          if (created.switched) {
+            window.location.assign('/dashboard');
+          } else {
+            triggerRefresh();
+          }
+        }}
+      />
     </div>
   );
 }

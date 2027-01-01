@@ -155,7 +155,8 @@ export default function PrivacyPolicyPage() {
                 payment records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">payments</code>),
                 credit notes (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">credit_notes</code>),
                 recurring schedules (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">recurring_schedules</code>),
-                expenses (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">expenses</code>),
+                expenses (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">expenses</code>, including optional contractor 1099-NEC and tax-deductibility classification fields),
+                optional workspace statement payment instructions (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">default_payment_instructions</code>),
                 optional time entries (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">time_entries</code>),
                 Autopilot records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">autopilot_policies</code>,{' '}
                 <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">autopilot_jobs</code>,{' '}
@@ -260,8 +261,8 @@ export default function PrivacyPolicyPage() {
                 payment records (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">payments</code>),
                 credit notes (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">credit_notes</code>),
                 recurring billing schedules (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">recurring_schedules</code>),
-                saved expenses, private uploaded expense receipts, optional time entries, Autopilot drafts and client
-                reply threads,
+                saved expenses (including optional outbound contractor payment and tax-deductibility classification), private uploaded expense receipts, optional time entries, Autopilot drafts and client
+                reply threads (including client-reported payment notices),
                 delivery/view status timestamps, workspace <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded-xs">audit_logs</code>,
                 6 RBAC team roles (Owner, Admin, Member, Viewer, Accountant, Approver), and monthly PDF usage counter.
               </li>

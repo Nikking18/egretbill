@@ -12,7 +12,7 @@ export const HOME_FAQS = [
   },
   {
     q: 'Can I send invoices directly to clients by Email or WhatsApp?',
-    a: 'Yes. On the Pro ($15/month) and Business ($35/month) plans, you can email invoices with the PDF attached from your verified Reply-To address or dispatch a pre-filled WhatsApp message linking to a Hosted Client Invoice page with automatic Viewed tracking.',
+    a: 'Yes. On the Pro ($15/month or $12/month yearly) and Business ($35/month or $28/month yearly) plans, you can email invoices with the PDF attached from your verified Reply-To address or dispatch a pre-filled WhatsApp message linking to a Hosted Client Invoice page with automatic Viewed tracking.',
   },
   {
     q: 'Is my financial data stored on your servers?',
@@ -24,7 +24,7 @@ export const HOME_FAQS = [
   },
   {
     q: 'Why use EgretBill instead of a Google Docs, Google Sheets, or Excel invoice template?',
-    a: 'Unlike manual Docs or spreadsheet templates where formulas and page breaks easily snap, EgretBill automatically calculates line items, discounts, and GST/VAT/Sales Tax across 18 currencies, lets you add a 0%-fee Payment Link (PayPal, Wise, Square, or bank transfer), outputs a print-ready PDF in 60 seconds, and exports a 1-click 15-column CSV spreadsheet for Excel, Google Sheets, QuickBooks, or Xero.',
+    a: 'Unlike manual Docs or spreadsheet templates where formulas and page breaks easily snap, EgretBill automatically calculates line items, discounts, and GST/VAT/Sales Tax across 18 currencies, lets you add a 0%-fee Payment Link (PayPal, Wise, Square, or bank transfer), outputs a print-ready PDF in 60 seconds, and exports a 1-click 20-column CSV spreadsheet for Excel, Google Sheets, QuickBooks, or Xero.',
   },
   {
     q: 'How do EgretBill Autopilot and 2026 IRS / CRA tax prep work?',
@@ -129,9 +129,9 @@ export function HomeSeoOverview({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="font-bold text-slate-950 text-sm">Business Plan</h3>
-                <span className="font-bold text-slate-900">$35/mo · 3 Seats</span>
+                <span className="font-bold text-slate-900">$35/mo ($28/mo yearly · 3 seats)</span>
               </div>
               <p className="text-slate-600 leading-relaxed">
                 Everything in Pro plus 3 paid team seats included ($336/year billed annually), extra
@@ -152,7 +152,7 @@ export function HomeSeoOverview({
               <p className="text-slate-600 mt-0.5 leading-relaxed">
                 Paste your PayPal, Wise, Square, or bank checkout link in the Payment Link field
                 (0% EgretBill fee on Payment Links &amp; bank transfers, no platform markup) and
-                export a 1-click 15-column CSV spreadsheet (Excel, QuickBooks, or Xero ready) or
+                export a 1-click 20-column CSV spreadsheet (Excel, QuickBooks, or Xero ready) or
                 JSON backup anytime.
               </p>
             </div>

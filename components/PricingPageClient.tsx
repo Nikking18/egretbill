@@ -134,7 +134,7 @@ function getComparisonRows(interval: BillingInterval): ComparisonRow[] {
       business: true,
     },
     {
-      feature: '2026 Tax Prep (IRS $2,000 1099-NEC & CRA $30,000 CAD GST/HST)',
+      feature: 'Tax Prep (IRS $2,000 1099-NEC & CRA $30,000 CAD GST/HST)',
       guest: false,
       free: 'Summary preview',
       pro: 'Full Tax Prep + CPA ZIP & CSV packs',
@@ -937,7 +937,7 @@ export function PricingPageClient() {
                   '6 roles: Owner, Admin, Member, Viewer, Accountant & Approver',
                   'Invoice approval workflow & workspace Audit Logs',
                   '1-click CSV Ledger export for accountants',
-                  'Autopilot Co-Pilot, 2026 Tax Prep packs, 1-tap Interac/Zelle/Check & PWA',
+                  'Autopilot Co-Pilot, Tax Prep packs, 1-tap Interac/Zelle/Check & PWA',
                   'Email team invitations & prorated seat changes',
                 ].map((f) => (
                   <li key={f} className="flex items-start gap-2">
@@ -1168,7 +1168,7 @@ export function PricingPageClient() {
                   </p>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  3 paid seats included + $5/seat/mo extra, plus up to 5 free Accountant &amp; Approver seats across 6 roles.
+                  $28/mo (3 seats) + 2 × $5/mo extra seats (or $49/mo billed monthly), plus up to 5 free Accountant &amp; Approver seats across 6 roles.
                 </p>
               </div>
               <p className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 tabular-nums">
@@ -1294,7 +1294,7 @@ export function PricingPageClient() {
               </h2>
               <p>
                 Save PDFs straight from your browser&apos;s print dialog with no server upload, or
-                export a 1-click 15-column CSV spreadsheet and JSON backup on any plan. Optional
+                export a 1-click 20-column CSV spreadsheet and JSON backup on any plan. Optional
                 EU/German toggles (Reverse Charge, Small-Business Exemption, and optional beta
                 browser-local XRechnung 3.0 XML — validate before statutory filing) live under
                 Advanced Settings.
@@ -1326,7 +1326,7 @@ export function PricingPageClient() {
                 Comparing EgretBill with other invoicing tools?
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Read our honest 2026 side-by-side comparisons on pricing, watermarks, no-signup mode,
+                Read our honest side-by-side comparisons on pricing, watermarks, no-signup mode,
                 and team seats.
               </p>
             </div>

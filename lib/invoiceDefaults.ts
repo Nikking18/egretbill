@@ -427,6 +427,17 @@ export function sanitizeBackupPayload(raw: unknown): BackupSanitizationResult {
         defaultTemplateStyle: VALID_TEMPLATES.has(templateCandidate) ? templateCandidate : 'classic',
         defaultInvoiceLanguage: VALID_LANGUAGES.has(langCandidate) ? langCandidate : 'en',
         defaultPaymentLink: payLinkCheck.value,
+        ...(typeof bp.defaultPaymentInstructions === 'string'
+          ? {
+              defaultPaymentInstructions: safeStr(
+                bp.defaultPaymentInstructions
+                  .replace(/\r\n/g, '\n')
+                  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '')
+                  .trim(),
+                3000
+              ),
+            }
+          : {}),
         brandAccentColor: /^#[0-9a-fA-F]{6}$/.test(accentCandidate) ? accentCandidate : '#111827',
         invoiceNumberPrefix: safeStr(bp.invoiceNumberPrefix, 16) || 'INV-',
       };

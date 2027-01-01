@@ -1,5 +1,6 @@
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 import { formatCurrency } from '../calculations';
+import type { ExpenseCurrencySummary } from '../server/expenses';
 import type {
   CraGstCliffSummary,
   CurrencyTaxSummary,
@@ -16,6 +17,7 @@ export interface TaxSummaryDocumentProps {
   period: TaxSummaryPeriod;
   filingProfile: TaxFilingProfile;
   byCurrency: Record<string, CurrencyTaxSummary>;
+  expensesByCurrency?: Record<string, ExpenseCurrencySummary>;
   readinessChecks: TaxReadinessCheck[];
   craGstCliff?: CraGstCliffSummary | null;
   generatedAtIso: string;
@@ -233,6 +235,7 @@ export function TaxSummaryDocument({
   period,
   filingProfile,
   byCurrency,
+  expensesByCurrency,
   readinessChecks,
   craGstCliff,
   generatedAtIso,
@@ -297,6 +300,10 @@ export function TaxSummaryDocument({
             const omittedClients = Math.max(0, cur.clientSummaries.length - visibleClients.length);
             const clients1099Count = cur.clientSummaries.filter((c) => c.meets1099Threshold).length;
             const dueDates = filingProfile === 'ca' ? CA_DUE_DATES : US_DUE_DATES;
+            const expSummary = expensesByCurrency?.[cc] ?? cur.expenseSummary;
+            const outboundVendors = cur.vendorOutboundSummaries ?? [];
+            const visibleOutbound = outboundVendors.slice(0, MAX_CLIENTS_IN_PDF);
+            const omittedOutbound = Math.max(0, outboundVendors.length - visibleOutbound.length);
 
             return (
               <View key={cc}>
@@ -466,6 +473,110 @@ export function TaxSummaryDocument({
                     Note: Showing top {MAX_CLIENTS_IN_PDF} clients by volume. Download client-annual-summary.csv
                     in the ZIP pack for all {omittedClients + visibleClients.length} clients.
                   </Text>
+                ) : null}
+
+                {/* Deductible Expenses & Net Estimate */}
+                {expSummary && expSummary.count > 0 ? (
+                  <View wrap={false}>
+                    <Text style={s.sectionTitle}>
+                      Logged &amp; Deductible Expenses ({cc})
+                    </Text>
+                    <View style={s.kpiRow}>
+                      <View style={s.kpiCard}>
+                        <Text style={s.kpiLabel}>Logged Expenses (Gross)</Text>
+                        <Text style={s.kpiVal}>{formatCurrency(expSummary.total, cc, cc)}</Text>
+                        <Text style={s.kpiSub}>
+                          {expSummary.count} {expSummary.count === 1 ? 'entry' : 'entries'}
+                        </Text>
+                      </View>
+                      <View style={s.kpiCard}>
+                        <Text style={s.kpiLabel}>Deductible Expenses</Text>
+                        <Text style={s.kpiVal}>
+                          {formatCurrency(expSummary.deductibleTotal, cc, cc)}
+                        </Text>
+                        <Text style={s.kpiSub}>Respects Yes / 50% Meals / No</Text>
+                      </View>
+                      <View style={s.kpiCard}>
+                        <Text style={s.kpiLabel}>Contractor Paid</Text>
+                        <Text style={s.kpiVal}>
+                          {formatCurrency(expSummary.contractorTotal, cc, cc)}
+                        </Text>
+                        <Text style={s.kpiSub}>
+                          {expSummary.contractorCount}{' '}
+                          {expSummary.contractorCount === 1 ? 'payment' : 'payments'}
+                        </Text>
+                      </View>
+                      <View style={s.kpiCard}>
+                        <Text style={s.kpiLabel}>Est. Net (Cash - Deductible)</Text>
+                        <Text style={s.kpiVal}>
+                          {formatCurrency(
+                            cur.cashBasisCollected - expSummary.deductibleTotal,
+                            cc,
+                            cc
+                          )}
+                        </Text>
+                        <Text style={s.kpiSub}>
+                          Tax paid: {formatCurrency(expSummary.tax, cc, cc)}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Outbound Contractor Payments (1099-NEC) */}
+                {visibleOutbound.length > 0 ? (
+                  <View>
+                    <Text style={s.sectionTitle}>
+                      Outbound Contractor Payments ({cc})
+                      {filingProfile === 'us'
+                        ? ` — 1099-NEC Issued By You (${thresholdLabel})`
+                        : ' — Subcontractor Payouts'}
+                    </Text>
+                    <View style={s.table}>
+                      <View style={s.th} fixed>
+                        <Text style={[s.thCell, { flex: 2.8 }]}>Contractor / Vendor</Text>
+                        <Text style={[s.thCell, { flex: 0.9 }, s.right]}>Payments</Text>
+                        <Text style={[s.thCell, { flex: 1.5 }, s.right]}>Total Paid</Text>
+                        <Text style={[s.thCell, { flex: 1.3 }, s.right]}>
+                          {filingProfile === 'us' ? '1099-NEC' : 'Status'}
+                        </Text>
+                      </View>
+                      {visibleOutbound.map((v) => (
+                        <View key={v.vendorKey} style={s.tr} wrap={false}>
+                          <Text style={[s.td, { flex: 2.8, fontWeight: 700 }]}>
+                            {v.vendorName}
+                          </Text>
+                          <Text style={[s.td, { flex: 0.9 }, s.right]}>{v.paymentCount}</Text>
+                          <Text style={[s.td, { flex: 1.5, fontWeight: 700 }, s.right]}>
+                            {formatCurrency(v.totalPaid, cc, cc)}
+                          </Text>
+                          <Text
+                            style={[
+                              s.td,
+                              {
+                                flex: 1.3,
+                                fontWeight: 700,
+                                color: v.meets1099Threshold ? '#1A6E35' : '#64748B',
+                              },
+                              s.right,
+                            ]}
+                          >
+                            {filingProfile === 'us'
+                              ? v.meets1099Threshold
+                                ? thresholdLabel
+                                : 'Under'
+                              : 'Recorded'}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                    {omittedOutbound > 0 ? (
+                      <Text style={s.sub}>
+                        Note: Showing top {MAX_CLIENTS_IN_PDF} contractors by volume. See expenses.csv
+                        for all {omittedOutbound + visibleOutbound.length} outbound contractors.
+                      </Text>
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
             );

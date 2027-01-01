@@ -41,7 +41,7 @@ const TRUST_METRICS = [
   { label: '18 ISO Currencies', detail: 'USD, CAD, GBP, AUD, NZD, EUR & more' },
   { label: '5 Print-Ready Templates', detail: 'Classic, Minimal, Compact, Modern, Bold' },
   { label: '6 Team & Accountant Roles', detail: 'Up to 5 free Accountant & Approver seats' },
-  { label: 'Free Exports Forever', detail: '15-column CSV ledger & JSON backup' },
+  { label: 'Free Exports Forever', detail: '20-column CSV ledger & JSON backup' },
 ] as const;
 
 const CORE_CAPABILITIES = [
@@ -79,7 +79,7 @@ const CORE_CAPABILITIES = [
     icon: Paperclip,
     title: 'Attachments & Accountant Exports',
     description:
-      'Attach scope PDFs or job-site photos directly to any invoice for client download, and export a 1-click 15-column CSV spreadsheet for Excel, QuickBooks, or Xero alongside full JSON backups.',
+      'Attach scope PDFs or job-site photos directly to any invoice for client download, and export a 1-click 20-column CSV spreadsheet for Excel, QuickBooks, or Xero alongside full JSON backups.',
   },
 ] as const;
 
@@ -485,14 +485,14 @@ export function LandingPage() {
                 </span>
                 <span className="text-[rgba(203,224,210,0.3)]" aria-hidden="true">·</span>
                 <span>
-                  <strong className="text-[#9FE870] tabular-nums">$15/mo</strong> Pro
+                  <strong className="text-[#9FE870] tabular-nums">$15/mo</strong> ($12/mo yr) Pro
                 </span>
                 <span className="text-[rgba(203,224,210,0.3)]" aria-hidden="true">·</span>
                 <span>
-                  <strong className="text-white tabular-nums">$35/mo</strong> Business
+                  <strong className="text-white tabular-nums">$35/mo</strong> ($28/mo yr) Business
                 </span>
                 <span className="text-[rgba(203,224,210,0.3)] hidden md:inline" aria-hidden="true">·</span>
-                <span className="hidden md:inline">18 ISO Currencies · 15-Col CSV Export</span>
+                <span className="hidden md:inline">18 ISO Currencies · 20-Col CSV Export</span>
               </div>
               <p className="font-mono text-[10.5px] text-[#8EB29C]">
                 Billing via <strong className="text-[#CBE0D2]">Dodo Payments</strong> · Cancel anytime
@@ -559,7 +559,7 @@ export function LandingPage() {
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
               <div className="max-w-2xl">
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#1A6E35] mb-2">
-                  Autopilot &amp; 2026 Tax Readiness
+                  Autopilot &amp; Tax Readiness
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.035em] text-[#0D1912]">
                   Less admin busywork, zero loss of control.
@@ -747,7 +747,7 @@ export function LandingPage() {
               <div className="space-y-1">
                 <h3 className="font-bold text-[#0D1912]">Your data stays portable</h3>
                 <p className="text-xs text-[#4A5D52] leading-relaxed">
-                  Export a 15-column CSV ledger or JSON backup for free anytime. Paid plans are billed transparently via Dodo Payments—cancel whenever you like.
+                  Export a 20-column CSV ledger or JSON backup for free anytime. Paid plans are billed transparently via Dodo Payments—cancel whenever you like.
                 </p>
               </div>
             </div>

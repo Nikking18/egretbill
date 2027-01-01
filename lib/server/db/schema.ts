@@ -300,6 +300,7 @@ export const businessProfiles = pgTable(
       .notNull()
       .default('en'),
     defaultPaymentLink: text('default_payment_link').notNull().default(''),
+    defaultPaymentInstructions: text('default_payment_instructions').notNull().default(''),
     brandAccentColor: text('brand_accent_color').notNull().default('#111827'),
     invoiceNumberPrefix: text('invoice_number_prefix').notNull().default('INV-'),
     isDefault: boolean('is_default').notNull().default(true),
@@ -1147,6 +1148,12 @@ export const expenses = pgTable(
     amountMu: bigint('amount_mu', { mode: 'number' }).notNull().default(0),
     taxMu: bigint('tax_mu', { mode: 'number' }).notNull().default(0),
     isBillable: boolean('is_billable').notNull().default(false),
+    isContractorPayment: boolean('is_contractor_payment').notNull().default(false),
+    deductibility: text('deductibility', {
+      enum: ['yes', '50_meals', 'no'],
+    })
+      .notNull()
+      .default('yes'),
     receiptStorageKey: text('receipt_storage_key'),
     receiptFileName: text('receipt_file_name'),
     receiptContentType: text('receipt_content_type'),
@@ -1158,6 +1165,11 @@ export const expenses = pgTable(
     index('expenses_org_date_idx').on(t.organizationId, t.expenseDate),
     index('expenses_org_client_idx').on(t.organizationId, t.clientId),
     index('expenses_org_category_idx').on(t.organizationId, t.category),
+    index('expenses_org_contractor_idx').on(
+      t.organizationId,
+      t.isContractorPayment,
+      t.expenseDate
+    ),
   ]
 );
 

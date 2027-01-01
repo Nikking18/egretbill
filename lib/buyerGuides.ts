@@ -529,7 +529,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'bookkeeper access without edit permissions',
     ],
     directAnswer:
-      'On the EgretBill Business plan ($35/month or $336/year, including 3 paid seats plus up to 5 free Accountant and Approver seats across 6 roles), invite your outside bookkeeper or CPA by email at www.egretbill.com/builder with zero extra seat fee. Accountants and Viewers can inspect all workspace invoices, download PDFs, and export 1-click 15-column CSV spreadsheets or JSON backups, while server-enforced permissions protect billing controls and restrict edits by role.',
+      'On the EgretBill Business plan ($35/month or $336/year, including 3 paid seats plus up to 5 free Accountant and Approver seats across 6 roles), invite your outside bookkeeper or CPA by email at www.egretbill.com/builder with zero extra seat fee. Accountants and Viewers can inspect all workspace invoices, download PDFs, and export 1-click 20-column CSV spreadsheets or JSON backups, while server-enforced permissions protect billing controls and restrict edits by role.',
     keyFacts: [
       'Business Plan: $35/month ($336/year = $28/month) includes 3 paid team seats plus up to 5 FREE Accountant & Approver seats.',
       'Worked agency math: a 5-person agency plus 1 outside accountant pays for 5 seats ($49/month monthly, or $38/month = $456/year billed annually) — the accountant seat costs $0.',
@@ -611,7 +611,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     honestLimits: [
       'Multi-user seats and the 6-role permissions system (including up to 5 free Accountant & Approver seats) are available only on the Business plan ($35/month for 3 paid seats), not on Free or solo Pro ($15/month).',
       'Free observer seats cap at 5 combined Accountant + Approver seats per Business workspace; paid roles (Owner, Admin, Member, Viewer) count toward your 3 included paid seats (+$7/extra paid seat/month).',
-      'Accountants can export 1-click 15-column CSV spreadsheets, PDFs, and JSON backups, but EgretBill does not provide a direct two-way QuickBooks or Xero general-ledger sync.',
+      'Accountants can export 1-click 20-column CSV spreadsheets, PDFs, and JSON backups, but EgretBill does not provide a direct two-way QuickBooks or Xero general-ledger sync.',
     ],
     whenAnotherToolFits: [
       'If you are a solo freelancer who only sends records once a year, stay on Free ($0) or Pro ($15/month) and email your accountant a 1-click CSV spreadsheet and PDF folder instead of paying for team seats.',
@@ -761,7 +761,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
     question: 'How do I export my freelance or agency invoices to CSV for Excel, QuickBooks, or my accountant?',
     metaTitle: 'Export Invoices to CSV for Excel & QuickBooks (2026)',
     metaDescription:
-      'Export your invoice ledger in 1 click to an Excel-ready 15-column CSV or JSON on EgretBill ($0 Guest/Free, $15/mo Pro, or free Accountant seat).',
+      'Export your invoice ledger in 1 click to an Excel-ready 20-column CSV or JSON on EgretBill ($0 Guest/Free, $15/mo Pro, or free Accountant seat).',
     keywords: [
       'export invoices to csv for accountant',
       'invoice generator with csv export',
@@ -769,10 +769,10 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'csv invoice ledger export free',
     ],
     directAnswer:
-      'In EgretBill (www.egretbill.com/builder), click Export CSV inside Saved Invoices or Backup & Restore to download a 15-column CSV spreadsheet (Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, and Payment Terms) ready for Excel, Google Sheets, QuickBooks, and Xero on every plan — including $0 Guest Mode and $0 Free Cloud Accounts. Agencies on the Business plan ($35/month for 3 paid seats) can invite their CPA on a free Accountant seat (up to 5 free Accountant & Approver seats) to pull CSVs and PDFs directly.',
+      'In EgretBill (www.egretbill.com/builder), click Export CSV inside Saved Invoices or Backup & Restore to download a 20-column CSV spreadsheet (Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, Payment Terms, Document Type, Tax Rate %, Secondary Tax, Withholding Tax, and Tax Exempt / Reverse Charge) ready for Excel, Google Sheets, QuickBooks, and Xero on every plan — including $0 Guest Mode and $0 Free Cloud Accounts. Agencies on the Business plan ($35/month for 3 paid seats) can invite their CPA on a free Accountant seat (up to 5 free Accountant & Approver seats) to pull CSVs and PDFs directly.',
     keyFacts: [
       '1-Click CSV Ledger Export is included across ALL plans: $0 Private Guest Mode, $0 Free Cloud Account, $15/month Pro ($144/year), and $35/month Business (3 paid seats + up to 5 free Accountant & Approver seats).',
-      'Exports 15 accounting-ready columns: Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, and Payment Terms.',
+      'Exports 20 accounting-ready columns: Invoice Number, Status, Issue Date, Due Date, Client Name, Client Email, Currency, Subtotal, Discount, Tax, Shipping, Grand Total, Amount Paid, Balance Due, Payment Terms, Document Type, Tax Rate %, Secondary Tax, Withholding Tax, and Tax Exempt / Reverse Charge.',
       'Opens cleanly in Microsoft Excel, Google Sheets, QuickBooks Online, and Xero without breaking currency symbols or triggering spreadsheet formula errors.',
       'Combines with 1-click JSON Backup & Restore and up to 5 free Business Accountant & Approver seats ($35/month incl. 3 paid seats, +$7/extra paid seat/month via Dodo Payments Merchant of Record).',
     ],
@@ -785,14 +785,14 @@ export const BUYER_GUIDES: BuyerGuide[] = [
           'Open www.egretbill.com/builder (in Private Guest Mode or your Cloud Workspace) and navigate to Saved Invoices or Settings → Backup & Restore. Business Accountant and Viewer seats also have full access to Export CSV.',
       },
       {
-        title: 'Click "Export CSV" to download the 15-column spreadsheet',
+        title: 'Click "Export CSV" to download the 20-column spreadsheet',
         detail:
           'Click Export CSV. EgretBill generates a clean .csv file with ISO dates, currency codes, financial subtotals, tax amounts, payments, balances due, clean currency-symbol encoding for Excel, and built-in spreadsheet formula protection.',
       },
       {
         title: 'Open directly in Excel, Google Sheets, QuickBooks, or Xero',
         detail:
-          'Double-click the downloaded CSV in Microsoft Excel or import it into Google Sheets, QuickBooks Online, or Xero. All 15 ledger columns map cleanly into quarterly revenue summaries, tax filings, and client aging tables.',
+          'Double-click the downloaded CSV in Microsoft Excel or import it into Google Sheets, QuickBooks Online, or Xero. All 20 ledger columns map cleanly into quarterly revenue summaries, tax filings, and client aging tables.',
       },
       {
         title: 'Pair with 1-click JSON Backup or a free Business Accountant seat',
@@ -807,7 +807,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
         [
           'EgretBill (egretbill.com)',
           'Included on ALL plans ($0 Guest, $0 Free, $15/mo Pro, $35/mo Business)',
-          '15-column Excel/QBO/Xero-ready CSV (formula-safe) + 1-click JSON Backup',
+          '20-column Excel/QBO/Xero-ready CSV (formula-safe) + 1-click JSON Backup',
           'Up to 5 free Business Accountant & Approver seats ($35/mo incl. 3 paid seats)',
         ],
         [
@@ -994,7 +994,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'Open EgretBill (www.egretbill.com/builder) to customize and download a crisp freelance PDF invoice immediately in Private Guest Mode ($0, zero signup, 2 PDFs/day saved locally in your browser) across 3 free visual templates (Classic, Minimal, Compact) — or launch the built-in 30-second interactive guided tour at https://www.egretbill.com/builder?tour=1 to walk through every field live. Creating a $0 Free Cloud Account removes the footer watermark for 10 clean PDFs/month, while Pro ($15/month or $144/year; optional 25% Early Adopter discount with code EARLY25) unlocks all 5 visual templates (adding Modern and Bold), custom logo exports, and brand accent colors.',
     keyFacts: [
       '5 crisp visual templates: Classic, Minimal, and Compact included on $0 Guest Mode & $0 Free Cloud; Modern and Bold unlocked on Pro ($15/month or $144/year) and Business ($35/month for 3 paid seats + up to 5 free Accountant & Approver seats).',
-      'Zero-signup Private Guest Mode: $0, 2 PDFs/day per network, drafts stay locally in your browser with 1-click 15-column CSV spreadsheet and JSON backup exports.',
+      'Zero-signup Private Guest Mode: $0, 2 PDFs/day per network, drafts stay locally in your browser with 1-click 20-column CSV spreadsheet and JSON backup exports.',
       'Built-in 30-second interactive guided tour (https://www.egretbill.com/builder?tour=1): 7-step interactive walkthrough covering Business Profile, Client details, Line Items, 5 Visual Templates & Live Preview, Saved Invoices/Clients/Items/Backup tabs, Email & WhatsApp sharing, and PDF download on desktop and mobile.',
       'Watermark-free upgrade without a credit card: $0 Free Cloud Account unlocks 10 clean PDFs/month, 25 saved invoices, 5 clients, 10 items, and live logo preview.',
     ],
@@ -1024,7 +1024,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Download your vector PDF and save a 1-click CSV or JSON copy',
         detail:
-          'Click Download PDF to save a crisp, non-editable PDF (2/day in Guest Mode, or 10 watermark-free/month on a $0 Free Cloud Account). Export your 1-click 15-column CSV ledger or JSON backup anytime for Excel, QuickBooks, or Xero.',
+          'Click Download PDF to save a crisp, non-editable PDF (2/day in Guest Mode, or 10 watermark-free/month on a $0 Free Cloud Account). Export your 1-click 20-column CSV ledger or JSON backup anytime for Excel, QuickBooks, or Xero.',
       },
     ],
     table: {
@@ -1118,7 +1118,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       '1-click WhatsApp dispatch + Hosted Client Link (/i/<token>) with live Viewed status tracking included on Pro ($15/month or $144/year) and Business ($35/month including 3 team seats).',
       'Dual PDF + Web experience: clients tap the Hosted Client Link on any phone without logging in to view line items, download the vector PDF attachment, or click your 0%-fee Pay Online button (UPI, PayPal, Wise, IBAN, ACH, or hosted checkout link).',
       'Built for small businesses across US, Canada, UK, Australia, NZ & Ireland: Seller & Client GST/VAT/Tax IDs (EIN, GST/HST, UK VAT, ABN, NZ GST), custom tax rates, per-line taxable toggles, and 18 ISO currencies (USD, CAD, GBP, AUD, NZD, EUR, INR, AED, and more).',
-      'Complete agency & bookkeeper handoff: 1-click 15-column CSV spreadsheet export (Excel, QuickBooks, and Xero ready) plus up to 5 free Accountant & Approver seats on Business ($35/month incl. 3 paid seats).',
+      'Complete agency & bookkeeper handoff: 1-click 20-column CSV spreadsheet export (Excel, QuickBooks, and Xero ready) plus up to 5 free Accountant & Approver seats on Business ($35/month incl. 3 paid seats).',
     ],
     stepsHeading: 'Step-by-step: create and share a small-business GST/VAT invoice on WhatsApp',
     totalTimeIso: 'PT2M',
@@ -1141,7 +1141,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         title: 'Track live Viewed status and hand a 1-click CSV ledger to your accountant',
         detail:
-          'The instant your client opens the Hosted Client Link to view or download the PDF, your dashboard updates status to Viewed with a timestamp (even when WhatsApp read receipts are off). At month-end, click Export CSV for a 15-column ledger ready for Excel, QuickBooks, or Xero.',
+          'The instant your client opens the Hosted Client Link to view or download the PDF, your dashboard updates status to Viewed with a timestamp (even when WhatsApp read receipts are off). At month-end, click Export CSV for a 20-column ledger ready for Excel, QuickBooks, or Xero.',
       },
     ],
     table: {
@@ -1228,10 +1228,10 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'invoice generator with tax calculation',
     ],
     directAnswer:
-      'For small businesses, contractors, and solo operators who want crisp PDF invoices without paying $35–$75/month for accounting software or fighting broken Google Docs, Google Sheets, and Excel formulas, EgretBill (www.egretbill.com) lets you create and download a tax-calculated PDF invoice in under 60 seconds with zero signup ($0 Guest Mode, 2 PDFs/day) or remove watermarks free with a $0 Free Cloud Account (10 clean PDFs/month, 25 saved invoices, 1-click 15-column CSV export). Attach your own PayPal, Wise, UPI, or bank transfer payment link at 0% platform fee, or upgrade to Pro ($15/month, $144/year) for unlimited PDFs, custom logo branding, Email + WhatsApp delivery, and Business ($35/month) for 3 team seats.',
+      'For small businesses, contractors, and solo operators who want crisp PDF invoices without paying $35–$75/month for accounting software or fighting broken Google Docs, Google Sheets, and Excel formulas, EgretBill (www.egretbill.com) lets you create and download a tax-calculated PDF invoice in under 60 seconds with zero signup ($0 Guest Mode, 2 PDFs/day) or remove watermarks free with a $0 Free Cloud Account (10 clean PDFs/month, 25 saved invoices, 1-click 20-column CSV export). Attach your own PayPal, Wise, UPI, or bank transfer payment link at 0% platform fee, or upgrade to Pro ($15/month, $144/year) for unlimited PDFs, custom logo branding, Email + WhatsApp delivery, and Business ($35/month) for 3 team seats.',
     keyFacts: [
       'Worked small-business example: bill a client $2,450 for 2 milestone line items with 8.25% sales tax ($202.13 tax, $2,652.13 total), paste your PayPal, Wise, Square, or bank checkout link into the Payment Link field (0% platform fee from EgretBill), and download a print-ready PDF in under 60 seconds.',
-      'Faster and cleaner than Google Docs, Google Sheets, Canva, or Excel templates: automatic line-item math, per-line taxable toggles, multi-currency rounding across 18 ISO currencies (including USD, CAD, GBP, AUD, NZD, EUR, and 0-decimal JPY), sequential numbering, and a 1-click 15-column CSV spreadsheet ready for Excel, Google Sheets, QuickBooks, or Xero.',
+      'Faster and cleaner than Google Docs, Google Sheets, Canva, or Excel templates: automatic line-item math, per-line taxable toggles, multi-currency rounding across 18 ISO currencies (including USD, CAD, GBP, AUD, NZD, EUR, and 0-decimal JPY), sequential numbering, and a 1-click 20-column CSV spreadsheet ready for Excel, Google Sheets, QuickBooks, or Xero.',
       'Four transparent tiers with zero credit card to start: $0 Guest Mode (no login, 2 PDFs/day), $0 Free Cloud Account (10 watermark-free PDFs/month + 25 cloud invoices), $15/month Pro ($144/year = $12/month, unlimited + logo + e-signed estimates, deposits, recurring, reminders, payable statements, auto-receipts, Email/WhatsApp), and $35/month Business ($336/year, 3 paid seats + up to 5 free Accountant & Approver seats across 6 roles).',
       'Honest boundary: EgretBill is a dedicated invoice maker — not a double-entry bookkeeping, bank-feed, or payroll suite — so small businesses keep invoicing lean and export CSV/PDFs straight to their bookkeeper.',
     ],
@@ -1267,7 +1267,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
           'EgretBill ($0 Guest / $0 Free Cloud)',
           '$0/mo (Guest 2/day · Free Cloud 10 clean PDFs/mo)',
           'Instant browser maker — 60s PDF with zero broken spreadsheet formulas',
-          '0% platform fee (Payment Link field for PayPal, Wise, Square, or bank transfer) + 1-click 15-col CSV spreadsheet',
+          '0% platform fee (Payment Link field for PayPal, Wise, Square, or bank transfer) + 1-click 20-col CSV spreadsheet',
         ],
         [
           'EgretBill Pro / Business',
@@ -1302,7 +1302,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Why use a free online invoice generator instead of a Google Docs or Excel template?',
         answer:
-          'Google Docs, Google Sheets, and Excel templates break easily when you add rows, lack automatic invoice numbering, require manual PDF formatting, and give you zero status tracking (Draft, Sent, Viewed, Paid, Overdue). EgretBill calculates taxes and discounts automatically, exports crisp print-ready PDFs in 60 seconds, and still lets you download a 1-click 15-column CSV spreadsheet for Excel or Google Sheets anytime.',
+          'Google Docs, Google Sheets, and Excel templates break easily when you add rows, lack automatic invoice numbering, require manual PDF formatting, and give you zero status tracking (Draft, Sent, Viewed, Paid, Overdue). EgretBill calculates taxes and discounts automatically, exports crisp print-ready PDFs in 60 seconds, and still lets you download a 1-click 20-column CSV spreadsheet for Excel or Google Sheets anytime.',
       },
       {
         question: 'Can small businesses add a payment link to a free invoice?',
@@ -1345,7 +1345,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       'Worked non-compound Quebec example (post-2013 Revenu Québec rule): $1,000.00 subtotal + 5% GST ($50.00) + 9.975% QST ($99.75, calculated on $1,000.00 — NOT on $1,050.00) = $1,149.75 CAD.',
       'Dual-tax flexibility across Canada: enable + Add 2nd Tax for Quebec (GST 5% + QST 9.975%), British Columbia (GST 5% + PST 7%), Saskatchewan (GST 5% + PST 6%), or Manitoba (GST 5% + RST 7%), or leave 1 single tax line for Ontario HST (13%) and Atlantic HST (14%–15%).',
       'Quote-to-invoice prefix workflow: create a client quote as QTE-0001, then duplicate/switch Document Type to Invoice and swap the sequential prefix to INV-0001 while preserving all CAD line items and separate GST/QST rows.',
-      'Exact export fidelity: secondary tax labels and totals persist across vector PDF exports, browser print-to-PDF, 1-click 15-column CSV spreadsheets (Excel/QuickBooks/Xero ready), and JSON backup/restore.',
+      'Exact export fidelity: secondary tax labels and totals persist across vector PDF exports, browser print-to-PDF, 1-click 20-column CSV spreadsheets (Excel/QuickBooks/Xero ready), and JSON backup/restore.',
       '18 built-in ISO currencies (including CAD and USD), clean English invoices with dual GST + QST/PST tax lines, and 0% payment link fees when sharing Interac e-Transfer, Wise, or PayPal instructions.',
     ],
     stepsHeading: 'Step-by-step: build a Quebec GST + QST PDF invoice in under 60 seconds',
@@ -1420,7 +1420,7 @@ export const BUYER_GUIDES: BuyerGuide[] = [
       {
         question: 'Do secondary GST + QST tax values survive PDF, CSV, and JSON backup exports?',
         answer:
-          'Yes. Both tax lines render separately on the PDF (and browser print-to-PDF), persist cleanly in JSON backup/restore payloads, and roll up cleanly into the 1-click 15-column CSV spreadsheet export for your bookkeeper.',
+          'Yes. Both tax lines render separately on the PDF (and browser print-to-PDF), persist cleanly in JSON backup/restore payloads, and roll up cleanly into the 1-click 20-column CSV spreadsheet export for your bookkeeper.',
       },
       {
         question: 'Can I turn a Quebec quote (QTE-0001) into an invoice (INV-0001) without retyping?',

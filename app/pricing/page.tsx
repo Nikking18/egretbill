@@ -6,9 +6,9 @@ import { safeJsonLd } from '../../lib/safeJsonLd';
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: 'EgretBill Pricing — $0 Free, $12/mo Pro (0% Fees)',
+  title: 'EgretBill Pricing — $0 Free, $15/mo Pro ($12/mo Yr)',
   description:
-    'Compare $0 Guest, $0 Free Cloud (10 clean PDFs/mo), $15/mo Pro, and $35/mo Business with 0% platform fee on Payment Links & bank transfers.',
+    'Compare $0 Guest, $0 Free Cloud (10 clean PDFs/mo), $15/mo Pro ($12/mo yr), and $35/mo Business ($28/mo yr) with 0% fee on Payment Links & bank transfers.',
   keywords: [
     'free invoice generator pricing',
     'cheap invoice software for freelancers',
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'EgretBill Pricing — $0 Free, $15/mo Pro, $35/mo Business (3 Seats)',
     description:
-      'Compare Private Guest Mode ($0), Free Cloud Account ($0, 10 clean PDFs/mo), Pro ($15/mo unlimited + Email & WhatsApp), and Business ($35/mo incl. 3 team seats).',
+      'Compare Private Guest Mode ($0), Free Cloud Account ($0, 10 clean PDFs/mo), Pro ($15/mo or $12/mo yearly + Email & WhatsApp), and Business ($35/mo or $28/mo yearly, 3 seats).',
     url: 'https://www.egretbill.com/pricing',
     siteName: 'EgretBill',
     type: 'website',
