@@ -10,6 +10,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseJsonBody,
+  sanitizeErrorForLog,
 } from '../../../../lib/server/http';
 import { percentToBps } from '../../../../lib/server/money';
 import { ProfileUpdateSchema } from '../../../../lib/server/schemas';
@@ -206,7 +207,9 @@ export async function PUT(req: Request) {
     if (previousLogoToDelete) {
       await getObjectStorage()
         .delete(previousLogoToDelete)
-        .catch((err) => console.error('[profile] failed deleting cleared logo:', err));
+        .catch((err) =>
+          console.error('[profile] failed deleting cleared logo:', sanitizeErrorForLog(err))
+        );
     }
 
     return jsonNoStore({ profile: serializeProfile(savedRow) });
@@ -314,7 +317,9 @@ export async function DELETE(req: Request) {
     if (previousLogoKey) {
       await getObjectStorage()
         .delete(previousLogoKey)
-        .catch((err) => console.error('[profile] failed deleting logo on reset:', err));
+        .catch((err) =>
+          console.error('[profile] failed deleting logo on reset:', sanitizeErrorForLog(err))
+        );
     }
 
     return jsonNoStore({ profile: serializeProfile(savedRow) });

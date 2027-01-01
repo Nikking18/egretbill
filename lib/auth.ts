@@ -7,6 +7,7 @@ import { asc, eq } from 'drizzle-orm';
 import { getDb, type AppDb } from './server/db';
 import * as schema from './server/db/schema';
 import { sendMagicLinkEmail } from './server/email';
+import { isTurnstileStrictProduction } from './server/turnstile';
 
 export const SESSION_COOKIE_PREFIX = 'fig';
 
@@ -140,6 +141,56 @@ function resolveBetterAuthIpHeaders(): string[] {
   return [];
 }
 
+const DUMMY_TURNSTILE_SECRET_RE = /^[123]x000/i;
+
+function extractTurnstileHostname(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const host = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`).hostname
+      .trim()
+      .toLowerCase();
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveTurnstileAllowedHostnames(strictProd: boolean): string[] {
+  const explicit = (process.env.TURNSTILE_HOSTNAMES ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  if (explicit.length > 0) {
+    return Array.from(new Set(explicit));
+  }
+  if (!strictProd) {
+    return [];
+  }
+  const canonical = new Set<string>(['www.egretbill.com', 'egretbill.com']);
+  const baseHost = extractTurnstileHostname(resolveBaseUrl());
+  if (baseHost && baseHost !== 'localhost' && baseHost !== '127.0.0.1') {
+    canonical.add(baseHost);
+  }
+  const appHost = extractTurnstileHostname(process.env.NEXT_PUBLIC_APP_URL);
+  if (appHost && appHost !== 'localhost' && appHost !== '127.0.0.1') {
+    canonical.add(appHost);
+  }
+  const serverAppHost = extractTurnstileHostname(process.env.APP_URL);
+  if (serverAppHost && serverAppHost !== 'localhost' && serverAppHost !== '127.0.0.1') {
+    canonical.add(serverAppHost);
+  }
+  const prodHost = extractTurnstileHostname(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  if (prodHost) canonical.add(prodHost);
+  if (process.env.VERCEL_ENV?.trim().toLowerCase() === 'preview') {
+    const vercelHost = extractTurnstileHostname(process.env.VERCEL_URL);
+    if (vercelHost) canonical.add(vercelHost);
+    const branchHost = extractTurnstileHostname(process.env.VERCEL_BRANCH_URL);
+    if (branchHost) canonical.add(branchHost);
+  }
+  return Array.from(canonical);
+}
+
 function buildAuth(db: AppDb) {
   const baseURL = resolveBaseUrl();
   const trustedOrigins = [baseURL];
@@ -157,7 +208,12 @@ function buildAuth(db: AppDb) {
   const googleConfigured = Boolean(
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
   );
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
+  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() ?? '';
+  const strictTurnstile = isTurnstileStrictProduction();
+  const hasValidTurnstileSecret =
+    Boolean(turnstileSecret) &&
+    !(strictTurnstile && DUMMY_TURNSTILE_SECRET_RE.test(turnstileSecret));
+  const allowedTurnstileHostnames = resolveTurnstileAllowedHostnames(strictTurnstile);
 
   return betterAuth({
     baseURL,
@@ -323,15 +379,49 @@ function buildAuth(db: AppDb) {
           },
         },
       }),
-      ...(turnstileSecret
+      ...(hasValidTurnstileSecret
         ? [
             captcha({
               provider: 'cloudflare-turnstile',
               secretKey: turnstileSecret,
               endpoints: ['/sign-in/magic-link'],
+              expectedAction: 'guest_pdf',
+              ...(allowedTurnstileHostnames.length > 0
+                ? { allowedHostnames: allowedTurnstileHostnames }
+                : {}),
             }),
           ]
-        : []),
+        : strictTurnstile
+          ? [
+              {
+                id: 'turnstile-strict-guard',
+                onRequest: async (request: Request) => {
+                  try {
+                    const pathname = new URL(request.url).pathname;
+                    if (pathname === '/api/auth/sign-in/magic-link') {
+                      return {
+                        response: new Response(
+                          JSON.stringify({
+                            error: 'service_unavailable',
+                            message: 'Bot verification is not configured.',
+                          }),
+                          {
+                            status: 503,
+                            headers: {
+                              'Content-Type': 'application/json',
+                              'Cache-Control': 'no-store',
+                            },
+                          }
+                        ),
+                      };
+                    }
+                  } catch {
+                    // ignore malformed URL
+                  }
+                },
+              },
+            ]
+          : []),
       nextCookies(), // MUST remain the last plugin
     ],
   });
@@ -339,12 +429,26 @@ function buildAuth(db: AppDb) {
 
 let cachedAuth: ReturnType<typeof buildAuth> | null = null;
 let cachedAuthDb: AppDb | null = null;
+let cachedAuthKey = '';
 
 export function getAuth() {
   const db = getDb();
-  if (!cachedAuth || cachedAuthDb !== db) {
+  const authKey = [
+    process.env.TURNSTILE_SECRET_KEY?.trim() ?? '',
+    String(isTurnstileStrictProduction()),
+    process.env.TURNSTILE_HOSTNAMES ?? '',
+    process.env.VERCEL_ENV ?? '',
+    process.env.BETTER_AUTH_URL ?? '',
+    process.env.NEXT_PUBLIC_APP_URL ?? '',
+    process.env.APP_URL ?? '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '',
+    process.env.VERCEL_URL ?? '',
+    process.env.VERCEL_BRANCH_URL ?? '',
+  ].join('|');
+  if (!cachedAuth || cachedAuthDb !== db || cachedAuthKey !== authKey) {
     cachedAuth = buildAuth(db);
     cachedAuthDb = db;
+    cachedAuthKey = authKey;
   }
   return cachedAuth;
 }

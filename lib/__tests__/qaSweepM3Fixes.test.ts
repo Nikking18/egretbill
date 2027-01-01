@@ -319,10 +319,18 @@ describe('QA Sweep M3 Regression Tests', () => {
     await dbHandle.db.insert(schema.autopilotPolicies).values({
       organizationId: proEurCtx.organization.id,
       globalTrustLevel: 'autopilot',
+      switchSavedClientsAutoSend: true,
       switchNewClientsAutoSend: true,
       maxAutoAmountMu: 500_000,
       minConfidenceBps: 5000,
       dailyAutoActionLimit: 25,
+    });
+    // SEC-D15-01: Model-extracted recipients require a verified saved client record to auto-send
+    await dbHandle.db.insert(schema.clients).values({
+      organizationId: proEurCtx.organization.id,
+      name: 'Euro Buyer',
+      email: 'buyer@eu.test',
+      address: '',
     });
     delete process.env.AUTOPILOT_DISABLE_LLM;
     process.env.CLOUDFLARE_ACCOUNT_ID = 'cf_m3_test';
@@ -739,7 +747,7 @@ describe('QA Sweep M3 Regression Tests', () => {
     const orgB = await seedWorkspace(dbHandle.db, {
       email: 'bk-paid-cad@test.local',
       name: 'Paid CAD Corp',
-      plan: 'pro',
+      plan: 'business',
       defaultCurrency: 'CAD',
       defaultCurrencySymbol: 'CA$',
     });

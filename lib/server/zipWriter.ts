@@ -113,10 +113,10 @@ export function sanitizeZipSegment(rawSegment: string, fallback = 'item'): strin
     .trim()
     .replace(/^\.+|\.+$/g, '');
   if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
-  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(cleaned)) {
-    return `_${cleaned}`;
-  }
-  return safeSlice(cleaned, 120) || fallback;
+  const normalized = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(cleaned)
+    ? `_${cleaned}`
+    : cleaned;
+  return truncatePreservingExtension(normalized, 120) || fallback;
 }
 
 function deduplicateEntryName(

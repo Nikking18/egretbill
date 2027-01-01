@@ -68,10 +68,24 @@ export function isDevMagicLinkEnabled(): boolean {
   const clerkConfigured = Boolean(
     process.env.CLERK_SECRET_KEY && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
   );
+  const allowedRuntime =
+    !process.env.VERCEL_ENV &&
+    ((process.env.NODE_ENV === 'test' && process.env.VITEST === 'true') ||
+      process.env.ALLOW_DEV_MAGIC_LINK === 'true');
   return (
+    allowedRuntime &&
     process.env.NODE_ENV !== 'production' &&
     !isResendConfigured() &&
     !clerkConfigured
+  );
+}
+
+function shouldLogDevAuthUrl(): boolean {
+  return (
+    !process.env.VERCEL_ENV &&
+    process.env.NODE_ENV !== 'production' &&
+    (process.env.ALLOW_DEV_MAGIC_LINK === 'true' ||
+      process.env.NODE_ENV === 'development')
   );
 }
 
@@ -595,6 +609,12 @@ function sanitizeHtmlTags(html: string): string {
           continue;
         }
       }
+
+      if (!closed) {
+        out += '&lt;';
+        i = lt + 1;
+        continue;
+      }
     }
 
     out += '<';
@@ -762,7 +782,9 @@ export async function sendMagicLinkEmail({
       createdAt: now,
       expiresAt: now + DEV_LINK_TTL_MS,
     });
-    console.info(`\n[auth][dev-magic-link] Sign-in link for ${safeEmail}:\n${safeUrl}\n`);
+    if (shouldLogDevAuthUrl()) {
+      console.info(`\n[auth][dev-magic-link] Sign-in link for ${safeEmail}:\n${safeUrl}\n`);
+    }
     return;
   }
 
@@ -834,7 +856,9 @@ export async function sendTeamInviteEmail({
       createdAt: now,
       expiresAt: now + DEV_LINK_TTL_MS,
     });
-    console.info(`\n[team][dev-invite] Invitation link for ${safeEmail} (${role} @ ${organizationName}):\n${safeInviteUrl}\n`);
+    if (shouldLogDevAuthUrl()) {
+      console.info(`\n[team][dev-invite] Invitation link for ${safeEmail} (${role} @ ${organizationName}):\n${safeInviteUrl}\n`);
+    }
     return { delivered: true };
   }
 
@@ -914,7 +938,9 @@ export async function sendReplyToVerificationEmail(params: {
       createdAt: now,
       expiresAt: now + DEV_LINK_TTL_MS,
     });
-    console.info(`\n[email][dev-verify-replyto] Verification link for ${safeEmail}:\n${safeVerifyUrl}\n`);
+    if (shouldLogDevAuthUrl()) {
+      console.info(`\n[email][dev-verify-replyto] Verification link for ${safeEmail}:\n${safeVerifyUrl}\n`);
+    }
     return { delivered: true };
   }
 

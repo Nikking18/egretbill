@@ -34,6 +34,15 @@ export async function POST(req: Request) {
       req,
     });
 
+    if (ctx.organization.emailSendingPaused) {
+      throw new ApiError(
+        403,
+        'sending_paused',
+        ctx.organization.emailPauseReason ||
+          'Email sending for this workspace is temporarily paused due to recent bounces or spam complaints.'
+      );
+    }
+
     const db = getDb();
     const now = new Date();
     const rawToken = randomBytes(24).toString('base64url');
@@ -42,7 +51,18 @@ export async function POST(req: Request) {
 
     const outcome = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
-      await scoped.lockOrgForUpdate();
+      const lockedOrg = await scoped.lockOrgForUpdate();
+      if (!lockedOrg) {
+        throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+      if (lockedOrg.emailSendingPaused) {
+        throw new ApiError(
+          403,
+          'sending_paused',
+          lockedOrg.emailPauseReason ||
+            'Email sending for this workspace is temporarily paused due to recent bounces or spam complaints.'
+        );
+      }
       const profile = await scoped.getDefaultProfile();
       if (!profile) {
         throw new ApiError(

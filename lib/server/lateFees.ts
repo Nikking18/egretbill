@@ -6,7 +6,7 @@ import type { AppDb } from './db';
 import * as schema from './db/schema';
 import { ApiError } from './http';
 import { currencyMinorDigits, fromMinorUnits } from './money';
-import { computeNetPayableMu, sumInvoiceSettledAmounts } from './payments';
+import { computeNetPayableMu, scaleRoundedMu, sumInvoiceSettledAmounts } from './payments';
 
 export interface LateFeePolicy {
   enabled: boolean;
@@ -126,7 +126,7 @@ export function computeLateFeeAmountMu(
   if (rule.mode === 'percent') {
     const clampedBps = clampInt(rule.value, 0, MAX_LATE_FEE_BPS, 0);
     if (clampedBps <= 0) return 0;
-    return Math.max(0, Math.round((safeBalance * clampedBps) / 10_000));
+    return scaleRoundedMu(safeBalance, clampedBps, 10_000);
   }
 
   // Flat fee guards: skip zero-decimal currencies (e.g. JPY) and mismatched currency codes.
@@ -246,6 +246,13 @@ export async function applyLateFeeToInvoice(
     const invCur = inv.currencyCode.trim().toUpperCase() || 'USD';
     const feeMu = computeLateFeeAmountMu(rule, inv.balanceDueMu, invCur);
     if (feeMu <= 0) return { applied: false, reason: 'zero_fee' };
+    if (
+      inv.subtotalMu > Number.MAX_SAFE_INTEGER - feeMu ||
+      inv.grandTotalMu > Number.MAX_SAFE_INTEGER - feeMu ||
+      inv.balanceDueMu > Number.MAX_SAFE_INTEGER - feeMu
+    ) {
+      return { applied: false, reason: 'overflow_safe_integer' };
+    }
 
     const [lastLine] = await tx
       .select({ position: schema.invoiceLineItems.position })

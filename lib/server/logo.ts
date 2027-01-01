@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import sharp, { type Metadata } from 'sharp';
-import { ApiError } from './http';
+import { ApiError, sanitizeErrorForLog } from './http';
 import { getObjectStorage } from './storage';
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB raw input cap
@@ -154,7 +154,7 @@ export async function loadOrgLogoDataUri(
     if (!obj) return '';
     return `data:image/png;base64,${obj.body.toString('base64')}`;
   } catch (err) {
-    console.error('[logo] failed loading cloud logo for PDF render:', err);
+    console.error('[logo] failed loading cloud logo for PDF render:', sanitizeErrorForLog(err));
     return '';
   }
 }

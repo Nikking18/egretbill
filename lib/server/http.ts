@@ -343,7 +343,11 @@ export function sanitizeErrorForLog(err: unknown): string {
     .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^@\s/]+@/g, '$1[redacted]@')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
     .replace(
-      /\b(api[_-]?key|token|secret|password)\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
+      /([?&](?:token|sig|signature|code|api[_-]?key|apikey|access_token|refresh_token|id_token|client_secret|secret|password|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token)=)[^&\s#]+/gi,
+      '$1[redacted]'
+    )
+    .replace(
+      /\b([a-z0-9_-]*(?:api[_-]?key|token|secret|password|signature|sig))\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
       '$1=[redacted]'
     )
     .replace(
@@ -428,6 +432,7 @@ export function handleApiError(err: unknown): NextResponse {
 
   if (
     pgCode === '22P02' ||
+    pgCode === '22P05' ||
     pgCode === '22007' ||
     pgCode === '22008' ||
     pgCode === '22021' ||

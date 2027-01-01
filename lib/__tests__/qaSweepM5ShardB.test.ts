@@ -487,7 +487,7 @@ describe('QA Sweep M5 Shard B Regressions (V06-V10, D-V18, D-V19)', () => {
     const snoozeRes = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${inv.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'snooze', payDate: todayIso }),
       }),
       { params: Promise.resolve({ token: inv.publicToken }) }

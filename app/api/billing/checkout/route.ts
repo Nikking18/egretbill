@@ -20,6 +20,7 @@ import {
   jsonNoStore,
   parseJsonBody,
   resolveAppOrigin,
+  sanitizeErrorForLog,
 } from '../../../../lib/server/http';
 import { clientIp, trialIpHash } from '../../../../lib/server/ip';
 import { assertPermission } from '../../../../lib/server/permissions';
@@ -257,7 +258,10 @@ export async function POST(req: Request) {
             )
           )
           .catch((cleanupErr) => {
-            console.error('[billing/checkout] failed to release trial reservation:', cleanupErr);
+            console.error(
+              '[billing/checkout] failed to release trial reservation:',
+              sanitizeErrorForLog(cleanupErr)
+            );
           });
       }
       throw err;

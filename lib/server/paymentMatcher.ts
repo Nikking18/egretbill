@@ -254,9 +254,15 @@ function parseDateToIso(raw: string, fallbackIso: string): string {
     const y = Number(isoMatch[1]);
     const m = Number(isoMatch[2]);
     const d = Number(isoMatch[3]);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === m - 1 &&
+      dt.getUTCDate() === d
+    ) {
       return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     }
+    return fallbackIso;
   }
 
   const slashMatch = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(trimmed);
@@ -266,9 +272,15 @@ function parseDateToIso(raw: string, fallbackIso: string): string {
     const y = Number(slashMatch[3]);
     const month = a > 12 ? b : a;
     const day = a > 12 ? a : b;
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    const dt = new Date(Date.UTC(y, month - 1, day));
+    if (
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === month - 1 &&
+      dt.getUTCDate() === day
+    ) {
       return `${String(y).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
+    return fallbackIso;
   }
 
   const parsedMs = Date.parse(trimmed);

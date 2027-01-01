@@ -23,6 +23,7 @@ import {
   jsonNoStore,
   parseJsonBody,
   resolveAppOrigin,
+  sanitizeErrorForLog,
 } from '../../../../../../lib/server/http';
 import {
   PAYMENT_METHODS,
@@ -35,6 +36,7 @@ import {
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { dispatchPaymentReceiptEmail } from '../../../../../../lib/server/receipts';
+import { isValidIsoCalendarDate } from '../../../../../../lib/server/schemas';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -61,7 +63,13 @@ const ApplyReconcileSchema = z.object({
 
 function parsePaidAt(raw: string | undefined): Date {
   if (!raw) return new Date();
-  const parsed = new Date(raw);
+  const trimmed = raw.trim();
+  if (!trimmed) return new Date();
+  const isoPrefix = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+  if (isoPrefix && !isValidIsoCalendarDate(isoPrefix[1])) {
+    throw new ApiError(400, 'validation_error', 'Invalid deposit date.');
+  }
+  const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
     throw new ApiError(400, 'validation_error', 'Invalid deposit date.');
   }
@@ -420,7 +428,7 @@ export async function POST(req: Request) {
           if (receiptRes.receiptSent) receiptsSentCount += 1;
           else receiptsSkippedCount += 1;
         } catch (mailErr) {
-          console.error('[reconcile][receipt] dispatch failed:', mailErr);
+          console.error('[reconcile][receipt] dispatch failed:', sanitizeErrorForLog(mailErr));
           receiptsSkippedCount += 1;
         }
       }

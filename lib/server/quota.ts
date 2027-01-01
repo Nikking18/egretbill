@@ -180,35 +180,51 @@ export class MemoryQuotaStore implements QuotaStore {
       return [1, current, 1];
     }
     if (current >= limit) return [0, current, 0];
-    if (!this.counts.has(countKey)) {
-      while (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-        const oldest = this.counts.keys().next().value;
-        if (oldest === undefined) break;
-        this.counts.delete(oldest);
+
+    const existing = this.counts.get(countKey);
+    if (!existing) {
+      if (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        for (const [k, v] of this.counts) {
+          if (v.expiresAt <= nowMs) this.counts.delete(k);
+        }
+      }
+      // Never evict active 24h quota entries: fail closed when saturated.
+      if (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+        return [0, limit, 0];
       }
     }
-    const existing = this.counts.get(countKey);
+    // Prune expired idem entries and verify the new idemKey fits BEFORE incrementing counts
+    // so refundable usage is never silently un-refundable.
+    if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      for (const [k, v] of this.idem) {
+        if (v.expiresAt <= nowMs) this.idem.delete(k);
+      }
+    }
+    if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      return [0, limit, 0];
+    }
+
     const expiresAt = existing && existing.expiresAt > nowMs ? existing.expiresAt : nowMs + ttl * 1000;
     this.counts.set(countKey, { value: current + 1, expiresAt });
-    if (!this.idem.has(idemKey)) {
-      while (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-        const oldest = this.idem.keys().next().value;
-        if (oldest === undefined) break;
-        this.idem.delete(oldest);
-      }
-    }
     this.idem.set(idemKey, { expiresAt: nowMs + idemTtl * 1000, shared: false });
     return [1, current + 1, 0];
   }
 
   async refund(countKey: string, idemKey: string): Promise<void> {
-    const aliveIdem = this.getAliveIdem(idemKey, this.now());
-    if (aliveIdem?.shared) {
+    const nowMs = this.now();
+    const aliveIdem = this.getAliveIdem(idemKey, nowMs);
+    // Guard against untracked, expired, duplicate, or shared-concurrent refunds.
+    if (!aliveIdem || aliveIdem.shared) {
       return;
     }
     this.idem.delete(idemKey);
     const entry = this.counts.get(countKey);
-    if (entry && entry.value > 0) entry.value -= 1;
+    if (!entry) return;
+    if (entry.expiresAt <= nowMs) {
+      this.counts.delete(countKey);
+      return;
+    }
+    entry.value = Math.max(0, entry.value - 1);
   }
 
   async peek(countKey: string): Promise<number> {
@@ -226,12 +242,9 @@ export class MemoryQuotaStore implements QuotaStore {
     const nowMs = this.now();
     this.pruneIfLarge(nowMs);
     if (this.getAliveIdem(idemKey, nowMs)) return;
-    if (!this.idem.has(idemKey)) {
-      while (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-        const oldest = this.idem.keys().next().value;
-        if (oldest === undefined) break;
-        this.idem.delete(oldest);
-      }
+    // Grace is best-effort: never evict active entries if idem map is full.
+    if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      return;
     }
     this.idem.set(idemKey, { expiresAt: nowMs + ttlSeconds * 1000, shared: false });
   }

@@ -11,6 +11,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseUuidParam,
+  sanitizeErrorForLog,
 } from '../../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
@@ -178,7 +179,10 @@ export async function DELETE(req: Request, context: RouteContext) {
     await getObjectStorage()
       .delete(deleted.storageKey)
       .catch((delErr) => {
-        console.error('[attachments] post-commit storage delete failed:', delErr);
+        console.error(
+          '[attachments] post-commit storage delete failed:',
+          sanitizeErrorForLog(delErr)
+        );
       });
 
     return jsonNoStore({ ok: true });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../../lib/entitlements';
@@ -11,6 +12,7 @@ import * as schema from '../../../../../lib/server/db/schema';
 import { loadPublicInvoiceByToken, sanitizePlainTextNote } from '../../../../../lib/server/delivery';
 import {
   ApiError,
+  assertSameOrigin,
   handleApiError,
   jsonNoStore,
   parseJsonBody,
@@ -64,6 +66,8 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     const { token } = await context.params;
     await enforceRateLimit({
       key: `pub-client-action:${ipRateLimitIdentifier(req)}`,
@@ -80,6 +84,20 @@ export async function POST(
     if (!bundle || bundle.invoice.status === 'Draft') {
       throw new ApiError(404, 'not_found', 'Invoice not found.');
     }
+
+    const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 24);
+    await enforceRateLimit({
+      key: `pub-client-action-tok:${tokenHash}`,
+      limit: 10,
+      windowSeconds: 3600,
+      req,
+    });
+    await enforceRateLimit({
+      key: `pub-client-action-org:${bundle.organizationId}`,
+      limit: 30,
+      windowSeconds: 3600,
+      req,
+    });
 
     const docType = bundle.invoice.documentType ?? 'invoice';
     if (docType === 'quote' || docType === 'estimate') {

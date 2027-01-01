@@ -300,7 +300,10 @@ export async function POST(
       let clientHubStatementToken: string | null = null;
       if (lockedEntitlements.clientHub && lockedRecord.invoice.clientId) {
         const [cRow] = await tx
-          .select({ statementToken: schema.clients.statementToken })
+          .select({
+            statementToken: schema.clients.statementToken,
+            email: schema.clients.email,
+          })
           .from(schema.clients)
           .where(
             and(
@@ -309,7 +312,13 @@ export async function POST(
             )
           )
           .limit(1);
-        clientHubStatementToken = cRow?.statementToken ?? null;
+        if (
+          cRow?.statementToken &&
+          cRow.email &&
+          cRow.email.trim().toLowerCase() === input.to.trim().toLowerCase()
+        ) {
+          clientHubStatementToken = cRow.statementToken;
+        }
       }
 
       const [inserted] = await tx

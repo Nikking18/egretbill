@@ -1188,7 +1188,7 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       expect(staleRaceRes.status).toBe(200);
     });
 
-    it('passes AbortSignal timeout in stripeRequest, keeps MAX_RENDER_BODY_BYTES = 3_500_000 & PDF timeout 25s, and enforces parseJsonBody caps', async () => {
+    it('passes AbortSignal timeout in stripeRequest, keeps MAX_RENDER_BODY_BYTES = 524_288 & PDF timeout 25s, and enforces parseJsonBody caps', async () => {
       process.env.STRIPE_SECRET_KEY = 'sk_test_timeout';
       let capturedSignal: AbortSignal | undefined;
       setStripeFetchForTests(async (_url, init) => {
@@ -1198,7 +1198,7 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       await stripeRequest('/accounts/acct_ok');
       expect(capturedSignal).toBeInstanceOf(AbortSignal);
 
-      expect(MAX_RENDER_BODY_BYTES).toBe(3_500_000);
+      expect(MAX_RENDER_BODY_BYTES).toBe(524_288);
       expect(PDF_RENDER_TIMEOUT_MS).toBe(25_000);
 
       // Oversized bodies rejected with 413 on approve (>260KB) and checkout (>16KB)

@@ -9,7 +9,7 @@ import {
   jsonNoStore,
   parseJsonBody,
 } from '../../../../../lib/server/http';
-import { requireOrgContext } from '../../../../../lib/server/session';
+import { isMemberSeatActive, getAuthenticatedIdentity } from '../../../../../lib/server/session';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
@@ -22,9 +22,17 @@ const SwitchWorkspaceSchema = z.object({
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    const ctx = await requireOrgContext(req);
+    const identity = await getAuthenticatedIdentity(req);
+    if (!identity || !identity.user.emailVerified) {
+      throw new ApiError(
+        401,
+        'unauthorized',
+        'Please sign in to access your cloud workspace.'
+      );
+    }
+    const userId = identity.user.id;
     await enforceRateLimit({
-      key: `ws-switch:${ctx.user.id}`,
+      key: `ws-switch:${userId}`,
       limit: 30,
       windowSeconds: 60,
       req,
@@ -38,18 +46,24 @@ export async function POST(req: Request) {
       await tx
         .select({ id: schema.user.id })
         .from(schema.user)
-        .where(eq(schema.user.id, ctx.user.id))
+        .where(eq(schema.user.id, userId))
         .for('update');
 
       const [memberRow] = await tx
         .select({
+          memberId: schema.member.id,
           organizationId: schema.member.organizationId,
           role: schema.member.role,
+          org: schema.organization,
         })
         .from(schema.member)
+        .innerJoin(
+          schema.organization,
+          eq(schema.member.organizationId, schema.organization.id)
+        )
         .where(
           and(
-            eq(schema.member.userId, ctx.user.id),
+            eq(schema.member.userId, userId),
             eq(schema.member.organizationId, organizationId)
           )
         )
@@ -63,22 +77,37 @@ export async function POST(req: Request) {
         );
       }
 
+      const seatActive = await isMemberSeatActive(
+        tx,
+        memberRow.org,
+        memberRow.memberId,
+        memberRow.role,
+        now
+      );
+      if (!seatActive) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Your workspace seat is currently inactive because the workspace plan or seat count changed. Ask the workspace owner to upgrade or add a seat.'
+        );
+      }
+
       await tx
         .update(schema.user)
         .set({
           activeOrganizationId: organizationId,
           updatedAt: now,
         })
-        .where(eq(schema.user.id, ctx.user.id));
+        .where(eq(schema.user.id, userId));
 
-      if (!ctx.sessionId.startsWith('clerk:')) {
+      if (identity.sessionId && !identity.sessionId.startsWith('clerk:')) {
         await tx
           .update(schema.session)
           .set({
             activeOrganizationId: organizationId,
             updatedAt: now,
           })
-          .where(eq(schema.session.id, ctx.sessionId));
+          .where(eq(schema.session.id, identity.sessionId));
       }
 
       return memberRow;

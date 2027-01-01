@@ -199,26 +199,50 @@ export async function PATCH(req: Request) {
     });
     const input = await parseJsonBody(req, UpdatePolicySchema, 8_000);
     const db = getDb();
-    const existing = await getOrCreatePolicy(ctx.organization.id);
+    await getOrCreatePolicy(ctx.organization.id);
     const now = new Date();
-
-    let learnedRules = [...(existing.learnedRulesJson ?? [])];
-    if (input.approveRuleId) {
-      learnedRules = learnedRules.map((r) =>
-        r.id === input.approveRuleId
-          ? { ...r, approved: true, paused: false, approvedAt: now.toISOString() }
-          : r
-      );
-    }
-    if (input.pauseRuleId) {
-      learnedRules = learnedRules.map((r) =>
-        r.id === input.pauseRuleId
-          ? { ...r, paused: true, pausedAt: now.toISOString() }
-          : r
-      );
-    }
+    const hasLearnedRuleMutation = Boolean(input.approveRuleId || input.pauseRuleId);
 
     const updated = await db.transaction(async (tx) => {
+      let [lockedPolicy] = await tx
+        .select()
+        .from(schema.autopilotPolicies)
+        .where(eq(schema.autopilotPolicies.organizationId, ctx.organization.id))
+        .for('update')
+        .limit(1);
+
+      if (!lockedPolicy) {
+        await tx
+          .insert(schema.autopilotPolicies)
+          .values({ organizationId: ctx.organization.id })
+          .onConflictDoNothing();
+        [lockedPolicy] = await tx
+          .select()
+          .from(schema.autopilotPolicies)
+          .where(eq(schema.autopilotPolicies.organizationId, ctx.organization.id))
+          .for('update')
+          .limit(1);
+      }
+
+      let learnedRules: typeof lockedPolicy.learnedRulesJson | undefined;
+      if (hasLearnedRuleMutation) {
+        learnedRules = [...(lockedPolicy.learnedRulesJson ?? [])];
+        if (input.approveRuleId) {
+          learnedRules = learnedRules.map((r) =>
+            r.id === input.approveRuleId
+              ? { ...r, approved: true, paused: false, approvedAt: now.toISOString() }
+              : r
+          );
+        }
+        if (input.pauseRuleId) {
+          learnedRules = learnedRules.map((r) =>
+            r.id === input.pauseRuleId
+              ? { ...r, paused: true, pausedAt: now.toISOString() }
+              : r
+          );
+        }
+      }
+
       const [row] = await tx
         .update(schema.autopilotPolicies)
         .set({
@@ -252,12 +276,14 @@ export async function PATCH(req: Request) {
           ...(input.weeklyDigestDay !== undefined
             ? { weeklyDigestDay: input.weeklyDigestDay }
             : {}),
-          learnedRulesJson: learnedRules,
+          ...(hasLearnedRuleMutation && learnedRules !== undefined
+            ? { learnedRulesJson: learnedRules }
+            : {}),
           updatedAt: now,
         })
         .where(
           and(
-            eq(schema.autopilotPolicies.id, existing.id),
+            eq(schema.autopilotPolicies.id, lockedPolicy.id),
             eq(schema.autopilotPolicies.organizationId, ctx.organization.id)
           )
         )

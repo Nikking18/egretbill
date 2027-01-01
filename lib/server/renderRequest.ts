@@ -1,10 +1,29 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { ALL_TEMPLATE_STYLES } from '../types';
-import { SAFE_PNG_DATA_URI_RE, sanitizeSafeUrl } from './schemas';
+import {
+  isValidIsoCalendarDate,
+  SAFE_PNG_DATA_URI_RE,
+  sanitizeSafeUrl,
+} from './schemas';
 
-const str = (max: number) => z.string().max(max).default('');
-const optStr = (max: number) => z.string().max(max).optional();
+const noNull = (val: string) => !val.includes('\u0000');
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidRenderDate(val: string, allowEmpty: boolean): boolean {
+  if (!noNull(val)) return false;
+  const trimmed = val.trim();
+  if (!trimmed) return allowEmpty;
+  if (ISO_DATE_RE.test(trimmed)) {
+    return isValidIsoCalendarDate(trimmed);
+  }
+  return true;
+}
+
+const noNullStr = (max: number) =>
+  z.string().max(max).refine(noNull, 'Input cannot contain null bytes.');
+const str = (max: number) => noNullStr(max).default('');
+const optStr = (max: number) => noNullStr(max).optional();
 const money = z.number().finite().min(0).max(1e12);
 const SAFE_LOGO_DATA_URI_RE = /^data:image\/(png|jpe?g|webp);base64,/i;
 
@@ -50,10 +69,10 @@ const safeWebsite = z
   });
 
 export const LineItemSchema = z.object({
-  id: z.string().max(100),
+  id: noNullStr(100),
   description: str(1000),
   quantity: z.number().finite().min(0).max(1e9),
-  unitType: z.string().max(40),
+  unitType: noNullStr(40),
   unitPrice: money,
   discount: money.default(0),
   taxable: z.boolean(),
@@ -64,15 +83,21 @@ const LateFeeRuleSchema = z.object({
   mode: z.enum(['flat', 'percent']),
   value: money,
   graceDays: z.number().int().min(0).max(365),
-  label: z.string().max(120),
+  label: noNullStr(120),
   currencyCode: z.string().regex(/^[A-Z]{3}$/).optional(),
 });
 
 export const InvoiceSchema = z.object({
-  id: z.string().max(100),
-  invoiceNumber: z.string().min(1).max(60),
-  date: z.string().max(30),
-  dueDate: str(30),
+  id: noNullStr(100),
+  invoiceNumber: noNullStr(60).refine((v) => v.length >= 1, 'Invoice number is required.'),
+  date: noNullStr(30).refine(
+    (v) => isValidRenderDate(v, true),
+    'Invalid calendar date.'
+  ),
+  dueDate: str(30).refine(
+    (v) => isValidRenderDate(v, true),
+    'Invalid calendar due date.'
+  ),
   paymentTerms: str(60),
   status: z.enum(['Draft', 'Sent', 'Viewed', 'Paid', 'Overdue', 'Cancelled']),
   clientId: optStr(100),
@@ -85,7 +110,15 @@ export const InvoiceSchema = z.object({
   projectTitle: optStr(200),
   poNumber: optStr(80),
   documentType: z.enum(['invoice', 'quote', 'estimate', 'receipt']).optional(),
-  serviceDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(),
+  serviceDate: z
+    .union([
+      z.literal(''),
+      z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .refine(isValidIsoCalendarDate, 'Invalid service date.'),
+    ])
+    .optional(),
   reverseCharge: z.boolean().optional(),
   smallBusinessExempt: z.boolean().optional(),
   secondaryTaxLabel: optStr(40),
@@ -118,16 +151,16 @@ export const InvoiceSchema = z.object({
   secondaryTaxTotal: money.optional(),
   grandTotal: money.default(0),
   balanceDue: money.default(0),
-  estimateApprovedAt: z.string().max(60).nullable().optional(),
-  estimateApprovedBy: z.string().max(120).nullable().optional(),
+  estimateApprovedAt: noNullStr(60).nullable().optional(),
+  estimateApprovedBy: noNullStr(120).nullable().optional(),
   estimateSignatureType: z.enum(['typed', 'drawn']).nullable().optional(),
-  estimateSignatureData: z.string().max(220_000).nullable().optional(),
-  estimateSignerTitle: z.string().max(120).nullable().optional(),
+  estimateSignatureData: noNullStr(220_000).nullable().optional(),
+  estimateSignerTitle: noNullStr(120).nullable().optional(),
   lateFeeRule: LateFeeRuleSchema.nullable().optional(),
-  lateFeeAppliedAt: z.string().max(60).nullable().optional(),
+  lateFeeAppliedAt: noNullStr(60).nullable().optional(),
   lateFeeAmount: money.nullable().optional(),
-  lateFeeWaivedAt: z.string().max(60).nullable().optional(),
-  lateFeeLineItemId: z.string().max(100).nullable().optional(),
+  lateFeeWaivedAt: noNullStr(60).nullable().optional(),
+  lateFeeLineItemId: noNullStr(100).nullable().optional(),
   agreementTitle: optStr(200),
   agreementBody: optStr(8000),
   agreementAcceptedAt: z.string().max(60).nullable().optional(),
@@ -163,17 +196,15 @@ export const ProfileSchema = z.object({
   website: safeWebsite,
   address: str(1000),
   taxId: optStr(80),
-  // ~2 MB image as base64 (only used on plans that allow logos on exports)
-  logoBase64: z
-    .string()
-    .max(2_900_000)
+  // Client-supplied logoBase64 is stripped/replaced on export; cap tightly to block oversized JSON payloads
+  logoBase64: noNullStr(65_536)
     .refine(
       (val) => val === '' || SAFE_LOGO_DATA_URI_RE.test(val),
       'Logo must be a base64 PNG, JPEG, or WebP data URI'
     )
     .optional(),
-  defaultCurrency: z.string().max(3).default('USD'),
-  defaultCurrencySymbol: z.string().max(8).default('$'),
+  defaultCurrency: noNullStr(3).default('USD'),
+  defaultCurrencySymbol: noNullStr(8).default('$'),
   defaultTaxRate: z.number().finite().min(0).max(100).default(0),
   defaultPaymentTerms: str(60),
   defaultNotes: str(3000),
@@ -188,13 +219,13 @@ export const ProfileSchema = z.object({
 export const RenderRequestSchema = z.object({
   invoice: InvoiceSchema,
   profile: ProfileSchema,
-  turnstileToken: z.string().max(4096).optional(),
+  turnstileToken: noNullStr(4096).optional(),
 });
 
 export type RenderRequest = z.infer<typeof RenderRequestSchema>;
 
 /** Hard cap on request size (bytes). */
-export const MAX_RENDER_BODY_BYTES = 3_500_000;
+export const MAX_RENDER_BODY_BYTES = 512 * 1024;
 
 /** Stable hash of the invoice content, used to recognise an exact re-download. */
 export function invoiceContentHash(invoice: unknown): string {

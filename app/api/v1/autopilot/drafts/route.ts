@@ -1,5 +1,6 @@
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { stripSensitiveTaxIds } from '../../../../../lib/adapters/llmExtractionProvider';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { extractAndComputeDraft } from '../../../../../lib/server/autopilotExtractor';
 import { getDb } from '../../../../../lib/server/db';
@@ -97,7 +98,7 @@ export async function POST(req: Request) {
           fromAddress: ctx.user.email,
           subject: input.subject || preview.extracted.poNumber || 'Pasted invoice draft',
           senderAuthStatus: 'pass',
-          rawSanitizedText: input.rawText.slice(0, 12_000),
+          rawSanitizedText: stripSensitiveTaxIds(input.rawText).slice(0, 12_000),
           extractedJson: preview.extracted as unknown as Record<string, unknown>,
           computedPreviewJson: {
             extractionMode: preview.extractionMode,

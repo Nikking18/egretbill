@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { getEntitlements } from '../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../lib/server/db';
@@ -40,6 +40,13 @@ export async function GET(req: Request) {
       );
     }
 
+    await enforceRateLimit({
+      key: `time-read:${ctx.organization.id}`,
+      limit: 240,
+      windowSeconds: 60,
+      req,
+    });
+
     const { searchParams } = new URL(req.url);
     const clientId = searchParams.get('clientId')?.trim();
     const status = searchParams.get('status')?.trim() || 'all';
@@ -77,7 +84,7 @@ export async function GET(req: Request) {
     const nextMonthNum = monthNum === 12 ? 1 : monthNum + 1;
     const nextMonthStart = `${nextMonthYear}-${String(nextMonthNum).padStart(2, '0')}-01`;
 
-    const [rows, allUnbilled, clients, invRows, billedMonthRows] = await Promise.all([
+    const [rows, allUnbilled, runningTimerRows, billedMonthRows] = await Promise.all([
       db
         .select()
         .from(schema.timeEntries)
@@ -95,13 +102,18 @@ export async function GET(req: Request) {
         )
         .orderBy(desc(schema.timeEntries.createdAt)),
       db
-        .select({ id: schema.clients.id, name: schema.clients.name })
-        .from(schema.clients)
-        .where(eq(schema.clients.organizationId, ctx.organization.id)),
-      db
-        .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
-        .from(schema.invoices)
-        .where(eq(schema.invoices.organizationId, ctx.organization.id)),
+        .select()
+        .from(schema.timeEntries)
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            eq(schema.timeEntries.createdByUserId, ctx.user.id),
+            isNotNull(schema.timeEntries.startedAt),
+            isNull(schema.timeEntries.endedAt)
+          )
+        )
+        .orderBy(desc(schema.timeEntries.startedAt), desc(schema.timeEntries.createdAt))
+        .limit(1),
       db
         .select({
           total: sql<number>`coalesce(sum(${schema.timeEntries.durationMinutes}), 0)::int`,
@@ -117,6 +129,45 @@ export async function GET(req: Request) {
         ),
     ]);
 
+    const runningRow = runningTimerRows[0] ?? null;
+
+    const referencedClientIds = Array.from(
+      new Set(
+        [...rows, ...allUnbilled, ...(runningRow ? [runningRow] : [])]
+          .map((r) => r.clientId)
+          .filter((v): v is string => Boolean(v))
+      )
+    );
+    const referencedInvoiceIds = Array.from(
+      new Set(rows.map((r) => r.billedInvoiceId).filter((v): v is string => Boolean(v)))
+    );
+
+    const [clients, invRows] = await Promise.all([
+      referencedClientIds.length > 0
+        ? db
+            .select({ id: schema.clients.id, name: schema.clients.name })
+            .from(schema.clients)
+            .where(
+              and(
+                eq(schema.clients.organizationId, ctx.organization.id),
+                inArray(schema.clients.id, referencedClientIds)
+              )
+            )
+        : Promise.resolve([]),
+      referencedInvoiceIds.length > 0
+        ? db
+            .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
+            .from(schema.invoices)
+            .where(
+              and(
+                eq(schema.invoices.organizationId, ctx.organization.id),
+                inArray(schema.invoices.id, referencedInvoiceIds)
+              )
+            )
+            .limit(500)
+        : Promise.resolve([]),
+    ]);
+
     const clientMap = new Map(clients.map((c) => [c.id, c.name]));
     const invMap = new Map(invRows.map((i) => [i.id, i.invoiceNumber]));
     const serialized = rows.map((r) =>
@@ -127,9 +178,6 @@ export async function GET(req: Request) {
       )
     );
 
-    const runningRow = allUnbilled.find(
-      (r) => r.createdByUserId === ctx.user.id && r.startedAt && !r.endedAt
-    );
     const runningTimer = runningRow
       ? serializeTimeEntry(
           runningRow,
@@ -246,6 +294,13 @@ export async function POST(req: Request) {
         'Time Tracker requires a Pro or Business plan.'
       );
     }
+
+    await enforceRateLimit({
+      key: `time-read:${ctx.organization.id}`,
+      limit: 240,
+      windowSeconds: 60,
+      req,
+    });
 
     await enforceRateLimit({
       key: `time-write:${ctx.organization.id}`,

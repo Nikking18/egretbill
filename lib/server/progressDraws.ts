@@ -7,6 +7,7 @@ import {
   toMinorUnits,
   bpsToPercent,
 } from './money';
+import { scaleRoundedMu } from './payments';
 
 export interface ProgressDrawSourceQuote {
   id: string;
@@ -186,13 +187,19 @@ export function computeProgressDrawLineItems(params: {
   const secondaryRate = isTaxExempt ? 0 : Math.max(0, snap?.secondaryTaxRate ?? 0);
   const primaryRate = isTaxExempt ? 0 : effectiveTaxRate;
   const totalInclusiveRatePct = primaryRate + secondaryRate;
+  const totalInclusiveRatePpm = Math.max(
+    0,
+    (isTaxExempt ? 0 : effectiveTaxRatePpm) + Math.round(secondaryRate * 10_000)
+  );
 
   const sourceNetSubtotalMu = Math.max(0, sourceQuote.subtotalMu - sourceQuote.discountTotalMu);
   let rawSourceTaxableGrossMu = Math.max(0, sourceQuote.taxableSubtotalMu);
   if (isInclusive && rawSourceTaxableGrossMu > 0) {
     if (secondaryRate > 0) {
-      const combinedTaxMu = Math.round(
-        sourceQuote.taxableSubtotalMu * (totalInclusiveRatePct / 100)
+      const combinedTaxMu = scaleRoundedMu(
+        sourceQuote.taxableSubtotalMu,
+        totalInclusiveRatePpm,
+        1_000_000
       );
       rawSourceTaxableGrossMu = sourceQuote.taxableSubtotalMu + combinedTaxMu;
       // Eliminate 1-mu rounding mismatch when 100% of net subtotal reconstructs the exact taxable net
@@ -217,7 +224,7 @@ export function computeProgressDrawLineItems(params: {
     let taxableGross = Math.max(0, d.taxableSubtotalMu);
     if (isInclusive && taxableGross > 0) {
       if (secondaryRate > 0) {
-        taxableGross += Math.round(taxableGross * (totalInclusiveRatePct / 100));
+        taxableGross += scaleRoundedMu(taxableGross, totalInclusiveRatePpm, 1_000_000);
         if (net - taxableGross === 1) {
           const netIfAllTaxable =
             net - Math.round(net - net / (1 + totalInclusiveRatePct / 100));
@@ -228,7 +235,11 @@ export function computeProgressDrawLineItems(params: {
       } else if (typeof d.taxTotalMu === 'number' && Number.isFinite(d.taxTotalMu)) {
         taxableGross += Math.max(0, d.taxTotalMu);
       } else if (totalInclusiveRatePct > 0) {
-        taxableGross = Math.round(taxableGross * (1 + totalInclusiveRatePct / 100));
+        taxableGross = scaleRoundedMu(
+          taxableGross,
+          1_000_000 + totalInclusiveRatePpm,
+          1_000_000
+        );
       }
     }
     return Math.min(net, taxableGross);
@@ -257,15 +268,15 @@ export function computeProgressDrawLineItems(params: {
   } else {
     drawTaxableMu = Math.min(
       remainingTaxableMu,
-      Math.round((sourceTaxableMu * requestedPercentBps) / 10_000)
+      scaleRoundedMu(sourceTaxableMu, requestedPercentBps, 10_000)
     );
     drawNonTaxableMu = Math.min(
       remainingNonTaxableMu,
-      Math.round((sourceNonTaxableMu * requestedPercentBps) / 10_000)
+      scaleRoundedMu(sourceNonTaxableMu, requestedPercentBps, 10_000)
     );
     drawShippingMu = Math.min(
       remainingShippingMu,
-      Math.round((sourceShippingMu * requestedPercentBps) / 10_000)
+      scaleRoundedMu(sourceShippingMu, requestedPercentBps, 10_000)
     );
   }
 
@@ -368,7 +379,7 @@ export function computeProgressDrawLineItems(params: {
         if (bestComputed.grandTotalMu <= remainingTotalMu) {
           let bestTaxableMu = 0;
           while (lo <= hi) {
-            const mid = Math.floor((lo + hi) / 2);
+            const mid = Number((BigInt(lo) + BigInt(hi)) / 2n);
             const candidate = buildComputed(mid, drawNonTaxableMu, drawShippingMu);
             if (candidate.grandTotalMu <= remainingTotalMu) {
               bestTaxableMu = mid;

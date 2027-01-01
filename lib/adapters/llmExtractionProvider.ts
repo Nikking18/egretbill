@@ -287,16 +287,55 @@ export interface LLMExtractionProvider {
   }): Promise<ClassifiedArReply>;
 }
 
+function buildIbanBodyPattern(letterClass: 'A-Z' | 'a-z'): string {
+  const alnum = `${letterClass}0-9`;
+  const digitGroup = `(?=[${alnum}]*\\d)[${alnum}]{1,30}`;
+  return `[${letterClass}]{2}\\d{2}(?:[${alnum}]{1,30}(?:[ -]${digitGroup}){0,9}|(?:[ -][${letterClass}]{2,4})?(?:[ -]${digitGroup}){1,9})`;
+}
+
+const IBAN_BODY_UPPER = buildIbanBodyPattern('A-Z');
+const IBAN_BODY_LOWER = buildIbanBodyPattern('a-z');
+const UNLABELED_IBAN_RE = new RegExp(`\\b${IBAN_BODY_UPPER}\\b`, 'g');
+const LABELED_IBAN_RE = new RegExp(
+  `\\b[Ii][Bb][Aa][Nn](?:\\s*(?:[:#=-]|[Nn][Oo]\\.?|[Nn][Uu][Mm][Bb][Ee][Rr]|[Ii][Ss])){0,3}\\s*(${IBAN_BODY_UPPER}|${IBAN_BODY_LOWER})\\b`,
+  'g'
+);
+
+function isValidIbanBban(candidate: string): boolean {
+  const bban = candidate.slice(4).replace(/[ -]/g, '');
+  return bban.length >= 11 && bban.length <= 30 && /\d/.test(bban);
+}
+
 /**
- * Strips raw SSN/EIN/routing-like sequences before text ever leaves the server to an LLM.
+ * Strips raw SSN/ITIN/EIN/FEIN/IBAN/routing/account-like sequences before text
+ * ever leaves the server to an LLM or is persisted in sanitized draft storage.
  * W-9/SSN/EIN collection is strictly delegated to hosted partners in Wave 3.
  */
 export function stripSensitiveTaxIds(rawText: string): string {
   return rawText
     .replace(/\u0000/g, '')
-    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_SSN]')
-    .replace(/\b\d{2}-\d{7}\b/g, '[REDACTED_EIN]')
-    .replace(/\b(?:ssn|ein|tin|routing(?:\s+number)?)\s*[:#]?\s*\d{6,12}\b/gi, '[REDACTED_TAX_OR_BANK_ID]');
+    // Unlabeled IBANs (2 uppercase ISO country letters + 2 check digits + 11..30 BBAN chars)
+    .replace(UNLABELED_IBAN_RE, (match) =>
+      isValidIbanBban(match) ? '[REDACTED_IBAN]' : match
+    )
+    // Labeled IBANs (case-consistent uppercase or lowercase IBAN body after label)
+    .replace(LABELED_IBAN_RE, (match, ibanBody: string) =>
+      isValidIbanBban(ibanBody) ? '[REDACTED_TAX_OR_BANK_ID]' : match
+    )
+    // Labeled SWIFT / BIC codes
+    .replace(
+      /\b(?:swift(?:\s*code)?|bic)(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*[a-z]{4}[a-z]{2}[a-z0-9]{2}(?:[a-z0-9]{3})?\b/gi,
+      '[REDACTED_TAX_OR_BANK_ID]'
+    )
+    // Labeled tax, ABA, routing, bank account, sort code, transit, or BSB numbers
+    .replace(
+      /\b(?:ssn|itin|ein|fein|tin|tax\s*id|aba|routing(?:\s*(?:no\.?|number|#))?|account(?:\s*(?:no\.?|number|#))?|acct(?:\s*(?:no\.?|number|#))?|sort[\s-]*code|transit(?:\s*(?:no\.?|number|#))?|bsb)(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*\d(?:[\s.-]?\d){5,21}\b/gi,
+      '[REDACTED_TAX_OR_BANK_ID]'
+    )
+    // Unlabeled SSN / ITIN (hyphen, space, or dot delimited: 123-45-6789, 123 45 6789, 123.45.6789)
+    .replace(/\b\d{3}([-. ])\d{2}\1\d{4}\b/g, '[REDACTED_SSN]')
+    // Unlabeled EIN / FEIN (hyphen, space, or dot delimited: 98-7654321, 98 7654321, 98.7654321)
+    .replace(/\b\d{2}[-. ]\d{7}\b/g, '[REDACTED_EIN]');
 }
 
 export function fenceUntrustedInput(

@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { getEntitlements } from '../entitlements';
 import { getDb } from './db';
 import { usageMonthly } from './db/schema';
+import { sanitizeErrorForLog } from './http';
 import { getQuotaStore, RETRY_GRACE_SECONDS } from './quota';
 
 export interface MonthlyQuotaResult {
@@ -153,7 +154,7 @@ export async function refundFreeMonthlyQuota(
         )
       );
   } catch (err) {
-    console.error('[monthly-quota] refund failed:', err);
+    console.error('[monthly-quota] refund failed:', sanitizeErrorForLog(err));
   }
 }
 
@@ -191,6 +192,6 @@ export async function recordUnlimitedPdfExport(
         updated_at = now()
     `);
   } catch (err) {
-    console.error('[monthly-quota] analytics increment failed:', err);
+    console.error('[monthly-quota] analytics increment failed:', sanitizeErrorForLog(err));
   }
 }

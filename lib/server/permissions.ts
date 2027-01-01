@@ -41,9 +41,16 @@ export {
 };
 
 /**
- * Throws 403 ApiError when the caller's workspace role does not grant `action`.
+ * Throws 403 ApiError when the caller's workspace seat is suspended or role does not grant `action`.
  */
 export function assertPermission(ctx: OrgContext, action: PermissionAction): void {
+  if (ctx.seatSuspended) {
+    throw new ApiError(
+      403,
+      'plan_required',
+      'Your workspace seat is currently inactive because the workspace plan or seat count changed.'
+    );
+  }
   if (!hasPermission(ctx.role, action)) {
     throw new ApiError(
       403,

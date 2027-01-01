@@ -42,6 +42,7 @@ import {
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { dispatchPaymentReceiptEmail } from '../../../../../../lib/server/receipts';
+import { isValidIsoCalendarDate } from '../../../../../../lib/server/schemas';
 import { serializeInvoice } from '../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
@@ -62,7 +63,13 @@ const RecordPaymentSchema = z.object({
 
 function parsePaidAt(raw: string | undefined): Date {
   if (!raw) return new Date();
-  const parsed = new Date(raw);
+  const trimmed = raw.trim();
+  if (!trimmed) return new Date();
+  const isoPrefix = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+  if (isoPrefix && !isValidIsoCalendarDate(isoPrefix[1])) {
+    throw new ApiError(400, 'validation_error', 'Invalid payment date.');
+  }
+  const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
     throw new ApiError(400, 'validation_error', 'Invalid payment date.');
   }

@@ -136,12 +136,14 @@ export function validateInvoiceStatusAndPayment(
   }
 
   // Reject explicit non-Paid status when recorded payment covers the full payable total.
-  // Applies even if amountPaid is omitted (e.g. PATCH { status: 'Draft' } on a Paid invoice).
+  // Applies even if amountPaid is omitted (e.g. PATCH { status: 'Draft' } on a Paid invoice),
+  // while still allowing edits/saves on a pre-existing settled Draft (e.g. Dual-Approval-downgraded Draft).
   if (
     hasExplicitStatus &&
     requestedStatus !== 'Paid' &&
     payableTotalMu > 0 &&
-    nextAmountPaidMu >= payableTotalMu
+    nextAmountPaidMu >= payableTotalMu &&
+    !(currentStatus === 'Draft' && requestedStatus === 'Draft')
   ) {
     throw new ApiError(
       400,

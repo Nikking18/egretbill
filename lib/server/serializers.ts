@@ -27,7 +27,7 @@ import {
   resolveEffectiveTaxRatePercent,
   toMinorUnits,
 } from './money';
-import { computeNetPayableMu } from './payments';
+import { computeNetPayableMu, scaleRoundedMu } from './payments';
 import type { InvoiceWriteInput } from './schemas';
 
 export type ProfileRow = Omit<
@@ -271,7 +271,7 @@ export function serializeInvoice(
   const withholdingMu =
     safeWithholdingBps === 0
       ? 0
-      : Math.round((Math.max(0, safeGrandMu - activeLateFeeMu) * safeWithholdingBps) / 10_000);
+      : scaleRoundedMu(Math.max(0, safeGrandMu - activeLateFeeMu), safeWithholdingBps, 10_000);
   const netPayableMu = Math.max(0, safeGrandMu - withholdingMu);
 
   const effectiveTaxRatePpm =
@@ -525,10 +525,10 @@ export function encodeInvoiceWrite(
   const normalizedLines: LineItem[] = input.lineItems.map((li, idx) => ({
     id: li.id || `line-${idx}`,
     description: li.description,
-    quantity: li.quantity,
+    quantity: milliToQuantity(quantityToMilli(li.quantity)),
     unitType: li.unitType,
-    unitPrice: li.unitPrice,
-    discount: li.discount,
+    unitPrice: fromMinorUnits(toMinorUnits(li.unitPrice, currencyCode), currencyCode),
+    discount: fromMinorUnits(toMinorUnits(li.discount, currencyCode), currencyCode),
     taxable: li.taxable,
   }));
 
@@ -579,7 +579,7 @@ export function encodeInvoiceWrite(
         const unitMu = toMinorUnits(li.unitPrice, currencyCode);
         const discMu = toMinorUnits(li.discount, currencyCode);
         const qtyMilli = quantityToMilli(li.quantity);
-        return sum + Math.max(0, Math.round((qtyMilli * unitMu) / 1000) - discMu);
+        return sum + Math.max(0, scaleRoundedMu(qtyMilli, unitMu, 1000) - discMu);
       }, 0)
     : 0;
   const safeWithholdingBps = Math.min(
@@ -589,7 +589,7 @@ export function encodeInvoiceWrite(
   const withholdingMu =
     safeWithholdingBps === 0
       ? 0
-      : Math.round((Math.max(0, grandTotalMu - activeLateFeeMu) * safeWithholdingBps) / 10_000);
+      : scaleRoundedMu(Math.max(0, grandTotalMu - activeLateFeeMu), safeWithholdingBps, 10_000);
   const netPayableMu =
     activeLateFeeMu > 0
       ? Math.max(0, grandTotalMu - withholdingMu)

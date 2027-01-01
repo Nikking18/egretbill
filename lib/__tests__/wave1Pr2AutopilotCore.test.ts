@@ -289,7 +289,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const badSigRes = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invSnooze.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'snooze', payDate: nextWeekIso, sig: 'deadbeefdeadbeef' }),
       }),
       { params: Promise.resolve({ token: invSnooze.publicToken }) }
@@ -300,7 +300,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const pastRes = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invSnooze.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'snooze', payDate: yesterdayIso }),
       }),
       { params: Promise.resolve({ token: invSnooze.publicToken }) }
@@ -313,7 +313,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const snoozeRes = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invSnooze.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'snooze', payDate: nextWeekIso, note: 'ACH Friday', sig: snoozeSig }),
       }),
       { params: Promise.resolve({ token: invSnooze.publicToken }) }
@@ -329,7 +329,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const w9Res = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invSnooze.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'request_w9', note: 'Need W-9 for AP' }),
       }),
       { params: Promise.resolve({ token: invSnooze.publicToken }) }
@@ -344,7 +344,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const disputeRes = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invDispute.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'dispute', reason: 'Line 2 hours seem high.' }),
       }),
       { params: Promise.resolve({ token: invDispute.publicToken }) }
@@ -384,7 +384,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const snoozeOnDispute = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invDispute.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'snooze', payDate: nextWeekIso }),
       }),
       { params: Promise.resolve({ token: invDispute.publicToken }) }
@@ -393,7 +393,7 @@ describe('Wave 1 PR 2: 6 Lean Tables, 1-Click Email Buttons & Deterministic AR A
     const w9OnDispute = await CLIENT_ACTION_POST(
       new Request(`http://localhost:3000/api/i/${invDispute.publicToken}/client-action`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
         body: JSON.stringify({ action: 'request_w9', note: 'Need W-9 while disputing' }),
       }),
       { params: Promise.resolve({ token: invDispute.publicToken }) }

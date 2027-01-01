@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { stripSensitiveTaxIds } from '../../../../../../lib/adapters/llmExtractionProvider';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import {
   buildDeterministicPreview,
@@ -126,24 +127,33 @@ export async function POST(
       allowDeterministicFallback: input.allowDeterministicFallback,
       ...inheritedTaxOptions,
     });
-    const preview =
-      rawPreview.currencyCode !== sourceCurrency
-        ? buildDeterministicPreview(
-            { ...rawPreview.extracted, currencyCode: sourceCurrency },
-            {
-              extractionMode: rawPreview.extractionMode,
-              modelName: rawPreview.modelName,
-              fallbackCurrency: sourceCurrency,
-              fallbackTaxRate,
-              ...inheritedTaxOptions,
-            }
-          )
-        : rawPreview;
+    const needsRebuild =
+      rawPreview.currencyCode !== sourceCurrency ||
+      rawPreview.extracted.taxRatePercent !== null ||
+      rawPreview.taxRatePercent !== fallbackTaxRate ||
+      rawPreview.taxMode !== inheritedTaxMode;
+    const preview = needsRebuild
+      ? buildDeterministicPreview(
+          {
+            ...rawPreview.extracted,
+            currencyCode: sourceCurrency,
+            taxRatePercent: null,
+          },
+          {
+            extractionMode: rawPreview.extractionMode,
+            modelName: rawPreview.modelName,
+            fallbackCurrency: sourceCurrency,
+            fallbackTaxRate,
+            ...inheritedTaxOptions,
+          }
+        )
+      : rawPreview;
 
-    // Preserve original quote's client snapshot & currency so scope text never overwrites client identity
+    // Preserve original quote's client snapshot, currency & tax configuration so scope text cannot alter them
     const mergedExtracted = {
       ...preview.extracted,
       currencyCode: sourceCurrency,
+      taxRatePercent: fallbackTaxRate,
       clientName: sourceInv.clientSnapshot?.name || preview.extracted.clientName || null,
       clientEmail: sourceInv.clientSnapshot?.email || preview.extracted.clientEmail || null,
       clientCompany: sourceInv.clientSnapshot?.company || preview.extracted.clientCompany || null,
@@ -163,13 +173,14 @@ export async function POST(
           fromAddress: ctx.user.email,
           subject: `Change Order — ${sourceInv.invoiceNumber}`,
           senderAuthStatus: 'pass',
-          rawSanitizedText: input.scopeText,
+          rawSanitizedText: stripSensitiveTaxIds(input.scopeText),
           extractedJson: mergedExtracted as unknown as Record<string, unknown>,
           computedPreviewJson: {
             extractionMode: preview.extractionMode,
             modelName: preview.modelName,
             currencyCode: preview.currencyCode,
             taxRatePercent: preview.taxRatePercent,
+            taxRatePpm: inheritedRatePpm,
             taxMode: preview.taxMode,
             secondaryTaxRate: preview.secondaryTaxRate,
             ...(preview.secondaryTaxLabel

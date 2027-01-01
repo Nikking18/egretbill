@@ -78,6 +78,7 @@ export interface PolicyEvaluationInput {
   validEntityFk: boolean;
   draftText?: string;
   recipientEmail?: string | null;
+  recipientMatchedSavedClient?: boolean;
   triggeredByEmail?: boolean;
   senderAuthStatus?: 'pass' | 'fail' | 'unknown';
   amountMu: number;
@@ -156,6 +157,17 @@ export function evaluateAutopilotGates(
     invalidRecipientEmail
   ) {
     failedGates.push('gate_3_deterministic_checks_failed');
+  }
+
+  // SEC-D15-01: Never auto-send/auto-queue delayed_invoice_send when recipient was
+  // model-extracted from forwarded email content without matching an existing saved client record.
+  if (
+    input.triggeredByEmail &&
+    requiresCancelWindow &&
+    (input.actionCategory === 'invoice_send_new_client' ||
+      input.recipientMatchedSavedClient === false)
+  ) {
+    failedGates.push('gate_3_unverified_extracted_recipient');
   }
 
   // Gate 4: Amount cap (defaults to $0 = maxAutoAmountMu: 0) & currency match

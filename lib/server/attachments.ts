@@ -57,6 +57,8 @@ const ALWAYS_BLOCKED_PDF_NAMES = new Set([
   'SetOCGState',
   'Filespec',
   'EF',
+  'Encrypt',
+  'Crypt',
 ]);
 const ALLOWED_OPEN_ACTION_FIT_NAMES = new Set([
   'XYZ',
@@ -469,6 +471,7 @@ interface PdfDictFrame {
   filters: string[];
   hasUnsupportedFilter: boolean;
   hasIndirectFilter: boolean;
+  hasDecodeParms: boolean;
   hasAaKey: boolean;
   hasActionOrWidgetKey: boolean;
   inAaValueSubtree: boolean;
@@ -497,11 +500,13 @@ interface PdfStreamMeta {
   filters: string[];
   hasUnsupportedFilter: boolean;
   hasIndirectFilter: boolean;
+  hasDecodeParms: boolean;
   directLength: number | null;
 }
 
 function isValidImageFilter(meta: PdfStreamMeta): boolean {
   if (meta.hasIndirectFilter || meta.hasUnsupportedFilter) return false;
+  if (meta.filters.length === 0) return false;
   return meta.filters.every((f) => VALID_IMAGE_FILTERS.has(f));
 }
 
@@ -720,6 +725,7 @@ function scanPdfTokens(
           filters: [],
           hasUnsupportedFilter: false,
           hasIndirectFilter: false,
+          hasDecodeParms: false,
           hasAaKey: false,
           hasActionOrWidgetKey: false,
           inAaValueSubtree,
@@ -801,6 +807,7 @@ function scanPdfTokens(
               filters: popped.filters,
               hasUnsupportedFilter: popped.hasUnsupportedFilter,
               hasIndirectFilter: popped.hasIndirectFilter,
+              hasDecodeParms: popped.hasDecodeParms,
               directLength: popped.directLength,
             };
           }
@@ -961,6 +968,9 @@ function scanPdfTokens(
           if (frame.pendingKey === null) {
             frame.pendingKey = name;
             frame.tokensSinceKey = 0;
+            if (name === 'DecodeParms' || name === 'DP') {
+              frame.hasDecodeParms = true;
+            }
             if (
               frame.inAaValueSubtree &&
               AA_VALUE_TRIGGER_AND_ACTION_KEYS.has(name)
@@ -1230,6 +1240,7 @@ function scanPdfTokens(
       if (
         s.meta.hasIndirectFilter ||
         s.meta.hasUnsupportedFilter ||
+        s.meta.hasDecodeParms ||
         s.meta.filters.length > 1 ||
         (s.meta.filters.length === 1 && s.meta.filters[0] !== 'FlateDecode')
       ) {
@@ -1248,6 +1259,13 @@ function scanPdfTokens(
       if (isValidatedFontStream) {
         binaryStreamRanges.push([s.streamStart, s.streamEnd]);
         return;
+      }
+      if (s.meta.hasDecodeParms) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'PDF contains unsupported compressed stream filter parameters.'
+        );
       }
     }
 

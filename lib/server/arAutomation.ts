@@ -10,7 +10,7 @@ import { claimNextAutopilotJobs, executeAutopilotJob } from './autopilotJobs';
 import { ensureDbReady, type AppDb, type DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
-import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
+import { countEmailsSentToday, getDailyEmailLimit, utcStartOfDay } from './delivery';
 import {
   checkDualApprovalForSend,
   getLatestInvoiceEditorUserId,
@@ -291,6 +291,121 @@ async function incrementUsageEmailsSent(
     });
 }
 
+async function bestEffortFinalizeRecurringSend(params: {
+  db: AppDb;
+  orgId: string;
+  invoiceId: string;
+  notifId: string;
+  scheduleId: string | null;
+  deliveryId: string;
+  providerMessageId: string | null;
+  attemptCount: number;
+  month: string;
+  now: Date;
+}): Promise<boolean> {
+  const {
+    db,
+    orgId,
+    invoiceId,
+    notifId,
+    scheduleId,
+    deliveryId,
+    providerMessageId,
+    attemptCount,
+    month,
+    now,
+  } = params;
+
+  let invoiceOk = false;
+  try {
+    await db
+      .update(schema.invoices)
+      .set({
+        status: 'Sent',
+        sentAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(schema.invoices.id, invoiceId),
+          eq(schema.invoices.status, 'Draft'),
+          isNull(schema.invoices.sentAt)
+        )
+      );
+    invoiceOk = true;
+  } catch (err) {
+    console.error(
+      '[ar-automation] recurring best-effort invoice update failed:',
+      sanitizeErrorForLog(err)
+    );
+  }
+
+  let notifOk = false;
+  try {
+    await db
+      .update(schema.notifications)
+      .set({
+        status: 'sent',
+        sentAt: now,
+        attempts: attemptCount,
+        lastError: null,
+      })
+      .where(eq(schema.notifications.id, notifId));
+    notifOk = true;
+  } catch (err) {
+    console.error(
+      '[ar-automation] recurring best-effort notification update failed:',
+      sanitizeErrorForLog(err)
+    );
+  }
+
+  if (scheduleId) {
+    await db
+      .update(schema.recurringSchedules)
+      .set({
+        lastRunStatus: 'ok',
+        lastRunError: null,
+        updatedAt: now,
+      })
+      .where(eq(schema.recurringSchedules.id, scheduleId))
+      .catch((err) => {
+        console.error(
+          '[ar-automation] recurring best-effort schedule update failed:',
+          sanitizeErrorForLog(err)
+        );
+      });
+  }
+
+  await db
+    .update(schema.invoiceDeliveries)
+    .set({
+      providerMessageId,
+      status: 'sent',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(schema.invoiceDeliveries.organizationId, orgId),
+        eq(schema.invoiceDeliveries.id, deliveryId)
+      )
+    )
+    .catch((err) => {
+      console.error(
+        '[ar-automation] recurring best-effort delivery update failed:',
+        sanitizeErrorForLog(err)
+      );
+    });
+
+  await incrementUsageEmailsSent(db, orgId, month, now).catch((err) => {
+    console.error(
+      '[ar-automation] recurring best-effort usage increment failed:',
+      sanitizeErrorForLog(err)
+    );
+  });
+
+  return invoiceOk && notifOk;
+}
+
 function extractScheduleIdFromDedupeKey(dedupeKey: string): string | null {
   if (!dedupeKey.startsWith('rec:')) return null;
   const parts = dedupeKey.split(':');
@@ -434,7 +549,6 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
   }
 
   const baseUrl = resolveAppBaseUrl();
-  const sentTodayCache = new Map<string, number>();
   const paidEffectivePlanCondition = and(
     inArray(schema.organization.plan, ['pro', 'business']),
     or(
@@ -451,14 +565,6 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       )
     )!
   )!;
-
-  const getSentToday = async (orgId: string): Promise<number> => {
-    const cached = sentTodayCache.get(orgId);
-    if (cached !== undefined) return cached;
-    const initial = await countEmailsSentToday(orgId, now, db);
-    sentTodayCache.set(orgId, initial);
-    return initial;
-  };
 
   try {
   // =========================================================================
@@ -653,63 +759,136 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
 
     emptyResult.reminders.evaluated += 1;
 
-    const [insertedNotif] = await db
-      .insert(schema.notifications)
-      .values({
-        organizationId: org.id,
-        invoiceId: inv.id,
-        channel: 'email',
-        eventType: `invoice.reminder_${bucket}`,
-        recipient,
-        status: 'queued',
-        dedupeKey,
-        attempts: 0,
-        scheduledFor: now,
-      })
-      .onConflictDoNothing({ target: schema.notifications.dedupeKey })
-      .returning();
+    const reservation = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(org.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
+      if (!lockedOrg || lockedOrg.emailSendingPaused) {
+        return { kind: 'skip' as const };
+      }
+      if (!getEntitlements(getEffectivePlan(lockedOrg, now)).email) {
+        return { kind: 'skip' as const };
+      }
 
-    let activeNotif = insertedNotif;
-    if (!activeNotif) {
-      const [reclaimed] = await db
-        .update(schema.notifications)
-        .set({
+      const [insertedNotif] = await tx
+        .insert(schema.notifications)
+        .values({
+          organizationId: org.id,
+          invoiceId: inv.id,
+          channel: 'email',
+          eventType: `invoice.reminder_${bucket}`,
+          recipient,
           status: 'queued',
-          attempts: sql`${schema.notifications.attempts} + 1`,
-          lastError: null,
+          dedupeKey,
+          attempts: 0,
           scheduledFor: now,
         })
-        .where(
-          and(
-            eq(schema.notifications.dedupeKey, dedupeKey),
-            eq(schema.notifications.status, 'failed'),
-            lt(schema.notifications.attempts, 3)
-          )
-        )
+        .onConflictDoNothing({ target: schema.notifications.dedupeKey })
         .returning();
-      if (!reclaimed) {
-        emptyResult.reminders.skippedDuplicate += 1;
-        continue;
+
+      let activeNotif = insertedNotif;
+      if (!activeNotif) {
+        const [reclaimed] = await tx
+          .update(schema.notifications)
+          .set({
+            status: 'queued',
+            attempts: sql`${schema.notifications.attempts} + 1`,
+            lastError: null,
+            scheduledFor: now,
+          })
+          .where(
+            and(
+              eq(schema.notifications.dedupeKey, dedupeKey),
+              eq(schema.notifications.status, 'failed'),
+              lt(schema.notifications.attempts, 3)
+            )
+          )
+          .returning();
+        if (!reclaimed) {
+          return { kind: 'skipped_duplicate' as const };
+        }
+        activeNotif = reclaimed;
       }
-      activeNotif = reclaimed;
-    }
 
-    const attemptCount = Math.max(1, activeNotif.attempts);
+      const attemptCount = Math.max(1, activeNotif.attempts);
+      const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
+      const sentToday = await countEmailsSentToday(org.id, now, tx);
+      if (sentToday >= dailyLimit) {
+        await tx
+          .update(schema.notifications)
+          .set({
+            status: 'suppressed',
+            attempts: attemptCount,
+            lastError: 'daily_email_limit_reached',
+          })
+          .where(eq(schema.notifications.id, activeNotif.id));
+        return { kind: 'suppressed' as const };
+      }
 
-    const dailyLimit = getDailyEmailLimit(org.createdAt, now);
-    const sentToday = await getSentToday(org.id);
-    if (sentToday >= dailyLimit) {
-      await db
-        .update(schema.notifications)
-        .set({
-          status: 'suppressed',
-          lastError: 'daily_email_limit_reached',
+      let clientHubUrl: string | undefined;
+      if (getEntitlements(getEffectivePlan(lockedOrg, now)).clientHub && inv.clientId) {
+        const [cRow] = await tx
+          .select({
+            statementToken: schema.clients.statementToken,
+            email: schema.clients.email,
+          })
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, org.id),
+              eq(schema.clients.id, inv.clientId)
+            )
+          )
+          .limit(1);
+        if (
+          cRow?.statementToken &&
+          cRow.email &&
+          cRow.email.trim().toLowerCase() === recipient.trim().toLowerCase()
+        ) {
+          clientHubUrl = `${baseUrl}/s/${encodeURIComponent(cRow.statementToken)}`;
+        }
+      }
+
+      const [reservedDelivery] = await tx
+        .insert(schema.invoiceDeliveries)
+        .values({
+          organizationId: org.id,
+          invoiceId: inv.id,
+          channel: 'email',
+          recipient,
+          providerMessageId: null,
+          status: 'sent',
+          note: `Automated AR reminder (${bucket})`,
+          createdByUserId: null,
+          createdAt: now,
+          updatedAt: now,
         })
-        .where(eq(schema.notifications.id, activeNotif.id));
+        .returning();
+
+      return {
+        kind: 'reserved' as const,
+        activeNotif,
+        attemptCount,
+        reservedDelivery,
+        clientHubUrl,
+        lockedOrg,
+      };
+    });
+
+    if (reservation.kind === 'skip') {
+      continue;
+    }
+    if (reservation.kind === 'skipped_duplicate') {
+      emptyResult.reminders.skippedDuplicate += 1;
+      continue;
+    }
+    if (reservation.kind === 'suppressed') {
       emptyResult.reminders.suppressed += 1;
       continue;
     }
 
+    const { activeNotif, attemptCount, reservedDelivery, clientHubUrl, lockedOrg } = reservation;
+
+    let sent: { id: string | null; delivered?: boolean };
     try {
       const currencyCode = inv.currencyCode.trim() || 'USD';
       const amountFormatted = formatCurrency(
@@ -719,28 +898,11 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       );
       const hostedUrl = `${baseUrl}/i/${inv.publicToken}`;
 
-      const arReplyTo = org.inboundAddressSlug
-        ? buildOrgInboundAddress('ar', org.inboundAddressSlug)
+      const arReplyTo = lockedOrg.inboundAddressSlug
+        ? buildOrgInboundAddress('ar', lockedOrg.inboundAddressSlug)
         : bizMeta.replyTo;
 
-      let clientHubUrl: string | undefined;
-      if (getEntitlements(getEffectivePlan(org, now)).clientHub && inv.clientId) {
-        const [cRow] = await db
-          .select({ statementToken: schema.clients.statementToken })
-          .from(schema.clients)
-          .where(
-            and(
-              eq(schema.clients.organizationId, org.id),
-              eq(schema.clients.id, inv.clientId)
-            )
-          )
-          .limit(1);
-        if (cRow?.statementToken) {
-          clientHubUrl = `${baseUrl}/s/${encodeURIComponent(cRow.statementToken)}`;
-        }
-      }
-
-      const sent = await sendReminderEmail({
+      sent = await sendReminderEmail({
         to: recipient,
         replyTo: arReplyTo,
         businessName: inv.issuerSnapshot?.name?.trim() || bizMeta.name,
@@ -756,7 +918,33 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         bodyTemplate: orgConfig?.bodyTemplate,
         clientHubUrl,
       });
+      if (sent.delivered === false) {
+        throw new Error('Reminder email provider did not deliver.');
+      }
+    } catch (err) {
+      await db
+        .delete(schema.invoiceDeliveries)
+        .where(
+          and(
+            eq(schema.invoiceDeliveries.organizationId, org.id),
+            eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+          )
+        )
+        .catch(() => {});
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'failed',
+          attempts: attemptCount,
+          lastError: sanitizeErrorForLog(err),
+        })
+        .where(eq(schema.notifications.id, activeNotif.id))
+        .catch(() => {});
+      emptyResult.reminders.failed += 1;
+      continue;
+    }
 
+    try {
       await db.transaction(async (tx) => {
         await tx
           .update(schema.notifications)
@@ -768,34 +956,68 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           })
           .where(eq(schema.notifications.id, activeNotif.id));
 
-        await tx.insert(schema.invoiceDeliveries).values({
-          organizationId: org.id,
-          invoiceId: inv.id,
-          channel: 'email',
-          recipient,
-          providerMessageId: sent.id,
-          status: 'sent',
-          note: `Automated AR reminder (${bucket})`,
-          createdByUserId: null,
-          createdAt: now,
-          updatedAt: now,
-        });
+        await tx
+          .update(schema.invoiceDeliveries)
+          .set({
+            providerMessageId: sent.id,
+            status: 'sent',
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(schema.invoiceDeliveries.organizationId, org.id),
+              eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+            )
+          );
 
         await incrementUsageEmailsSent(tx, org.id, month, now);
       });
 
-      sentTodayCache.set(org.id, sentToday + 1);
       emptyResult.reminders.sent += 1;
-    } catch (err) {
+    } catch (finalizeErr) {
+      console.error(
+        '[ar-automation] reminder post-send finalize failed:',
+        sanitizeErrorForLog(finalizeErr)
+      );
+      // Preserve reservedDelivery (do NOT refund or mark notification 'failed') so reminders cannot double-send.
+      let notifOk = false;
+      try {
+        await db
+          .update(schema.notifications)
+          .set({
+            status: 'sent',
+            sentAt: now,
+            attempts: attemptCount,
+            lastError: null,
+          })
+          .where(eq(schema.notifications.id, activeNotif.id));
+        notifOk = true;
+      } catch (repairErr) {
+        console.error(
+          '[ar-automation] reminder best-effort notification repair failed:',
+          sanitizeErrorForLog(repairErr)
+        );
+      }
       await db
-        .update(schema.notifications)
+        .update(schema.invoiceDeliveries)
         .set({
-          status: 'failed',
-          attempts: attemptCount,
-          lastError: sanitizeErrorForLog(err),
+          providerMessageId: sent.id,
+          status: 'sent',
+          updatedAt: now,
         })
-        .where(eq(schema.notifications.id, activeNotif.id));
-      emptyResult.reminders.failed += 1;
+        .where(
+          and(
+            eq(schema.invoiceDeliveries.organizationId, org.id),
+            eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+          )
+        )
+        .catch(() => {});
+      await incrementUsageEmailsSent(db, org.id, month, now).catch(() => {});
+      if (notifOk) {
+        emptyResult.reminders.sent += 1;
+      } else {
+        emptyResult.reminders.failed += 1;
+      }
     }
   }
 
@@ -1421,34 +1643,94 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         org: typeof schema.organization.$inferSelect;
         recipient: string;
       }): Promise<void> => {
-        const dailyLimit = getDailyEmailLimit(params.org.createdAt, now);
-        const sentToday = await getSentToday(params.org.id);
+        const reservation = await db.transaction(async (tx) => {
+          const scoped = withOrgScope(params.org.id, tx);
+          const lockedOrg = await scoped.lockOrgForUpdate();
+          const canEmailByPlan = lockedOrg
+            ? getEntitlements(getEffectivePlan(lockedOrg, now)).email
+            : false;
+          if (!lockedOrg || lockedOrg.emailSendingPaused || !canEmailByPlan) {
+            const blockCode = !lockedOrg
+              ? 'org_not_found'
+              : lockedOrg.emailSendingPaused
+                ? 'email_sending_paused'
+                : 'plan_required';
+            const blockReason = !lockedOrg
+              ? 'Workspace not found.'
+              : lockedOrg.emailSendingPaused
+                ? lockedOrg.emailPauseReason || 'Workspace email sending is paused.'
+                : 'Auto-send requires a Pro or Business plan with email delivery.';
+            await tx
+              .update(schema.notifications)
+              .set({
+                status: 'failed',
+                attempts: params.attemptCount,
+                lastError: blockCode,
+              })
+              .where(eq(schema.notifications.id, params.notifId));
+            await tx
+              .update(schema.recurringSchedules)
+              .set({
+                lastRunStatus: 'failed',
+                lastRunError: blockReason,
+                updatedAt: now,
+              })
+              .where(eq(schema.recurringSchedules.id, params.scheduleId));
+            return { kind: 'blocked' as const, limitErr: blockReason };
+          }
+          const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
+          const sentToday = await countEmailsSentToday(params.org.id, now, tx);
+          if (sentToday >= dailyLimit) {
+            const limitErr = `Daily email sending limit reached (${dailyLimit}/day).`;
+            await tx
+              .update(schema.notifications)
+              .set({
+                status: 'failed',
+                attempts: params.attemptCount,
+                lastError: 'daily_email_limit_reached',
+              })
+              .where(eq(schema.notifications.id, params.notifId));
+            await tx
+              .update(schema.recurringSchedules)
+              .set({
+                lastRunStatus: 'failed',
+                lastRunError: limitErr,
+                updatedAt: now,
+              })
+              .where(eq(schema.recurringSchedules.id, params.scheduleId));
+            return { kind: 'blocked' as const, limitErr };
+          }
 
-        if (sentToday >= dailyLimit) {
-          const limitErr = `Daily email sending limit reached (${dailyLimit}/day).`;
-          newlyFailedRecurringNotifIds.add(params.notifId);
-          await db
-            .update(schema.notifications)
-            .set({
-              status: 'failed',
-              attempts: params.attemptCount,
-              lastError: 'daily_email_limit_reached',
-            })
-            .where(eq(schema.notifications.id, params.notifId));
-          await db
-            .update(schema.recurringSchedules)
-            .set({
-              lastRunStatus: 'failed',
-              lastRunError: limitErr,
+          const [reservedDelivery] = await tx
+            .insert(schema.invoiceDeliveries)
+            .values({
+              organizationId: params.org.id,
+              invoiceId: params.clonedInvoice.id,
+              channel: 'email',
+              recipient: params.recipient,
+              providerMessageId: null,
+              status: 'sent',
+              note: 'Automated recurring invoice email',
+              createdByUserId: null,
+              createdAt: now,
               updatedAt: now,
             })
-            .where(eq(schema.recurringSchedules.id, params.scheduleId));
+            .returning();
+
+          return { kind: 'reserved' as const, reservedDelivery, lockedOrg };
+        });
+
+        if (reservation.kind === 'blocked') {
+          newlyFailedRecurringNotifIds.add(params.notifId);
           emptyResult.recurring.failed += 1;
           return;
         }
 
+        const { reservedDelivery, lockedOrg } = reservation;
+
+        let sent: { id: string | null; delivered?: boolean };
         try {
-          const bizMeta = await getBusinessMeta(params.org.id, params.org.name);
+          const bizMeta = await getBusinessMeta(lockedOrg.id, lockedOrg.name);
           const currencyCode = params.clonedInvoice.currencyCode.trim() || 'USD';
           const amountFormatted = formatCurrency(
             fromMinorUnits(params.clonedInvoice.balanceDueMu, currencyCode),
@@ -1466,13 +1748,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               .from(schema.businessProfiles)
               .where(
                 and(
-                  eq(schema.businessProfiles.organizationId, params.org.id),
+                  eq(schema.businessProfiles.organizationId, lockedOrg.id),
                   eq(schema.businessProfiles.isDefault, true)
                 )
               )
               .limit(1);
 
-            const effectivePlan = getEffectivePlan(params.org, now);
+            const effectivePlan = getEffectivePlan(lockedOrg, now);
             const entitlements = getEntitlements(effectivePlan);
             const profile = applyIssuerSnapshot(
               serializeProfile(profileRow ?? null),
@@ -1502,7 +1784,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             );
           }
 
-          const sent = await sendRecurringInvoiceNoticeEmail({
+          sent = await sendRecurringInvoiceNoticeEmail({
             to: params.recipient,
             replyTo: bizMeta.replyTo,
             businessName: params.clonedInvoice.issuerSnapshot?.name?.trim() || bizMeta.name,
@@ -1515,7 +1797,44 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             pdfFilename,
             pdfBuffer,
           });
+          if (sent.delivered === false) {
+            throw new Error('Recurring invoice email provider did not deliver.');
+          }
+        } catch (err) {
+          await db
+            .delete(schema.invoiceDeliveries)
+            .where(
+              and(
+                eq(schema.invoiceDeliveries.organizationId, lockedOrg.id),
+                eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+              )
+            )
+            .catch(() => {});
+          newlyFailedRecurringNotifIds.add(params.notifId);
+          const cleanErr = sanitizeErrorForLog(err);
+          await db
+            .update(schema.notifications)
+            .set({
+              status: 'failed',
+              attempts: params.attemptCount,
+              lastError: cleanErr,
+            })
+            .where(eq(schema.notifications.id, params.notifId))
+            .catch(() => {});
+          await db
+            .update(schema.recurringSchedules)
+            .set({
+              lastRunStatus: 'failed',
+              lastRunError: cleanErr,
+              updatedAt: now,
+            })
+            .where(eq(schema.recurringSchedules.id, params.scheduleId))
+            .catch(() => {});
+          emptyResult.recurring.failed += 1;
+          return;
+        }
 
+        try {
           await db.transaction(async (tx) => {
             await tx
               .update(schema.invoices)
@@ -1524,7 +1843,13 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
                 sentAt: now,
                 updatedAt: now,
               })
-              .where(eq(schema.invoices.id, params.clonedInvoice.id));
+              .where(
+                and(
+                  eq(schema.invoices.id, params.clonedInvoice.id),
+                  eq(schema.invoices.status, 'Draft'),
+                  isNull(schema.invoices.sentAt)
+                )
+              );
 
             await tx
               .update(schema.notifications)
@@ -1545,44 +1870,46 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
               })
               .where(eq(schema.recurringSchedules.id, params.scheduleId));
 
-            await tx.insert(schema.invoiceDeliveries).values({
-              organizationId: params.org.id,
-              invoiceId: params.clonedInvoice.id,
-              channel: 'email',
-              recipient: params.recipient,
-              providerMessageId: sent.id,
-              status: 'sent',
-              note: 'Automated recurring invoice email',
-              createdByUserId: null,
-              createdAt: now,
-              updatedAt: now,
-            });
+            await tx
+              .update(schema.invoiceDeliveries)
+              .set({
+                providerMessageId: sent.id,
+                status: 'sent',
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(schema.invoiceDeliveries.organizationId, lockedOrg.id),
+                  eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+                )
+              );
 
-            await incrementUsageEmailsSent(tx, params.org.id, month, now);
+            await incrementUsageEmailsSent(tx, lockedOrg.id, month, now);
           });
 
-          sentTodayCache.set(params.org.id, sentToday + 1);
           emptyResult.recurring.sent += 1;
-        } catch (err) {
-          newlyFailedRecurringNotifIds.add(params.notifId);
-          const cleanErr = sanitizeErrorForLog(err);
-          await db
-            .update(schema.notifications)
-            .set({
-              status: 'failed',
-              attempts: params.attemptCount,
-              lastError: cleanErr,
-            })
-            .where(eq(schema.notifications.id, params.notifId));
-          await db
-            .update(schema.recurringSchedules)
-            .set({
-              lastRunStatus: 'failed',
-              lastRunError: cleanErr,
-              updatedAt: now,
-            })
-            .where(eq(schema.recurringSchedules.id, params.scheduleId));
-          emptyResult.recurring.failed += 1;
+        } catch (finalizeErr) {
+          console.error(
+            '[ar-automation] recurring post-send finalize failed:',
+            sanitizeErrorForLog(finalizeErr)
+          );
+          const repaired = await bestEffortFinalizeRecurringSend({
+            db,
+            orgId: lockedOrg.id,
+            invoiceId: params.clonedInvoice.id,
+            notifId: params.notifId,
+            scheduleId: params.scheduleId,
+            deliveryId: reservedDelivery.id,
+            providerMessageId: sent.id,
+            attemptCount: params.attemptCount,
+            month,
+            now,
+          });
+          if (repaired) {
+            emptyResult.recurring.sent += 1;
+          } else {
+            emptyResult.recurring.failed += 1;
+          }
         }
       };
 
@@ -1752,35 +2079,124 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       }
     }
 
-    const dailyLimit = getDailyEmailLimit(orgRow.createdAt, now);
-    const sentToday = await getSentToday(orgRow.id);
-    if (sentToday >= dailyLimit) {
-      const limitErr = `Daily email sending limit reached (${dailyLimit}/day).`;
-      await db
-        .update(schema.notifications)
-        .set({
-          status: 'failed',
-          attempts: reclaimed.attempts,
-          lastError: 'daily_email_limit_reached',
-        })
-        .where(eq(schema.notifications.id, reclaimed.id));
-      if (scheduleId) {
-        await db
-          .update(schema.recurringSchedules)
-          .set({
-            lastRunStatus: 'failed',
-            lastRunError: limitErr,
-            updatedAt: now,
-          })
-          .where(eq(schema.recurringSchedules.id, scheduleId));
+    const retryReservation = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(orgRow.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
+      if (
+        !lockedOrg ||
+        lockedOrg.emailSendingPaused ||
+        !getEntitlements(getEffectivePlan(lockedOrg, now)).email
+      ) {
+        await tx
+          .update(schema.notifications)
+          .set({ status: 'suppressed', lastError: 'retry_ineligible' })
+          .where(eq(schema.notifications.id, reclaimed.id));
+        return { kind: 'skip' as const };
       }
+
+      const freshInvWithItems = await scoped.getInvoiceWithItems(candidate.invoiceId!, {
+        forUpdate: true,
+      });
+      if (
+        !freshInvWithItems ||
+        freshInvWithItems.invoice.voidedAt ||
+        freshInvWithItems.invoice.status !== 'Draft' ||
+        Boolean(freshInvWithItems.invoice.sentAt)
+      ) {
+        await tx
+          .update(schema.notifications)
+          .set({ status: 'suppressed', lastError: 'already_sent_or_paid' })
+          .where(eq(schema.notifications.id, reclaimed.id));
+        return { kind: 'skip' as const };
+      }
+
+      // V14-02: Re-run Dual Approval check INSIDE reservation tx on locked org + reloaded locked invoice/items
+      if (getEffectivePlan(lockedOrg, now) === 'business') {
+        const dualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
+        const retryProfile = await scoped.getDefaultProfile();
+        const latestApprovals = await getLatestInvoiceApprovals(tx, lockedOrg.id, [
+          freshInvWithItems.invoice.id,
+        ]);
+        const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          lockedOrg.id,
+          freshInvWithItems.invoice
+        );
+        const dualCheck = checkDualApprovalForSend({
+          policy: dualPolicy,
+          invoice: freshInvWithItems.invoice,
+          defaultCurrencyCode: retryProfile?.defaultCurrency?.trim().toUpperCase() || 'USD',
+          lineItems: freshInvWithItems.lineItems,
+          latestApproval: latestApprovals.get(freshInvWithItems.invoice.id),
+          sourceQuoteGrandTotalMu,
+        });
+        if (!dualCheck.ok) {
+          await tx
+            .update(schema.notifications)
+            .set({
+              status: 'suppressed',
+              lastError: 'dual_approval_required',
+            })
+            .where(eq(schema.notifications.id, reclaimed.id));
+          return { kind: 'skip' as const };
+        }
+      }
+
+      const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
+      const sentToday = await countEmailsSentToday(lockedOrg.id, now, tx);
+      if (sentToday >= dailyLimit) {
+        const limitErr = `Daily email sending limit reached (${dailyLimit}/day).`;
+        await tx
+          .update(schema.notifications)
+          .set({
+            status: 'failed',
+            attempts: reclaimed.attempts,
+            lastError: 'daily_email_limit_reached',
+          })
+          .where(eq(schema.notifications.id, reclaimed.id));
+        if (scheduleId) {
+          await tx
+            .update(schema.recurringSchedules)
+            .set({
+              lastRunStatus: 'failed',
+              lastRunError: limitErr,
+              updatedAt: now,
+            })
+            .where(eq(schema.recurringSchedules.id, scheduleId));
+        }
+        return { kind: 'limit_reached' as const, limitErr, lockedOrg };
+      }
+
+      const [reservedDelivery] = await tx
+        .insert(schema.invoiceDeliveries)
+        .values({
+          organizationId: lockedOrg.id,
+          invoiceId: freshInvWithItems.invoice.id,
+          channel: 'email',
+          recipient,
+          providerMessageId: null,
+          status: 'sent',
+          note: 'Automated recurring invoice email (retry)',
+          createdByUserId: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      return { kind: 'reserved' as const, reservedDelivery, lockedOrg, freshInvWithItems };
+    });
+
+    if (retryReservation.kind === 'skip') {
+      continue;
+    }
+    if (retryReservation.kind === 'limit_reached') {
       if (reclaimed.attempts >= 3) {
         await sendOwnerRecurringFailureAlert({
           db,
-          org: orgRow,
+          org: retryReservation.lockedOrg,
           scheduleId: scheduleId ?? candidate.id,
           dedupeKey: `rec_alert:${scheduleId ?? candidate.id}:${reclaimed.id}`,
-          reason: limitErr,
+          reason: retryReservation.limitErr,
           invoiceNumber: invWithItems.invoice.invoiceNumber,
           now,
         });
@@ -1789,15 +2205,18 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
       continue;
     }
 
+    const { reservedDelivery, lockedOrg, freshInvWithItems } = retryReservation;
+
+    let sent: { id: string | null; delivered?: boolean };
     try {
-      const bizMeta = await getBusinessMeta(orgRow.id, orgRow.name);
-      const currencyCode = invWithItems.invoice.currencyCode.trim() || 'USD';
+      const bizMeta = await getBusinessMeta(lockedOrg.id, lockedOrg.name);
+      const currencyCode = freshInvWithItems.invoice.currencyCode.trim() || 'USD';
       const amountFormatted = formatCurrency(
-        fromMinorUnits(invWithItems.invoice.balanceDueMu, currencyCode),
+        fromMinorUnits(freshInvWithItems.invoice.balanceDueMu, currencyCode),
         currencyCode,
-        invWithItems.invoice.currencySymbol || '$'
+        freshInvWithItems.invoice.currencySymbol || '$'
       );
-      const hostedUrl = `${baseUrl}/i/${invWithItems.invoice.publicToken}`;
+      const hostedUrl = `${baseUrl}/i/${freshInvWithItems.invoice.publicToken}`;
 
       let pdfBuffer: Buffer | undefined;
       let pdfFilename: string | undefined;
@@ -1807,23 +2226,23 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           .from(schema.businessProfiles)
           .where(
             and(
-              eq(schema.businessProfiles.organizationId, orgRow.id),
+              eq(schema.businessProfiles.organizationId, lockedOrg.id),
               eq(schema.businessProfiles.isDefault, true)
             )
           )
           .limit(1);
-        const effectivePlan = getEffectivePlan(orgRow, now);
+        const effectivePlan = getEffectivePlan(lockedOrg, now);
         const entitlements = getEntitlements(effectivePlan);
         const profile = applyIssuerSnapshot(
           serializeProfile(profileRow ?? null),
-          invWithItems.invoice.issuerSnapshot
+          freshInvWithItems.invoice.issuerSnapshot
         );
         if (entitlements.logoOnExport && profileRow?.logoStorageKey) {
           profile.logoBase64 = await loadOrgLogoDataUri(profileRow.logoStorageKey);
         }
         const serializedRetryInv = serializeInvoice(
-          invWithItems.invoice,
-          invWithItems.lineItems
+          freshInvWithItems.invoice,
+          freshInvWithItems.lineItems
         );
         const pdfRetryInvoice =
           serializedRetryInv.status === 'Draft'
@@ -1834,7 +2253,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           profile,
           policyFor(effectivePlan)
         );
-        pdfFilename = safeFileName(invWithItems.invoice.invoiceNumber);
+        pdfFilename = safeFileName(freshInvWithItems.invoice.invoiceNumber);
       } catch (pdfErr) {
         console.error(
           '[ar-automation] recurring retry PDF render failed:',
@@ -1842,20 +2261,69 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         );
       }
 
-      const sent = await sendRecurringInvoiceNoticeEmail({
+      sent = await sendRecurringInvoiceNoticeEmail({
         to: recipient,
         replyTo: bizMeta.replyTo,
-        businessName: invWithItems.invoice.issuerSnapshot?.name?.trim() || bizMeta.name,
-        clientName: invWithItems.invoice.clientSnapshot?.name || '',
-        invoiceNumber: invWithItems.invoice.invoiceNumber,
+        businessName: freshInvWithItems.invoice.issuerSnapshot?.name?.trim() || bizMeta.name,
+        clientName: freshInvWithItems.invoice.clientSnapshot?.name || '',
+        invoiceNumber: freshInvWithItems.invoice.invoiceNumber,
         amountFormatted,
-        dueDate: invWithItems.invoice.dueDate,
+        dueDate: freshInvWithItems.invoice.dueDate,
         hostedUrl,
-        paymentLink: invWithItems.invoice.paymentLink || undefined,
+        paymentLink: freshInvWithItems.invoice.paymentLink || undefined,
         pdfFilename,
         pdfBuffer,
       });
+      if (sent.delivered === false) {
+        throw new Error('Recurring retry email provider did not deliver.');
+      }
+    } catch (err) {
+      await db
+        .delete(schema.invoiceDeliveries)
+        .where(
+          and(
+            eq(schema.invoiceDeliveries.organizationId, lockedOrg.id),
+            eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+          )
+        )
+        .catch(() => {});
+      const cleanErr = sanitizeErrorForLog(err);
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'failed',
+          attempts: reclaimed.attempts,
+          lastError: cleanErr,
+        })
+        .where(eq(schema.notifications.id, reclaimed.id))
+        .catch(() => {});
+      if (scheduleId) {
+        await db
+          .update(schema.recurringSchedules)
+          .set({
+            lastRunStatus: 'failed',
+            lastRunError: cleanErr,
+            updatedAt: now,
+          })
+          .where(eq(schema.recurringSchedules.id, scheduleId))
+          .catch(() => {});
+      }
+      if (reclaimed.attempts >= 3) {
+        await sendOwnerRecurringFailureAlert({
+          db,
+          org: lockedOrg,
+          scheduleId: scheduleId ?? candidate.id,
+          dedupeKey: `rec_alert:${scheduleId ?? candidate.id}:${reclaimed.id}`,
+          reason: cleanErr,
+          invoiceNumber: freshInvWithItems.invoice.invoiceNumber,
+          now,
+        });
+      }
+      emptyResult.recurring.failed += 1;
+      continue;
+    }
 
+    try {
       await db.transaction(async (tx) => {
         await tx
           .update(schema.invoices)
@@ -1866,7 +2334,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           })
           .where(
             and(
-              eq(schema.invoices.id, invWithItems.invoice.id),
+              eq(schema.invoices.id, freshInvWithItems.invoice.id),
               eq(schema.invoices.status, 'Draft'),
               isNull(schema.invoices.sentAt)
             )
@@ -1893,56 +2361,46 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             .where(eq(schema.recurringSchedules.id, scheduleId));
         }
 
-        await tx.insert(schema.invoiceDeliveries).values({
-          organizationId: orgRow.id,
-          invoiceId: invWithItems.invoice.id,
-          channel: 'email',
-          recipient,
-          providerMessageId: sent.id,
-          status: 'sent',
-          note: 'Automated recurring invoice email (retry)',
-          createdByUserId: null,
-          createdAt: now,
-          updatedAt: now,
-        });
-
-        await incrementUsageEmailsSent(tx, orgRow.id, month, now);
-      });
-
-      sentTodayCache.set(orgRow.id, sentToday + 1);
-      emptyResult.recurring.sent += 1;
-    } catch (err) {
-      const cleanErr = sanitizeErrorForLog(err);
-      await db
-        .update(schema.notifications)
-        .set({
-          status: 'failed',
-          attempts: reclaimed.attempts,
-          lastError: cleanErr,
-        })
-        .where(eq(schema.notifications.id, reclaimed.id));
-      if (scheduleId) {
-        await db
-          .update(schema.recurringSchedules)
+        await tx
+          .update(schema.invoiceDeliveries)
           .set({
-            lastRunStatus: 'failed',
-            lastRunError: cleanErr,
+            providerMessageId: sent.id,
+            status: 'sent',
             updatedAt: now,
           })
-          .where(eq(schema.recurringSchedules.id, scheduleId));
+          .where(
+            and(
+              eq(schema.invoiceDeliveries.organizationId, lockedOrg.id),
+              eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+            )
+          );
+
+        await incrementUsageEmailsSent(tx, lockedOrg.id, month, now);
+      });
+
+      emptyResult.recurring.sent += 1;
+    } catch (finalizeErr) {
+      console.error(
+        '[ar-automation] recurring retry post-send finalize failed:',
+        sanitizeErrorForLog(finalizeErr)
+      );
+      const repaired = await bestEffortFinalizeRecurringSend({
+        db,
+        orgId: lockedOrg.id,
+        invoiceId: freshInvWithItems.invoice.id,
+        notifId: reclaimed.id,
+        scheduleId,
+        deliveryId: reservedDelivery.id,
+        providerMessageId: sent.id,
+        attemptCount: reclaimed.attempts,
+        month,
+        now,
+      });
+      if (repaired) {
+        emptyResult.recurring.sent += 1;
+      } else {
+        emptyResult.recurring.failed += 1;
       }
-      if (reclaimed.attempts >= 3) {
-        await sendOwnerRecurringFailureAlert({
-          db,
-          org: orgRow,
-          scheduleId: scheduleId ?? candidate.id,
-          dedupeKey: `rec_alert:${scheduleId ?? candidate.id}:${reclaimed.id}`,
-          reason: cleanErr,
-          invoiceNumber: invWithItems.invoice.invoiceNumber,
-          now,
-        });
-      }
-      emptyResult.recurring.failed += 1;
     }
   }
 
@@ -2017,10 +2475,6 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         }
         emptyResult.weeklyDigests.evaluated += 1;
 
-        const dailyLimit = getDailyEmailLimit(org.createdAt, now);
-        const sentToday = await getSentToday(org.id);
-        if (sentToday >= dailyLimit) continue;
-
         const [ownerMember] = await db
           .select({ email: schema.user.email })
           .from(schema.member)
@@ -2036,52 +2490,116 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         if (!recipient || !recipient.includes('@')) continue;
 
         const dedupeKey = `weekly_digest:${org.id}:${isoWeekKey}`;
-        const [notif] = await db
-          .insert(schema.notifications)
-          .values({
-            organizationId: org.id,
-            invoiceId: null,
-            channel: 'email',
-            eventType: 'autopilot.weekly_digest',
-            recipient,
-            status: 'queued',
-            dedupeKey,
-            attempts: 1,
-            scheduledFor: now,
-          })
-          .onConflictDoNothing({ target: schema.notifications.dedupeKey })
-          .returning();
+        const dayStart = utcStartOfDay(now);
+        const digestReservation = await db.transaction(async (tx) => {
+          const scoped = withOrgScope(org.id, tx);
+          const lockedOrg = await scoped.lockOrgForUpdate();
+          if (!lockedOrg || lockedOrg.emailSendingPaused) {
+            return { kind: 'skip' as const };
+          }
+          const lockedEnt = getEntitlements(getEffectivePlan(lockedOrg, now));
+          if (!lockedEnt.email || !lockedEnt.autopilot) {
+            return { kind: 'skip' as const };
+          }
 
-        if (!notif) {
+          const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
+          const sentInvoicesToday = await countEmailsSentToday(org.id, now, tx);
+          const [digestCountRow] = await tx
+            .select({ total: sql<number>`count(*)::int` })
+            .from(schema.notifications)
+            .where(
+              and(
+                eq(schema.notifications.organizationId, org.id),
+                eq(schema.notifications.eventType, 'autopilot.weekly_digest'),
+                eq(schema.notifications.channel, 'email'),
+                inArray(schema.notifications.status, ['queued', 'sent']),
+                gte(schema.notifications.scheduledFor, dayStart)
+              )
+            );
+          const sentTodayTotal = sentInvoicesToday + Number(digestCountRow?.total ?? 0);
+          if (sentTodayTotal >= dailyLimit) {
+            return { kind: 'skip' as const };
+          }
+
+          const [notif] = await tx
+            .insert(schema.notifications)
+            .values({
+              organizationId: org.id,
+              invoiceId: null,
+              channel: 'email',
+              eventType: 'autopilot.weekly_digest',
+              recipient,
+              status: 'queued',
+              dedupeKey,
+              attempts: 1,
+              scheduledFor: now,
+            })
+            .onConflictDoNothing({ target: schema.notifications.dedupeKey })
+            .returning();
+
+          if (!notif) {
+            return { kind: 'skipped_duplicate' as const };
+          }
+          return { kind: 'reserved' as const, notif, lockedOrg };
+        });
+
+        if (digestReservation.kind === 'skip') {
+          continue;
+        }
+        if (digestReservation.kind === 'skipped_duplicate') {
           emptyResult.weeklyDigests.skippedDuplicate += 1;
           continue;
         }
 
+        const { notif, lockedOrg } = digestReservation;
+
         try {
-          const digest = await buildWeeklyCashDigest(db, org.id, now);
-          const bizMeta = await getBusinessMeta(org.id, org.name);
+          const digest = await buildWeeklyCashDigest(db, lockedOrg.id, now);
+          const bizMeta = await getBusinessMeta(lockedOrg.id, lockedOrg.name);
           await sendWeeklyCashDigestEmail({
             to: recipient,
             businessName: bizMeta.name,
             digest,
             dashboardUrl: `${baseUrl}/autopilot`,
           });
+        } catch (digestErr) {
+          await db
+            .update(schema.notifications)
+            .set({ status: 'failed', lastError: sanitizeErrorForLog(digestErr) })
+            .where(eq(schema.notifications.id, notif.id))
+            .catch(() => {});
+          emptyResult.weeklyDigests.failed += 1;
+          continue;
+        }
 
+        try {
           await db.transaction(async (tx) => {
             await tx
               .update(schema.notifications)
               .set({ status: 'sent', sentAt: now, lastError: null })
               .where(eq(schema.notifications.id, notif.id));
-            await incrementUsageEmailsSent(tx, org.id, month, now);
+            await incrementUsageEmailsSent(tx, lockedOrg.id, month, now);
           });
-          sentTodayCache.set(org.id, sentToday + 1);
           emptyResult.weeklyDigests.sent += 1;
-        } catch (digestErr) {
-          await db
-            .update(schema.notifications)
-            .set({ status: 'failed', lastError: sanitizeErrorForLog(digestErr) })
-            .where(eq(schema.notifications.id, notif.id));
-          emptyResult.weeklyDigests.failed += 1;
+        } catch (finalizeErr) {
+          console.error(
+            '[ar-automation] weekly digest post-send finalize failed:',
+            sanitizeErrorForLog(finalizeErr)
+          );
+          let notifOk = false;
+          try {
+            await db
+              .update(schema.notifications)
+              .set({ status: 'sent', sentAt: now, lastError: null })
+              .where(eq(schema.notifications.id, notif.id));
+            notifOk = true;
+          } catch {}
+          await incrementUsageEmailsSent(db, lockedOrg.id, month, now).catch(() => {});
+          if (notifOk) {
+            emptyResult.weeklyDigests.sent += 1;
+          } else {
+            emptyResult.weeklyDigests.failed += 1;
+          }
         }
       }
     } catch (digestLoopErr) {
