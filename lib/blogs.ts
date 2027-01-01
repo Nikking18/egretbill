@@ -2337,6 +2337,151 @@ export const BLOG_POSTS: BlogPost[] = [
       conclusion: 'Clean paperwork comes down to labeling every stage honestly: use estimates for rough ranges, quotes with expiry dates for fixed scopes, signed change orders for surprises, and sequential invoices that deduct deposits after tax. That single habit prevents most scope arguments before they start. This guide is general educational information, not legal or tax advice; contract, licensing, deposit-cap, and tax rules vary by state, province, and country, so confirm your standard terms with a qualified local attorney or trade association.',
     },
   },
+  {
+    id: 'post-27',
+    title: 'ACH vs. Bank Transfer vs. Card Fees on Invoices: Save $2,000+/Year',
+    slug: 'ach-vs-wire-vs-credit-card-invoice-fees-small-business',
+    metaTitle: 'ACH vs. Card Invoice Fees: Save $2,000+/Year | EgretBill',
+    metaDescription:
+      'Compare ACH, bank transfer, wire, and credit card fees on invoices in the US, Canada, UK, and Australia, with real $84,000 math and 2027 surcharge rules.',
+    category: 'Payment Terms',
+    readTime: '11 min read',
+    date: 'January 1, 2027',
+    summary: 'Direct bank transfers (US ACH, Canada Interac e-Transfer, UK Faster Payments, Australia PayID) save $2,443 to $2,947 a year on $84,000 in B2B invoices versus standard card rates. Put bank details above optional card links, reserve cards for small urgent bills, and check 2027 surcharge bans before adding any fee.',
+    content: {
+      intro: 'Every time a client clicks a credit card button on a $3,500 invoice, $101.80 to $122.80 leaves your business before the money hits your checking account. This guide shows you how to keep $2,000+ a year out of payment middlemen\'s pockets without making clients jump through hoops. You get 2027 fees for ACH, wires, credit cards, and processor-hosted bank buttons; zero-surcharge domestic rails for the US, Canada, the UK, and Australia; current surcharge bans; and copy-paste wording to move repeat clients off cards. One business runs through every number: Devon Carter at Redwood Systems Consulting (Portland, Oregon), billing $84,000.00 a year across 24 monthly retainer invoices of $3,500.00 each.',
+      sections: [
+        {
+          heading: '1. Real Fee Math on $84,000 a Year (24 x $3,500 Invoices)',
+          body: 'Percentage fees look small on one bill and expensive over twelve months. Here is what Devon pays on $84,000.00 in annual USD billing across published US domestic rates.',
+          table: {
+            headers: ['Payment Method', 'Published Fee Rate', 'Cost on One $3,500 Invoice', 'Annual Cost (24 Invoices)'],
+            rows: [
+              ['Direct ACH (routing + account on invoice)', '$0.00 incoming at most business checking accounts', '$0.00', '$0.00'],
+              ['PayPal Pay by Bank (ACH, $0/mo)', '1.0%, capped at $10.00 per payment', '$10.00', '$240.00'],
+              ['Domestic Bank Wire (incoming fee example)', '$0 to $15 incoming ($25 to $30 outgoing paid by client)', '$15.00 to Devon ($30.00 to client)', '$360.00 to Devon ($720.00 to client)'],
+              ['Square Plus ACH ($49/mo plan + ACH)', '1.0% ($1 min), capped at $10.00 per payment', '$34.50 ($10.00 fee + $24.50 plan share)', '$828.00 ($588.00 plan + $240.00 fees)'],
+              ['QuickBooks Payments / FreshBooks / Square Free ACH', '1.0%, no cap on standard tiers', '$35.00', '$840.00'],
+              ['QuickBooks Payments Card (online invoice)', '2.99% flat (requires QuickBooks Online plan)', '$104.65', '$2,511.60 (+ QBO plan)'],
+              ['PayPal Invoicing Card (standard card)', '2.99% + $0.49', '$105.14', '$2,523.36'],
+              ['Square Free Card ($0/mo plan)', '3.3% + $0.30', '$115.80', '$2,779.20'],
+              ['PayPal Wallet / Venmo Checkout', '3.49% + $0.49', '$122.64', '$2,943.36'],
+              ['FreshBooks Amex / Corporate Card', '3.5% + $0.30', '$122.80', '$2,947.20'],
+              ['Square Plus Card ($49/mo plan + card)', '2.9% + $0.30 (card only)', '$126.30 ($101.80 fee + $24.50 plan share)', '$3,031.20 ($588.00 plan + $2,443.20 fees)'],
+            ],
+          },
+          bullets: [
+            'Direct ACH vs. standard cards: Moving all 24 invoices from PayPal standard card ($2,523.36) to direct ACH ($0.00) keeps $2,523.36 in Devon\'s checking account. Moving from Square Free cards ($2,779.20) saves $2,779.20. Moving from FreshBooks Amex/corporate cards ($2,947.20) saves $2,947.20.',
+            'Uncapped 1% ACH trap: A processor advertising \'1% ACH\' sounds cheap until a big invoice goes out. On a $10,000.00 contractor draw, 1% uncapped costs $100.00. On a capped $10.00 rail (PayPal Pay by Bank), the same draw costs $10.00. Direct bank transfer costs $0.00.',
+            'Cross-border card fees stack: On PayPal Invoicing, an international client payment adds 1.50% above the domestic rate (4.49% + $0.49, or $157.64 on one $3,500.00 invoice, hitting $3,783.36 a year) before any currency conversion spread.',
+            'Subscription math counts: Square Plus trims card rates from 3.3% to 2.9% and caps ACH at $10.00, yet the $49.00/month fee adds $588.00 a year. On Devon\'s 24 ACH payments, $588.00 + $240.00 = $828.00 a year, saving just $12.00 over 1% uncapped ACH ($840.00).',
+            'Partial switches still win big: If 4 of Devon\'s 24 invoices stay on PayPal standard card ($420.56) and 20 move to direct ACH ($0.00), he still keeps $2,102.80 a year compared with taking every invoice by card.',
+          ],
+          proTip: 'Check your bank\'s ACH fee schedule before switching. Nacha reports the median total cost to send or receive an ACH entry sits between $0.26 and $0.50 for most organizations, which is why business checking accounts rarely charge to receive standard ACH credits.',
+        },
+        {
+          heading: '2. ACH vs. Wire vs. Credit Card: When Each Method Wins',
+          body: 'Is ACH always free? No. Direct ACH pushes into your checking account cost $0.00 at most business banks, while one-click ACH buttons inside invoicing tools cost 1%. Is a wire better than ACH? Only when you need final, irrevocable same-day funds above your bank\'s ACH cap. Should you ban credit cards completely? No. Cards earn their fee on small, urgent, or first-time jobs where instant checkout beats waiting on accounts payable setup.',
+          table: {
+            headers: ['Rail', 'Settlement Speed', '2027 Limit / Rule', 'Chargeback Risk', 'Best Use Case'],
+            rows: [
+              ['Standard ACH Credit', '1 to 3 business days', 'Set by sender\'s bank; low or $0 receiving fee', 'Very low for business ACH credits', 'Repeat B2B retainers, invoices over $500, US corporate AP'],
+              ['Same-Day ACH', 'Same business day', '$1,000,000 per payment through Sept. 16, 2027; rises to $10,000,000 on Sept. 17, 2027 (bank caps may sit lower)', 'Very low for credits; stricter scrutiny on debits', 'Time-sensitive domestic invoices before bank cutoff'],
+              ['Domestic Wire (Fedwire)', 'Same day (minutes to hours)', 'No fixed small cap; outgoing fee runs $20 to $35 (most major banks charge $25 to $30 online)', 'Irrevocable once settled', 'Large deposits, property or equipment closings, rush releases'],
+              ['Credit / Debit Card', '1 to 2 business days to bank (instant auth)', '2.9% to 3.5% plus $0.30 to $0.49; extra for international', 'High (60 to 120+ day dispute windows)', 'Small jobs under $300, urgent consumer call-outs, paid deposits'],
+            ],
+          },
+          bullets: [
+            'Skip wires on routine $3,500 invoices: Asking a client for a $25 to $30 outgoing wire costs them $600.00 to $720.00 a year across 24 invoices, plus up to $15.00 incoming ($360.00/year) on Devon\'s side if his bank bills incoming wires. Save wires for large deposits or urgent releases.',
+            'Apply the $500 line: On a $150.00 emergency service call, a 2.9% + $0.30 card fee is $4.65. Paying $4.65 to collect immediately beats chasing emails for a week. On a $3,500.00 retainer, that same card fee costs $101.80, buying zero extra loyalty from an AP team that already runs weekly ACH batches.',
+            'Nacha Same-Day ACH milestone in 2027: Through September 16, 2027, the network cap per Same-Day ACH payment is $1,000,000. On September 17, 2027, Nacha raises that ceiling to $10,000,000 per payment, though individual banks still enforce their own account caps.',
+            'US tax-form split for contractors: Payments settled by direct ACH, wire, or check count toward Form 1099-NEC reporting, while card and third-party payment-network totals fall under Form 1099-K rules. Separate them in your ledger so you never double-count income.',
+          ],
+          proTip: 'Print your bank name, account name, routing number, account number, and invoice reference on page 1, and tell new clients to confirm bank details by phone before their first transfer. That single line stops business-email-compromise wire scams.',
+        },
+        {
+          heading: '3. Low-Fee Domestic Bank Rails: US, Canada, UK & Australia',
+          body: 'Outside the United States, swap ACH for your client\'s fast, low-fee domestic bank rail. Small-business and corporate buyers across English-speaking markets already pay suppliers through these systems every week.',
+          table: {
+            headers: ['Country', 'Preferred Low-Fee Rail', 'Practical Limits & Speed', 'What to Put on Your Invoice'],
+            rows: [
+              ['United States (USD)', 'ACH bank transfer (or Same-Day ACH)', '1 to 3 business days (same day up to $1M until Sept. 16, 2027; $10M from Sept. 17, 2027)', 'Account holder name, bank name, 9-digit ACH routing number, account number, account type (checking)'],
+              ['Canada (CAD)', 'Interac e-Transfer or EFT', 'Interac e-Transfer for Business supports up to $25,000 CAD per payment (individual bank caps run lower, such as $10,000 CAD). Instant with Autodeposit.', 'Registered Autodeposit email (note no security question required), or EFT institution, transit, and account numbers'],
+              ['United Kingdom (GBP)', 'Faster Payments (FPS) or Bacs', 'Faster Payments runs 24/7 with a £1,000,000 scheme cap (bank caps vary) and settles in seconds. Bacs uses a strict 3-working-day cycle with no weekend or holiday processing.', 'Account name, 6-digit sort code, 8-digit account number, and invoice number as payment reference'],
+              ['Australia (AUD)', 'PayID / NPP (Osko) or BSB transfer', 'Near-instant clearing on NPP; no single national statutory cap, so each bank sets daily limits ($1,000 to $100,000+ AUD depending on account type and MFA)', 'PayID (email, mobile, or ABN) or 6-digit BSB plus account number, plus invoice number'],
+            ],
+          },
+          bullets: [
+            'Canada: Turn on Interac Autodeposit on your business checking account before printing your email on invoices. Without it, a client forgets or mistypes the password and holds up your cash.',
+            'UK: Put your exact invoice number as the payment reference (for example, \'Reference: INV-2027-014\'). Faster Payments clears in seconds, yet blank references turn bank reconciliation into guesswork.',
+            'Australia: Register your business ABN or billing email as a PayID. Buyers see your verified account name before sending, which stops typos and builds trust on a first invoice.',
+            'Use three-letter currency codes (USD, CAD, GBP, AUD, NZD): A bare dollar sign across borders invites short-payments when a client sends CAD instead of USD.',
+            'Put bank details above any card button: Lead with free bank transfer instructions right beside your balance due, and list an optional card link below them if you allow cards for smaller bills.',
+          ],
+        },
+        {
+          heading: '4. Can You Add a Credit Card Surcharge in 2027? (US, Canada, UK & Australia)',
+          body: 'Can you tack a 3% credit card surcharge onto every invoice to wipe out processing fees? No. Card-network caps, state statutes, and national bans stop flat surcharging across major English-speaking markets. Australia banned merchant card surcharging on October 1, 2026, covering personal, business, and corporate cards.',
+          table: {
+            headers: ['Jurisdiction', 'Can You Surcharge Credit Cards?', 'Exact Rule & Key Exceptions'],
+            rows: [
+              ['US: Connecticut, Massachusetts, Maine, Puerto Rico', 'No (banned)', 'Outright bans on credit card surcharges (Conn. Gen. Stat. § 42-133ff; Mass. Gen. Laws ch. 140D, § 28A; Maine Rev. Stat. tit. 9-A, § 8-509). Cash or check discounts are allowed when posted clearly.'],
+              ['US: Colorado', 'Yes, capped at 2%', 'C.R.S. § 5-2-212 caps credit card surcharges at 2% ($70.00 max on a $3,500.00 invoice) or your actual processing cost, whichever is lower. Never apply Visa\'s 3% cap in Colorado.'],
+              ['US: New York', 'Yes, strict upfront display', 'N.Y. Gen. Bus. Law § 518 requires displaying the total price inclusive of any surcharge upfront, capped at your actual processing cost.'],
+              ['US: All other states (Visa network rule)', 'Up to 3% max on credit only', 'Never exceed your actual cost of acceptance or 3% (whichever is lower). Debit cards, prepaid cards, and EBT can never be surcharged, even when run as credit. Advance disclosure is mandatory.'],
+              ['Canada (outside Quebec)', 'Yes, capped at 2.4%', 'Federal and network rules cap credit card surcharges at 2.4% ($84.00 max on a $3,500.00 invoice) or actual acceptance cost, whichever is lower. Advance acquirer notice and clear invoice disclosures apply. No debit surcharges.'],
+              ['Canada: Quebec', 'No (banned)', 'Quebec\'s Consumer Protection Act prohibits adding credit card surcharge fees on consumer transactions.'],
+              ['United Kingdom', 'No for B2C; cost-only for B2B commercial cards', 'Consumer card and digital wallet surcharges are banned. Commercial cards may be surcharged only up to your direct processing cost, with zero overhead markup.'],
+              ['Australia', 'No (banned since Oct. 1, 2026)', 'Following the RBA\'s final review, Visa, Mastercard, eftpos, and Amex prohibited merchant surcharging starting October 1, 2026, including business and corporate cards. Build acceptance costs into standard prices instead.'],
+            ],
+          },
+          bullets: [
+            'Do not profit from a fee line: Even where surcharging is legal, adding 3.5% when your processor charges 2.9% violates card-network rules and state caps.',
+            'Debit cards stay off-limits everywhere listed above: Adding a flat surcharge to an invoice link before knowing whether the client pays by debit violates network rules. Only apply surcharges inside checkout software that detects card type automatically, or skip surcharging altogether.',
+            'Cleaner pricing beats checkout fees: In surcharge-ban regions, build average card acceptance costs into your hourly rate or retainer price at contract renewal instead of adding a surprise line item.',
+            'Confirm local rules before enabling any fee: Surcharge statutes change by legislative session, especially in US states. Verify against your state attorney general page and processor agreement first.',
+          ],
+          proTip: 'Client goodwill beats a 3% fee line. Corporate AP teams balk at surprise \'$105 card fee\' charges, yet approve direct ACH transfers quickly when routing details sit directly beside the balance due.',
+        },
+        {
+          heading: '5. Copy-Paste Scripts: Invoice Wording & Switching Clients Off Cards',
+          body: 'Moving a retainer client from credit card to ACH takes one polite email sent two weeks before your next invoice, not a fight on the due date. Adapt these templates for new bills and existing clients.',
+          bullets: [
+            'Invoice payment block (US): \'Preferred method (no processing fee): Direct ACH transfer to Redwood Systems Consulting, Checking, Routing #XXXXXXXXX, Account #XXXXXXXXX. Reference: [Invoice Number]. Please confirm bank details by phone before sending your first transfer. Optional card link (invoices under $500 or rush orders): [Payment Link].\'',
+            'Switch email (subject: \'Updated bank transfer details for [Month] invoice\'): \'Hi [Name], starting with our [Month] retainer invoice ([Amount]), we are moving recurring billing to direct ACH bank transfer to skip card processing overhead and keep our rates steady for 2027. Your invoice includes our checking routing and account numbers plus the invoice reference. If your accounting team needs a W-9 or vendor packet to add us for ACH, reply here and I will send it today. Thanks, [Your Name].\'',
+            'Reply when a client wants to keep paying $3,500 by card: \'Happy to accommodate cards if your team needs corporate card rewards or billing timing. Let me know which method you want locked in for next quarter so we can update our terms cleanly.\' (At renewal, decide whether to bake card overhead into the retainer rate or keep ACH default.)',
+            'Devon\'s mixed-roster result: Devon moves 20 of 24 annual invoices ($70,000.00) to direct ACH at $0.00 and leaves card links active on 4 invoices ($14,000.00) where smaller buyers want instant checkout. Annual fees fall from $2,523.36 (PayPal card) to $420.56, saving $2,102.80 a year.',
+            'Early-pay discount math: Skip blanket 2% fast-pay discounts unless you urgently need cash. A 2% discount on $3,500.00 costs $70.00, which beats a 3.49% wallet fee ($122.64) yet loses $70.00 compared with direct ACH ($0.00).',
+          ],
+          proTip: 'Attach a signed W-9 (US) or voided check / bank confirmation letter (Canada, UK, Australia) inside that first switch email. Most AP delays happen because the accounting team is missing a bank-verification form.',
+        },
+        {
+          heading: '6. Payment Links, Manual Reconciliation & Honest Software Costs',
+          body: 'Does free invoicing software pull ACH or card money into your bank account automatically? No, unless it doubles as a payment processor taking a percentage cut. A 0%-platform-fee invoice builder trades automated payment webhooks for full margin control.',
+          bullets: [
+            'The real trade-off: Listing your own bank details or checkout URL means you mark invoices Paid when deposits land in your bank account. On 2 invoices a month, Devon spends under five minutes reconciling. An online shop taking 500 small orders a day is better off paying 2.9% for automatic webhooks.',
+            'Example workflow: EgretBill (egretbill.com/builder) lets you put free-text ACH, Interac e-Transfer, Faster Payments, PayID, or IBAN/SWIFT details alongside an optional clickable Payment Link across 18 ISO currencies with 0% platform fees. EgretBill never holds client funds; external banks and processors still charge their own fees. Multi-currency steps live at egretbill.com/answers/multi-currency-invoice-zero-payment-fees.',
+            'Free vs. paid limits: Guest Mode ($0, no sign-up) allows 2 watermarked PDFs per day stored in your browser. A Free Cloud Account ($0/month) gives 10 watermark-free PDFs per month (up to 25 saved invoices, 5 clients, and 10 reusable items) plus CSV and JSON backups. Unlimited PDFs, custom logos on exported PDFs, Direct Email, WhatsApp sharing, automated reminders, Hosted Client Links, and 1-tap logging for Bank Transfer, Interac e-Transfer, Zelle, Cash, or Check cost money: Pro is $15/month or $144/year ($12/month billed annually) and Business is $35/month or $336/year with 3 seats included. Plan details sit at egretbill.com/pricing.',
+            'Devon\'s net math with Pro: Even if Devon pays $144.00/year for Pro annual to cover extra clients, reminders, and receipts while collecting all 24 invoices by direct ACH ($0.00), he still keeps $2,379.36 more each year than paying PayPal standard card fees ($2,523.36).',
+          ],
+        },
+        {
+          heading: '7. Seven-Step Action Checklist to Cut Invoice Fees This Month',
+          body: 'Run these seven steps before your next billing cycle:',
+          bullets: [
+            '1. Total last year\'s processing fees: Add up 12 months of card and ACH deductions from PayPal, Square, QuickBooks, or FreshBooks so you see the exact annual leak.',
+            '2. Flag repeat invoices over $500: Move retainers, progress draws, and corporate AP accounts to your lowest-fee domestic rail first (ACH, Interac e-Transfer, Faster Payments, or PayID).',
+            '3. Check ACH fee caps before enabling online bank pay: Watch out for uncapped 1% ACH ($100.00 on a $10,000.00 draw) and prefer direct bank transfers ($0.00 incoming at most business checking accounts).',
+            '4. Place bank instructions above card links: Show account name, routing/sort/BSB/transit numbers or PayID/Autodeposit email, invoice reference, and currency code (USD, CAD, GBP, AUD) beside the balance due.',
+            '5. Send the switch email two weeks early: Bundle a W-9 (US) or bank confirmation letter so AP clears setup before the due date.',
+            '6. Audit surcharge wording against 2027 laws: Remove surcharges in Australia (since October 1, 2026), Quebec, Connecticut, Massachusetts, Maine, Puerto Rico, and UK consumer bills; cap at 2% in Colorado and 2.4% in Canada outside Quebec; never surcharge debit.',
+            '7. Keep card checkout optional for small urgent bills: A $4.65 fee on a $150.00 repair buys instant cash flow; a $105.14 fee on a $3,500.00 retainer drains profit.',
+          ],
+        },
+      ],
+      conclusion: 'Keeping $2,000 to $2,900+ a year out of card fees requires zero fights with clients and zero risky surcharges. On Devon\'s $84,000.00 in annual billing, shifting invoices to direct ACH drops processing costs from $2,443.20 to $2,947.20 down to $0.00 (or $420.56 if four card invoices stay on PayPal standard card). Put domestic bank transfer details first, reserve cards for small urgent jobs, send your AP switch note early, and verify local surcharge rules before adding any fee line. This guide is general educational information, not legal, tax, or financial advice; payment rules and bank fees vary by jurisdiction, so confirm specifics with your bank, processor contract, or licensed advisor.',
+    },
+  },
 ];
 
 // Multilingual Post Translations Map
