@@ -30,6 +30,131 @@ const IRREVERSIBLE_SEND_ACTIONS = new Set([
   'weekly_digest.sent',
 ]);
 
+function extractPauseActionThreadId(act: {
+  entityType: string | null;
+  entityId: string | null;
+  undoPayloadJson: unknown;
+}): string | null {
+  const undoObj = (act.undoPayloadJson ?? null) as { threadId?: unknown } | null;
+  if (typeof undoObj?.threadId === 'string' && isUuid(undoObj.threadId)) {
+    return undoObj.threadId;
+  }
+  if (
+    act.entityType === 'ar_inbox_thread' &&
+    typeof act.entityId === 'string' &&
+    isUuid(act.entityId)
+  ) {
+    return act.entityId;
+  }
+  return null;
+}
+
+async function loadPauseActionThreadMap(
+  tx: DbOrTx,
+  organizationId: string,
+  actions: ReadonlyArray<{
+    entityType: string | null;
+    entityId: string | null;
+    undoPayloadJson: unknown;
+  }>
+): Promise<
+  Map<string, { status: string; snoozedUntil: string | null; autoRemindersPaused: boolean }>
+> {
+  const threadIds = Array.from(
+    new Set(
+      actions
+        .map((act) => extractPauseActionThreadId(act))
+        .filter((tid): tid is string => tid !== null)
+    )
+  );
+  const map = new Map<
+    string,
+    { status: string; snoozedUntil: string | null; autoRemindersPaused: boolean }
+  >();
+  if (threadIds.length === 0) return map;
+  const rows = await tx
+    .select({
+      id: schema.arInboxThreads.id,
+      status: schema.arInboxThreads.status,
+      snoozedUntil: schema.arInboxThreads.snoozedUntil,
+      autoRemindersPaused: schema.arInboxThreads.autoRemindersPaused,
+    })
+    .from(schema.arInboxThreads)
+    .where(
+      and(
+        eq(schema.arInboxThreads.organizationId, organizationId),
+        inArray(schema.arInboxThreads.id, threadIds)
+      )
+    );
+  for (const row of rows) {
+    map.set(row.id, row);
+  }
+  return map;
+}
+
+function isOtherPauseActionActive(
+  act: {
+    actionType: string;
+    entityType: string | null;
+    entityId: string | null;
+    undoPayloadJson: unknown;
+    evidenceRefsJson: unknown;
+  },
+  otherThreadMap: Map<
+    string,
+    { status: string; snoozedUntil: string | null; autoRemindersPaused: boolean }
+  >,
+  todayIso: string
+): boolean {
+  const threadId = extractPauseActionThreadId(act);
+  const linkedThread = threadId ? otherThreadMap.get(threadId) : undefined;
+  if (
+    linkedThread &&
+    (linkedThread.status === 'resolved' || linkedThread.status === 'ignored')
+  ) {
+    return false;
+  }
+
+  const isSnoozeAction =
+    act.actionType === 'ar.payment_sent_snooze' ||
+    act.actionType === 'ar.client_hub_snooze';
+  if (isSnoozeAction) {
+    const undoObj = (act.undoPayloadJson ?? null) as {
+      appliedSnoozeUntil?: unknown;
+    } | null;
+    const evidenceObj = (act.evidenceRefsJson ?? null) as {
+      snoozedUntil?: unknown;
+    } | null;
+    const payloadSnoozeUntil =
+      typeof undoObj?.appliedSnoozeUntil === 'string' && undoObj.appliedSnoozeUntil.trim()
+        ? undoObj.appliedSnoozeUntil.trim()
+        : typeof evidenceObj?.snoozedUntil === 'string' && evidenceObj.snoozedUntil.trim()
+          ? evidenceObj.snoozedUntil.trim()
+          : null;
+
+    if (linkedThread) {
+      if (linkedThread.status === 'snoozed') {
+        const effectiveSnoozeUntil = linkedThread.snoozedUntil ?? payloadSnoozeUntil;
+        if (!effectiveSnoozeUntil || effectiveSnoozeUntil < todayIso) {
+          return false;
+        }
+      } else if (
+        linkedThread.status === 'open' &&
+        !linkedThread.autoRemindersPaused
+      ) {
+        const effectiveSnoozeUntil = linkedThread.snoozedUntil ?? payloadSnoozeUntil;
+        if (effectiveSnoozeUntil && effectiveSnoozeUntil < todayIso) {
+          return false;
+        }
+      }
+    } else if (payloadSnoozeUntil && payloadSnoozeUntil < todayIso) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 async function applyLearnedRuleUndoInTx(
   tx: DbOrTx,
   organizationId: string,
@@ -523,7 +648,11 @@ export async function POST(
             tx
               .select({
                 id: schema.agentActions.id,
+                actionType: schema.agentActions.actionType,
+                entityType: schema.agentActions.entityType,
+                entityId: schema.agentActions.entityId,
                 undoPayloadJson: schema.agentActions.undoPayloadJson,
+                evidenceRefsJson: schema.agentActions.evidenceRefsJson,
               })
               .from(schema.agentActions)
               .where(
@@ -539,12 +668,20 @@ export async function POST(
                 )
               ),
           ]);
+          const otherThreadMap = await loadPauseActionThreadMap(
+            tx,
+            ctx.organization.id,
+            otherPauseActions
+          );
           const coveredIds = new Set(
             coveringThreads
               .map((t) => t.invoiceId)
               .filter((invId): invId is string => typeof invId === 'string')
           );
           for (const otherAct of otherPauseActions) {
+            if (!isOtherPauseActionActive(otherAct, otherThreadMap, todayIso)) {
+              continue;
+            }
             const otherIds = (
               otherAct.undoPayloadJson as { resumeInvoiceIds?: unknown } | null
             )?.resumeInvoiceIds;
@@ -750,9 +887,13 @@ export async function POST(
             tx
               .select({
                 id: schema.agentActions.id,
+                actionType: schema.agentActions.actionType,
+                entityType: schema.agentActions.entityType,
+                entityId: schema.agentActions.entityId,
                 status: schema.agentActions.status,
                 createdAt: schema.agentActions.createdAt,
                 undoPayloadJson: schema.agentActions.undoPayloadJson,
+                evidenceRefsJson: schema.agentActions.evidenceRefsJson,
               })
               .from(schema.agentActions)
               .where(
@@ -769,6 +910,14 @@ export async function POST(
               )
               .orderBy(desc(schema.agentActions.createdAt)),
           ]);
+          const executedOtherPauses = otherPauseActions.filter(
+            (a) => a.status === 'executed'
+          );
+          const otherThreadMap = await loadPauseActionThreadMap(
+            tx,
+            ctx.organization.id,
+            executedOtherPauses
+          );
           const coveredIds = new Set(
             coveringThreads
               .map((t) => t.invoiceId)
@@ -777,6 +926,9 @@ export async function POST(
           const undonePriorPauses: typeof otherPauseActions = [];
           for (const otherAct of otherPauseActions) {
             if (otherAct.status === 'executed') {
+              if (!isOtherPauseActionActive(otherAct, otherThreadMap, todayIso)) {
+                continue;
+              }
               const otherIds = (
                 otherAct.undoPayloadJson as { resumeInvoiceIds?: unknown } | null
               )?.resumeInvoiceIds;

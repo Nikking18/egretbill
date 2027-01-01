@@ -952,8 +952,8 @@ export async function runMigrationImport(
             : Math.max(0, netPayableMu - amountPaidMu);
 
         let finalStatus = normalizedStatus;
-        let finalAmountPaidMu = amountPaidMu;
-        let finalBalanceDueMu = balanceDueMu;
+        const finalAmountPaidMu = amountPaidMu;
+        const finalBalanceDueMu = balanceDueMu;
         let downgradedFromStatus: string | null = null;
         const isLiveStatus =
           normalizedStatus === 'Sent' ||
@@ -973,10 +973,10 @@ export async function runMigrationImport(
         ) {
           downgradedFromStatus = normalizedStatus;
           finalStatus = 'Draft';
-          finalAmountPaidMu = 0;
-          finalBalanceDueMu = netPayableMu;
           warnings.push(
-            `Invoice ${finalNumber} was imported as Draft because it meets your Dual Approval threshold (${ctx.role} import) and requires teammate approval before issuing.`
+            amountPaidMu > 0
+              ? `Invoice ${finalNumber} was imported as Draft with its historical settlement preserved because it meets your Dual Approval threshold (${ctx.role} import) and requires teammate approval before issuing.`
+              : `Invoice ${finalNumber} was imported as Draft because it meets your Dual Approval threshold (${ctx.role} import) and requires teammate approval before issuing.`
           );
         }
 

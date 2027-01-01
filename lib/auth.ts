@@ -168,8 +168,18 @@ function resolveTurnstileAllowedHostnames(strictProd: boolean): string[] {
     return [];
   }
   const canonical = new Set<string>(['www.egretbill.com', 'egretbill.com']);
+  const baseHost = extractTurnstileHostname(resolveBaseUrl());
+  if (baseHost && baseHost !== 'localhost' && baseHost !== '127.0.0.1') {
+    canonical.add(baseHost);
+  }
   const appHost = extractTurnstileHostname(process.env.NEXT_PUBLIC_APP_URL);
-  if (appHost) canonical.add(appHost);
+  if (appHost && appHost !== 'localhost' && appHost !== '127.0.0.1') {
+    canonical.add(appHost);
+  }
+  const serverAppHost = extractTurnstileHostname(process.env.APP_URL);
+  if (serverAppHost && serverAppHost !== 'localhost' && serverAppHost !== '127.0.0.1') {
+    canonical.add(serverAppHost);
+  }
   const prodHost = extractTurnstileHostname(process.env.VERCEL_PROJECT_PRODUCTION_URL);
   if (prodHost) canonical.add(prodHost);
   if (process.env.VERCEL_ENV?.trim().toLowerCase() === 'preview') {
@@ -428,7 +438,12 @@ export function getAuth() {
     String(isTurnstileStrictProduction()),
     process.env.TURNSTILE_HOSTNAMES ?? '',
     process.env.VERCEL_ENV ?? '',
+    process.env.BETTER_AUTH_URL ?? '',
     process.env.NEXT_PUBLIC_APP_URL ?? '',
+    process.env.APP_URL ?? '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '',
+    process.env.VERCEL_URL ?? '',
+    process.env.VERCEL_BRANCH_URL ?? '',
   ].join('|');
   if (!cachedAuth || cachedAuthDb !== db || cachedAuthKey !== authKey) {
     cachedAuth = buildAuth(db);

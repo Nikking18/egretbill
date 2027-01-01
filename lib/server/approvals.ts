@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import { hasPermission } from '../roles';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
@@ -359,6 +359,7 @@ export async function getLatestInvoiceApprovals(
         id: schema.invoices.id,
         convertedFromId: schema.invoices.convertedFromId,
         issuerSnapshot: schema.invoices.issuerSnapshot,
+        createdAt: schema.invoices.createdAt,
       })
       .from(schema.invoices)
       .where(
@@ -367,14 +368,17 @@ export async function getLatestInvoiceApprovals(
           inArray(schema.invoices.id, approvedInvoiceIds)
         )
       );
+    const convertedOrigins = invOriginRows.filter(
+      (r) => r.convertedFromId && r.issuerSnapshot?.isChangeOrder !== true
+    );
     const sourceQuoteIds = Array.from(
-      new Set(
-        invOriginRows
-          .filter((r) => r.convertedFromId && r.issuerSnapshot?.isChangeOrder !== true)
-          .map((r) => r.convertedFromId as string)
-      )
+      new Set(convertedOrigins.map((r) => r.convertedFromId as string))
     );
     if (sourceQuoteIds.length > 0) {
+      const maxChildCreatedAt = convertedOrigins.reduce<Date | null>(
+        (max, r) => (!max || r.createdAt > max ? r.createdAt : max),
+        null
+      );
       const [sourceRows, sourceAuditRows] = await Promise.all([
         executor
           .select({
@@ -394,6 +398,7 @@ export async function getLatestInvoiceApprovals(
             action: schema.auditLogs.action,
             actorUserId: schema.auditLogs.actorUserId,
             diffJson: schema.auditLogs.diffJson,
+            createdAt: schema.auditLogs.createdAt,
           })
           .from(schema.auditLogs)
           .where(
@@ -401,6 +406,9 @@ export async function getLatestInvoiceApprovals(
               eq(schema.auditLogs.organizationId, organizationId),
               eq(schema.auditLogs.entityType, 'invoice'),
               inArray(schema.auditLogs.entityId, sourceQuoteIds),
+              ...(maxChildCreatedAt
+                ? [lte(schema.auditLogs.createdAt, maxChildCreatedAt)]
+                : []),
               inArray(schema.auditLogs.action, [
                 'invoice.created',
                 'invoice.updated',
@@ -414,30 +422,39 @@ export async function getLatestInvoiceApprovals(
           ),
       ]);
       const sourceAuthorById = new Map(sourceRows.map((s) => [s.id, s.createdByUserId]));
-      const sourceEditorsByQuoteId = new Map<string, Set<string>>();
+      const sourceAuditEntriesByQuoteId = new Map<
+        string,
+        Array<{ createdAt: Date; editors: string[] }>
+      >();
       for (const sRow of sourceAuditRows) {
         if (isNonMaterialStatusOrPaymentAuditRow(sRow)) continue;
         const diffAuthors = extractDiffAuthorIds(sRow.diffJson);
         if (!sRow.actorUserId && diffAuthors.length === 0) continue;
-        let quoteBucket = sourceEditorsByQuoteId.get(sRow.entityId);
-        if (!quoteBucket) {
-          quoteBucket = new Set<string>();
-          sourceEditorsByQuoteId.set(sRow.entityId, quoteBucket);
-        }
+        const rowEditors: string[] = [];
         if (sRow.actorUserId) {
-          quoteBucket.add(sRow.actorUserId);
+          rowEditors.push(sRow.actorUserId);
         }
         for (const authorId of diffAuthors) {
-          quoteBucket.add(authorId);
+          rowEditors.push(authorId);
         }
+        let quoteBucket = sourceAuditEntriesByQuoteId.get(sRow.entityId);
+        if (!quoteBucket) {
+          quoteBucket = [];
+          sourceAuditEntriesByQuoteId.set(sRow.entityId, quoteBucket);
+        }
+        quoteBucket.push({ createdAt: sRow.createdAt, editors: rowEditors });
       }
-      for (const invOrigin of invOriginRows) {
-        if (!invOrigin.convertedFromId || invOrigin.issuerSnapshot?.isChangeOrder === true) {
-          continue;
-        }
-        const sourceAuthor = sourceAuthorById.get(invOrigin.convertedFromId);
-        const sourceEditors = sourceEditorsByQuoteId.get(invOrigin.convertedFromId);
-        if (sourceAuthor || (sourceEditors && sourceEditors.size > 0)) {
+      for (const invOrigin of convertedOrigins) {
+        const sourceAuthor = sourceAuthorById.get(invOrigin.convertedFromId as string);
+        const sourceEntries = sourceAuditEntriesByQuoteId.get(
+          invOrigin.convertedFromId as string
+        );
+        const matchingEditors = sourceEntries
+          ? sourceEntries
+              .filter((entry) => entry.createdAt.getTime() <= invOrigin.createdAt.getTime())
+              .flatMap((entry) => entry.editors)
+          : [];
+        if (sourceAuthor || matchingEditors.length > 0) {
           let bucket = materialEditorsByInvoice.get(invOrigin.id);
           if (!bucket) {
             bucket = new Set<string>();
@@ -446,10 +463,8 @@ export async function getLatestInvoiceApprovals(
           if (sourceAuthor) {
             bucket.add(sourceAuthor);
           }
-          if (sourceEditors) {
-            for (const edId of sourceEditors) {
-              bucket.add(edId);
-            }
+          for (const edId of matchingEditors) {
+            bucket.add(edId);
           }
         }
       }

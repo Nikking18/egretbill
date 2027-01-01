@@ -84,7 +84,7 @@ export async function GET(req: Request) {
     const nextMonthNum = monthNum === 12 ? 1 : monthNum + 1;
     const nextMonthStart = `${nextMonthYear}-${String(nextMonthNum).padStart(2, '0')}-01`;
 
-    const [rows, allUnbilled, billedMonthRows] = await Promise.all([
+    const [rows, allUnbilled, runningTimerRows, billedMonthRows] = await Promise.all([
       db
         .select()
         .from(schema.timeEntries)
@@ -100,8 +100,20 @@ export async function GET(req: Request) {
             isNull(schema.timeEntries.billedInvoiceId)
           )
         )
-        .orderBy(desc(schema.timeEntries.createdAt))
-        .limit(2000),
+        .orderBy(desc(schema.timeEntries.createdAt)),
+      db
+        .select()
+        .from(schema.timeEntries)
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            eq(schema.timeEntries.createdByUserId, ctx.user.id),
+            isNotNull(schema.timeEntries.startedAt),
+            isNull(schema.timeEntries.endedAt)
+          )
+        )
+        .orderBy(desc(schema.timeEntries.startedAt), desc(schema.timeEntries.createdAt))
+        .limit(1),
       db
         .select({
           total: sql<number>`coalesce(sum(${schema.timeEntries.durationMinutes}), 0)::int`,
@@ -117,9 +129,11 @@ export async function GET(req: Request) {
         ),
     ]);
 
+    const runningRow = runningTimerRows[0] ?? null;
+
     const referencedClientIds = Array.from(
       new Set(
-        [...rows, ...allUnbilled]
+        [...rows, ...allUnbilled, ...(runningRow ? [runningRow] : [])]
           .map((r) => r.clientId)
           .filter((v): v is string => Boolean(v))
       )
@@ -139,7 +153,6 @@ export async function GET(req: Request) {
                 inArray(schema.clients.id, referencedClientIds)
               )
             )
-            .limit(1000)
         : Promise.resolve([]),
       referencedInvoiceIds.length > 0
         ? db
@@ -165,9 +178,6 @@ export async function GET(req: Request) {
       )
     );
 
-    const runningRow = allUnbilled.find(
-      (r) => r.createdByUserId === ctx.user.id && r.startedAt && !r.endedAt
-    );
     const runningTimer = runningRow
       ? serializeTimeEntry(
           runningRow,

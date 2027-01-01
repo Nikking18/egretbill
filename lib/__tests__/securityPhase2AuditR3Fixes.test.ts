@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as DEV_MAGIC_LINK_GET } from '../../app/api/auth/dev-magic-link/route';
@@ -53,6 +54,7 @@ import { dispatchPaymentReceiptEmail } from '../server/receipts';
 import { MAX_RENDER_BODY_BYTES, RenderRequestSchema } from '../server/renderRequest';
 import { InvoiceWriteSchema, MigrationImportSchema } from '../server/schemas';
 import * as sessionMod from '../server/session';
+import { sanitizeZipSegment } from '../server/zipWriter';
 import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
 
 function makeJsonReq(
@@ -220,7 +222,7 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       expect(ownerCtx?.role).toBe('owner');
       expect(ownerCtx?.organization.id).toBe(ownerWs.organization.id);
 
-      // If the non-owner member also owns another active workspace, auto-switch succeeds cleanly
+      // If the non-owner member also owns another active workspace, mutations (POST) MUST NOT silently redirect; GET safely falls back
       activeUserId = memberWs.user.id;
       await dbHandle.db.insert(schema.member).values({
         id: `mem_s1_own_${Date.now()}`,
@@ -228,6 +230,14 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
         userId: memberWs.user.id,
         role: 'owner',
       });
+      await expect(
+        sessionMod.getOptionalOrgContext(
+          new Request('http://localhost:3000/api/v1/invoices', {
+            method: 'POST',
+            headers: { cookie: cookieHeader },
+          })
+        )
+      ).rejects.toMatchObject({ status: 403, code: 'plan_required' });
       const switchedCtx = await sessionMod.getOptionalOrgContext(
         new Request('http://localhost:3000/api/v1/workspace', {
           headers: { cookie: cookieHeader },
@@ -544,6 +554,10 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       expect(redacted).toContain('[REDACTED_IBAN]');
       expect(redacted).toContain('[REDACTED_TAX_OR_BANK_ID]');
       expect(redacted).toContain('[REDACTED_SSN]');
+
+      const strippedConsulting = stripSensitiveTaxIds('IBAN: DE89370400440532013000 Consulting 100');
+      expect(strippedConsulting).not.toContain('DE89370400440532013000');
+      expect(strippedConsulting).toContain('Consulting 100');
 
       dbHandle = await createTestDb();
       const ws = await seedWorkspace(dbHandle.db, { email: 'co-s2@test.local', plan: 'pro' });
@@ -1044,15 +1058,19 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
 
       const migRes = await runMigrationImport(bizCtx, migInput);
       expect(migRes.imported.invoices).toBe(1);
-      expect(migRes.warnings.some((w) => w.includes('Dual Approval'))).toBe(true);
+      expect(
+        migRes.warnings.some(
+          (w) => w.includes('Dual Approval') && w.includes('historical settlement preserved')
+        )
+      ).toBe(true);
 
       const [migratedInv] = await dbHandle.db
         .select()
         .from(schema.invoices)
         .where(eq(schema.invoices.invoiceNumber, 'INV-MIG-LIVE-1'));
       expect(migratedInv.status).toBe('Draft');
-      expect(migratedInv.amountPaidMu).toBe(0);
-      expect(migratedInv.balanceDueMu).toBe(100_000);
+      expect(migratedInv.amountPaidMu).toBe(100_000);
+      expect(migratedInv.balanceDueMu).toBe(0);
 
       const logs = await dbHandle.db
         .select()
@@ -1156,6 +1174,40 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       );
       expect(selfApproveRes.status).toBe(403);
       expect((await selfApproveRes.json()).error).toBe('forbidden');
+
+      // Post-conversion edits to parent convertedFromId quote (createdAt > child.createdAt) do NOT taint approval of untouched child invoice
+      const lateEditorWs = await seedWorkspace(dbHandle.db, {
+        email: 'late-editor-s3@test.local',
+        plan: 'free',
+      });
+      await dbHandle.db.insert(schema.member).values({
+        id: `mem_s3_late_ed_${Date.now()}`,
+        organizationId: bizWs.organization.id,
+        userId: lateEditorWs.user.id,
+        role: 'admin',
+      });
+      await dbHandle.db.insert(schema.auditLogs).values({
+        organizationId: bizWs.organization.id,
+        actorUserId: lateEditorWs.user.id,
+        actorType: 'user',
+        actorRole: 'admin',
+        action: 'invoice.updated',
+        entityType: 'invoice',
+        entityId: quote.id,
+        diffJson: { grandTotalMu: 120_000 },
+        createdAt: new Date(convertedInv.createdAt.getTime() + 60_000),
+      });
+
+      vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue({
+        ...bizCtx,
+        user: lateEditorWs.user,
+        role: 'admin',
+      });
+      const postEditApproveRes = await INVOICE_APPROVE_POST(
+        makeJsonReq(`http://localhost:3000/api/v1/invoices/${convertedInv.id}/approve`, 'POST', {}),
+        { params: Promise.resolve({ id: convertedInv.id }) }
+      );
+      expect(postEditApproveRes.status).toBe(200);
     });
 
     it('SEC-D04-01/02, D18-01/02 & D19-01: rejects \\u0000 & maps 22P05->400, validates dates, guards late-fee overflow & BigInt/quantityMilli math, and redacts log secrets', async () => {
@@ -1285,13 +1337,28 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       await expect(validateAttachmentBuffer(makeMinimalPdf('/Crypt /Identity'))).rejects.toBeInstanceOf(
         ApiError
       );
-      await expect(
-        validateAttachmentBuffer(
+      const makeObjStmPdf = (compressed: Buffer, extraDict = ''): Buffer =>
+        Buffer.concat([
           Buffer.from(
-            '%PDF-1.4\n1 0 obj\n<< /Type /ObjStm /Filter /FlateDecode /DecodeParms << /Columns 4 >> /Length 4 >>\nstream\nabcd\nendstream\nendobj\n%%EOF\n',
+            `%PDF-1.4\n1 0 obj\n<< /Type /ObjStm /Filter /FlateDecode ${extraDict}/Length ${compressed.byteLength} >>\nstream\n`,
             'latin1'
-          )
-        )
+          ),
+          compressed,
+          Buffer.from('\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1'),
+        ]);
+      const benignObjStm = zlib.deflateSync(Buffer.from('1 0 obj << /Type /Catalog >> endobj'));
+      const maliciousObjStm = zlib.deflateSync(Buffer.from('1 0 obj << /S /JavaScript >> endobj'));
+      await expect(validateAttachmentBuffer(makeObjStmPdf(benignObjStm))).resolves.toMatchObject({
+        contentType: 'application/pdf',
+      });
+      await expect(
+        validateAttachmentBuffer(makeObjStmPdf(benignObjStm, '/DecodeParms << /Columns 4 >> '))
+      ).rejects.toBeInstanceOf(ApiError);
+      await expect(
+        validateAttachmentBuffer(makeObjStmPdf(maliciousObjStm, '/DecodeParms << /Columns 4 >> '))
+      ).rejects.toBeInstanceOf(ApiError);
+      await expect(
+        validateAttachmentBuffer(makeObjStmPdf(maliciousObjStm))
       ).rejects.toBeInstanceOf(ApiError);
       await expect(
         validateAttachmentBuffer(
@@ -1402,6 +1469,10 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       const zipStr = zipBuf.toString('latin1');
       expect(zipStr).toContain('invoices/Invoice_.._.._evil_inv.pdf');
       expect(zipStr).not.toContain('invoices/../../');
+
+      const truncatedZipSeg = sanitizeZipSegment(`${'a'.repeat(120)}.pdf`);
+      expect(truncatedZipSeg.length).toBeLessThanOrEqual(120);
+      expect(truncatedZipSeg.endsWith('.pdf')).toBe(true);
     });
 
     it('SEC-D11-03, D10-03 & D10-02: /client-action & /approve reject missing-origin cross-site POST (403) + enforce rate limits; next.config.ts drops *.google.com & :*', async () => {

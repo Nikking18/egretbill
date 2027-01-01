@@ -463,6 +463,14 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
   if (row) {
     const active = await isMemberSeatActive(db, row.org, row.memberId, row.role, now);
     if (!active) {
+      const method = req?.method?.toUpperCase() ?? 'GET';
+      if (req && method !== 'GET' && method !== 'HEAD') {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Your workspace seat is currently inactive because the workspace plan or seat count changed. Ask the workspace owner to upgrade or add a seat.'
+        );
+      }
       row = undefined;
     }
   }

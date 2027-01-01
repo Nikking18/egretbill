@@ -424,13 +424,52 @@ export async function dispatchPaymentReceiptEmail(
   }
 
   const sentAt = new Date();
-  const updatedPayment = await db.transaction(async (tx) => {
-    await tx
+  let updatedPayment: typeof schema.payments.$inferSelect | undefined;
+  try {
+    updatedPayment = await db.transaction(async (tx) => {
+      await tx
+        .update(schema.notifications)
+        .set({ status: 'sent', sentAt, lastError: null })
+        .where(eq(schema.notifications.id, claimedNotif.id));
+
+      await tx
+        .update(schema.invoiceDeliveries)
+        .set({
+          providerMessageId: emailRes.id,
+          status: 'sent',
+          updatedAt: sentAt,
+        })
+        .where(
+          and(
+            eq(schema.invoiceDeliveries.organizationId, org.id),
+            eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+          )
+        );
+
+      const [updated] = await tx
+        .update(schema.payments)
+        .set({ receiptSentAt: sentAt, updatedAt: sentAt })
+        .where(
+          and(
+            eq(schema.payments.organizationId, org.id),
+            eq(schema.payments.id, payment.id)
+          )
+        )
+        .returning();
+
+      return updated;
+    });
+  } catch (finalizeErr) {
+    console.error(
+      '[receipts] post-send DB finalization failed:',
+      sanitizeErrorForLog(finalizeErr)
+    );
+    await db
       .update(schema.notifications)
       .set({ status: 'sent', sentAt, lastError: null })
-      .where(eq(schema.notifications.id, claimedNotif.id));
-
-    await tx
+      .where(eq(schema.notifications.id, claimedNotif.id))
+      .catch(() => {});
+    await db
       .update(schema.invoiceDeliveries)
       .set({
         providerMessageId: emailRes.id,
@@ -442,21 +481,22 @@ export async function dispatchPaymentReceiptEmail(
           eq(schema.invoiceDeliveries.organizationId, org.id),
           eq(schema.invoiceDeliveries.id, reservedDelivery.id)
         )
-      );
-
-    const [updated] = await tx
-      .update(schema.payments)
-      .set({ receiptSentAt: sentAt, updatedAt: sentAt })
-      .where(
-        and(
-          eq(schema.payments.organizationId, org.id),
-          eq(schema.payments.id, payment.id)
-        )
       )
-      .returning();
-
-    return updated;
-  });
+      .catch(() => {});
+    try {
+      const [bestEffortUpdated] = await db
+        .update(schema.payments)
+        .set({ receiptSentAt: sentAt, updatedAt: sentAt })
+        .where(
+          and(
+            eq(schema.payments.organizationId, org.id),
+            eq(schema.payments.id, payment.id)
+          )
+        )
+        .returning();
+      updatedPayment = bestEffortUpdated;
+    } catch {}
+  }
 
   return {
     receiptSent: true,

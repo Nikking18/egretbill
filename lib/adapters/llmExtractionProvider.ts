@@ -287,6 +287,21 @@ export interface LLMExtractionProvider {
   }): Promise<ClassifiedArReply>;
 }
 
+const IBAN_BODY_UPPER =
+  '[A-Z]{2}\\d{2}(?:(?=[A-Z0-9]*\\d)[A-Z0-9]{11,30}|(?:[ -][A-Z]{2,4})?(?:[ -](?=[A-Z0-9]*\\d)[A-Z0-9]{4,30}){1,7}(?:[ -](?=[A-Z0-9]*\\d)[A-Z0-9]{1,11})?)';
+const IBAN_BODY_LOWER =
+  '[a-z]{2}\\d{2}(?:(?=[a-z0-9]*\\d)[a-z0-9]{11,30}|(?:[ -][a-z]{2,4})?(?:[ -](?=[a-z0-9]*\\d)[a-z0-9]{4,30}){1,7}(?:[ -](?=[a-z0-9]*\\d)[a-z0-9]{1,11})?)';
+const UNLABELED_IBAN_RE = new RegExp(`\\b${IBAN_BODY_UPPER}\\b`, 'g');
+const LABELED_IBAN_RE = new RegExp(
+  `\\b[Ii][Bb][Aa][Nn](?:\\s*(?:[:#=-]|[Nn][Oo]\\.?|[Nn][Uu][Mm][Bb][Ee][Rr]|[Ii][Ss])){0,3}\\s*(?:${IBAN_BODY_UPPER}|${IBAN_BODY_LOWER})\\b`,
+  'g'
+);
+
+function isValidIbanBbanLength(candidate: string): boolean {
+  const bbanLen = candidate.slice(4).replace(/[ -]/g, '').length;
+  return bbanLen >= 11 && bbanLen <= 30;
+}
+
 /**
  * Strips raw SSN/ITIN/EIN/FEIN/IBAN/routing/account-like sequences before text
  * ever leaves the server to an LLM or is persisted in sanitized draft storage.
@@ -296,12 +311,16 @@ export function stripSensitiveTaxIds(rawText: string): string {
   return rawText
     .replace(/\u0000/g, '')
     // Unlabeled IBANs (2 uppercase ISO country letters + 2 check digits + 11..30 BBAN chars)
-    .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/g, '[REDACTED_IBAN]')
-    // Labeled IBANs (case-insensitive when explicitly labeled)
-    .replace(
-      /\biban(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*[a-z]{2}\d{2}(?:[ -]?[a-z0-9]){11,30}\b/gi,
-      '[REDACTED_TAX_OR_BANK_ID]'
+    .replace(UNLABELED_IBAN_RE, (match) =>
+      isValidIbanBbanLength(match) ? '[REDACTED_IBAN]' : match
     )
+    // Labeled IBANs (case-consistent uppercase or lowercase IBAN body after label)
+    .replace(LABELED_IBAN_RE, (match) => {
+      const ibanMatch = /([A-Za-z]{2}\d{2}.*)$/.exec(match);
+      return ibanMatch && isValidIbanBbanLength(ibanMatch[1])
+        ? '[REDACTED_TAX_OR_BANK_ID]'
+        : match;
+    })
     // Labeled SWIFT / BIC codes
     .replace(
       /\b(?:swift(?:\s*code)?|bic)(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*[a-z]{4}[a-z]{2}[a-z0-9]{2}(?:[a-z0-9]{3})?\b/gi,

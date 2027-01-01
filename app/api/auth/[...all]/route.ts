@@ -7,9 +7,11 @@ import {
   readRequestTextWithLimit,
 } from '../../../../lib/server/http';
 import {
-  enforceRateLimit,
-  ipRateLimitIdentifier,
-} from '../../../../lib/server/rateLimit';
+  clientIp,
+  dailyIpHash,
+  normalizeIp,
+} from '../../../../lib/server/ip';
+import { enforceRateLimit } from '../../../../lib/server/rateLimit';
 import { isClerkServerConfigured } from '../../../../lib/server/session';
 import { isTurnstileStrictProduction } from '../../../../lib/server/turnstile';
 
@@ -18,6 +20,23 @@ export const dynamic = 'force-dynamic';
 
 const MAX_AUTH_BODY_BYTES = 64_000;
 const DUMMY_TURNSTILE_SECRET_RE = /^[123]x000/i;
+
+function getTrustedIp(req: Request): string {
+  if (process.env.VERCEL === '1' || process.env.TRUST_X_REAL_IP === 'true') {
+    return clientIp(req.headers);
+  }
+  const customHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (customHeader) {
+    try {
+      const raw = req.headers.get(customHeader)?.trim() ?? '';
+      const candidate = raw.split(',')[0]?.trim() ?? '';
+      return normalizeIp(candidate || '0.0.0.0');
+    } catch {
+      return '0.0.0.0';
+    }
+  }
+  return clientIp(req.headers);
+}
 
 function isBlockedOrganizationAuthRoute(req: Request): boolean {
   try {
@@ -39,7 +58,7 @@ export async function GET(req: Request) {
     const pathname = new URL(req.url).pathname;
     const isGetSession = pathname === '/api/auth/get-session';
     await enforceRateLimit({
-      key: `${isGetSession ? 'auth-session' : 'auth-get'}:${ipRateLimitIdentifier(req)}`,
+      key: `${isGetSession ? 'auth-session' : 'auth-get'}:${dailyIpHash(getTrustedIp(req))}`,
       limit: isGetSession ? 240 : 60,
       windowSeconds: 60,
       req,
@@ -59,7 +78,7 @@ export async function POST(req: Request) {
     const pathname = new URL(req.url).pathname;
     const isMagicLink = pathname === '/api/auth/sign-in/magic-link';
     await enforceRateLimit({
-      key: `${isMagicLink ? 'auth-magic' : 'auth-post'}:${ipRateLimitIdentifier(req)}`,
+      key: `${isMagicLink ? 'auth-magic' : 'auth-post'}:${dailyIpHash(getTrustedIp(req))}`,
       limit: isMagicLink ? 15 : 30,
       windowSeconds: 60,
       req,

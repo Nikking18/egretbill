@@ -532,9 +532,12 @@ export async function POST(req: Request) {
             continue;
           }
           totalAttBytes += stored.body.byteLength;
-          const invNum = sanitizeZipSegment(invNumById.get(att.invoiceId) || att.invoiceId);
+          const invNum = sanitizeZipSegment(
+            invNumById.get(att.invoiceId) || att.invoiceId,
+            att.invoiceId
+          );
           zipEntries.push({
-            name: `attachments/${invNum}/${sanitizeZipSegment(att.fileName)}`,
+            name: `attachments/${invNum}/${sanitizeZipSegment(att.fileName, 'attachment.bin')}`,
             data: stored.body,
           });
         } catch {

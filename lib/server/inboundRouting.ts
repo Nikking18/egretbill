@@ -1328,8 +1328,13 @@ export async function handleBillInboundEmail(
       });
     }
   } catch (extractErr) {
-    if (extractErr instanceof ApiError && (extractErr.status === 400 || extractErr.status === 502)) {
-      // Non-transient validation/schema error: dead-letter the ingest job so Svix retries
+    const isTerminalExtractError =
+      extractErr instanceof ApiError &&
+      extractErr.code !== 'service_unavailable' &&
+      ((extractErr.status >= 400 && extractErr.status < 500) ||
+        extractErr.code === 'validation_error');
+    if (isTerminalExtractError) {
+      // Non-transient validation/schema/4xx error: dead-letter the ingest job so Svix retries
       // do not amplify LLM spend and the attempt remains counted in the 50/day cap.
       await db
         .update(schema.autopilotJobs)
@@ -1347,7 +1352,7 @@ export async function handleBillInboundEmail(
         senderAuthStatus,
       };
     }
-    // Release the queued ingest lock if extraction fails transiently (e.g. 503) so retries can proceed
+    // Release the queued ingest lock if extraction fails transiently (e.g. 503 or 502 service_unavailable) so retries can proceed
     await db
       .delete(schema.autopilotJobs)
       .where(

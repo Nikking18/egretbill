@@ -193,20 +193,20 @@ export class MemoryQuotaStore implements QuotaStore {
         return [0, limit, 0];
       }
     }
-    const expiresAt = existing && existing.expiresAt > nowMs ? existing.expiresAt : nowMs + ttl * 1000;
-    this.counts.set(countKey, { value: current + 1, expiresAt });
-
-    if (!this.idem.has(idemKey)) {
-      if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-        for (const [k, v] of this.idem) {
-          if (v.expiresAt <= nowMs) this.idem.delete(k);
-        }
-      }
-      // Never evict active retry-grace entries (especially shared ones).
-      if (this.idem.size < MAX_MEMORY_QUOTA_ENTRIES) {
-        this.idem.set(idemKey, { expiresAt: nowMs + idemTtl * 1000, shared: false });
+    // Prune expired idem entries and verify the new idemKey fits BEFORE incrementing counts
+    // so refundable usage is never silently un-refundable.
+    if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      for (const [k, v] of this.idem) {
+        if (v.expiresAt <= nowMs) this.idem.delete(k);
       }
     }
+    if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      return [0, limit, 0];
+    }
+
+    const expiresAt = existing && existing.expiresAt > nowMs ? existing.expiresAt : nowMs + ttl * 1000;
+    this.counts.set(countKey, { value: current + 1, expiresAt });
+    this.idem.set(idemKey, { expiresAt: nowMs + idemTtl * 1000, shared: false });
     return [1, current + 1, 0];
   }
 

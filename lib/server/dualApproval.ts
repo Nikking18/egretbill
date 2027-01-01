@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
 import { fromMinorUnits, toMinorUnits } from './money';
@@ -278,6 +278,7 @@ export async function getInvoiceMaterialEditorUserIds(
     .select({
       convertedFromId: schema.invoices.convertedFromId,
       issuerSnapshot: schema.invoices.issuerSnapshot,
+      createdAt: schema.invoices.createdAt,
     })
     .from(schema.invoices)
     .where(
@@ -312,6 +313,7 @@ export async function getInvoiceMaterialEditorUserIds(
             eq(schema.auditLogs.organizationId, organizationId),
             eq(schema.auditLogs.entityType, 'invoice'),
             eq(schema.auditLogs.entityId, invRow.convertedFromId),
+            lte(schema.auditLogs.createdAt, invRow.createdAt),
             inArray(schema.auditLogs.action, [
               'invoice.created',
               'invoice.updated',
