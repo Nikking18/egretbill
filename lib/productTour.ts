@@ -361,6 +361,14 @@ export async function startProductTour(options: ProductTourOptions): Promise<Dri
     onMobileViewChange: options.onMobileViewChange,
   });
 
+  const previousFocusEl =
+    typeof document !== 'undefined' &&
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body &&
+    document.activeElement !== document.documentElement
+      ? document.activeElement
+      : null;
+
   let completedAllSteps = false;
 
   const driverObj = driver({
@@ -428,6 +436,32 @@ export async function startProductTour(options: ProductTourOptions): Promise<Dri
         options.onMobileViewChange?.('edit');
       }
       options.onComplete?.();
+
+      if (typeof document !== 'undefined') {
+        const active = document.activeElement;
+        const droppedToBody =
+          !active || active === document.body || active === document.documentElement || !active.isConnected;
+        if (droppedToBody) {
+          const isFocusableVisible = (el: HTMLElement | null): el is HTMLElement =>
+            Boolean(el && el.isConnected && el.getClientRects().length > 0);
+          if (isFocusableVisible(previousFocusEl)) {
+            previousFocusEl.focus({ preventScroll: true });
+          } else {
+            const mainEl = document.getElementById('main-content');
+            const interactiveTarget = (mainEl ?? document).querySelector<HTMLElement>(
+              '[data-tour="workspace-tabs"] button:not([disabled]), button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+            );
+            if (isFocusableVisible(interactiveTarget)) {
+              interactiveTarget.focus({ preventScroll: true });
+            } else if (mainEl) {
+              if (!mainEl.hasAttribute('tabindex')) {
+                mainEl.setAttribute('tabindex', '-1');
+              }
+              mainEl.focus({ preventScroll: true });
+            }
+          }
+        }
+      }
     },
   });
 

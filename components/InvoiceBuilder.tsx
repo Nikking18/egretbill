@@ -1554,7 +1554,41 @@ export function InvoiceBuilder({
       const saved = await onSaveInvoice(updatedInvoice);
       setInvoice(saved);
       return saved;
-    } catch {
+    } catch (err) {
+      if (err instanceof RepoError) {
+        if (err.code === 'PLAN_LIMIT_REACHED') {
+          setCapAlert({
+            resource: err.meta?.resource ?? 'invoices',
+            current: err.meta?.current,
+            limit: err.meta?.limit,
+          });
+          setNotification({ type: 'error', message: err.userMessage });
+        } else if (err.code === 'CONFLICT') {
+          const msg = `Invoice #${invoice.invoiceNumber} already exists. Please use a different invoice number.`;
+          setInvoiceNumberError(msg);
+          setNotification({ type: 'error', message: msg });
+        } else if (err.code === 'UNAUTHORIZED') {
+          setNotification({
+            type: 'error',
+            message: err.userMessage,
+            ctaHref: '/login?reason=session_expired',
+            ctaLabel: t('btnSignIn'),
+          });
+        } else {
+          const detailText =
+            err.meta?.details && err.meta.details.length > 0
+              ? `${err.userMessage} (${err.meta.details.join(' ')})`
+              : err.userMessage;
+          setNotification({ type: 'error', message: detailText });
+        }
+      } else {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Failed to save invoice before sending.';
+        setNotification({ type: 'error', message: msg });
+      }
+      setShowSendModal(false);
       return null;
     }
   };
@@ -2609,7 +2643,7 @@ export function InvoiceBuilder({
                       };
                     });
                   }}
-                  className={`${INPUT_CLS} tabular-nums`}
+                  className={`${INPUT_CLS} tabular-nums focus-within:ring-2 focus-within:ring-[#9FE870]/45`}
                 />
               </div>
 
@@ -2644,7 +2678,7 @@ export function InvoiceBuilder({
                   type="date"
                   value={isValidISODate(invoice.dueDate) ? invoice.dueDate : ''}
                   onChange={(e) => setInvoice({ ...invoice, dueDate: e.target.value })}
-                  className={`${INPUT_CLS} tabular-nums`}
+                  className={`${INPUT_CLS} tabular-nums focus-within:ring-2 focus-within:ring-[#9FE870]/45`}
                 />
               </div>
 
@@ -2658,7 +2692,7 @@ export function InvoiceBuilder({
                   type="date"
                   value={invoice.serviceDate && isValidISODate(invoice.serviceDate) ? invoice.serviceDate : ''}
                   onChange={(e) => setInvoice({ ...invoice, serviceDate: e.target.value })}
-                  className={`${INPUT_CLS} tabular-nums`}
+                  className={`${INPUT_CLS} tabular-nums focus-within:ring-2 focus-within:ring-[#9FE870]/45`}
                 />
               </div>
 
@@ -2741,7 +2775,7 @@ export function InvoiceBuilder({
                     value={selectedPresetId}
                     onChange={(e) => handleAddPresetItem(e.target.value)}
                     aria-label="Preset Item"
-                    className="rounded-lg border border-slate-200 bg-slate-50 text-slate-900 px-2.5 py-1.5 text-xs focus:outline-none focus:border-slate-900"
+                    className="rounded-lg border border-slate-200 bg-slate-50 text-slate-900 px-2.5 py-1.5 text-xs focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-[#9FE870]/45"
                   >
                     <option value="">{t('btnAddItem')}</option>
                     {items.map((it) => (
@@ -2840,7 +2874,7 @@ export function InvoiceBuilder({
                           onFocus={(e) => e.target.select()}
                           placeholder="1"
                           aria-label={`Item ${idx + 1} Quantity`}
-                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900"
+                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-[#9FE870]/45"
                         />
                       </div>
 
@@ -2857,7 +2891,7 @@ export function InvoiceBuilder({
                           value={item.unitType}
                           onChange={(e) => handleLineItemChange(idx, 'unitType', e.target.value)}
                           aria-label={`Item ${idx + 1} Unit Type`}
-                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 focus:outline-none focus:border-slate-900"
+                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-[#9FE870]/45"
                         >
                           {UNIT_TYPES.map((u) => (
                             <option key={u.value} value={u.value}>
@@ -2898,7 +2932,7 @@ export function InvoiceBuilder({
                           onFocus={(e) => e.target.select()}
                           placeholder={isZeroDecimalCurrency ? '0' : '0.00'}
                           aria-label={`Item ${idx + 1} Unit Price`}
-                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900"
+                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-[#9FE870]/45"
                         />
                       </div>
 
@@ -2933,7 +2967,7 @@ export function InvoiceBuilder({
                           onFocus={(e) => e.target.select()}
                           placeholder={isZeroDecimalCurrency ? '0' : '0.00'}
                           aria-label={`Item ${idx + 1} Discount`}
-                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900"
+                          className="w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-2.5 py-2 text-right font-mono tabular-nums focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-[#9FE870]/45"
                         />
                       </div>
 

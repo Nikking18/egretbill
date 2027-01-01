@@ -12,7 +12,13 @@ import {
   getDailyEmailLimit,
 } from '../../../../../../../lib/server/delivery';
 import {
+  checkDualApprovalForSend,
+  parseDualApprovalPolicy,
+  resolveSourceQuoteGrandTotalMu,
+} from '../../../../../../../lib/server/dualApproval';
+import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -400,38 +406,28 @@ export async function POST(
           ? sourceIssuer.secondaryTaxRate
           : 0;
 
-      let subtotalMu = Math.max(0, Math.round(preview.subtotalMu ?? 0));
-      let taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
-      let grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
-      let taxableSubtotalMu =
-        typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
-          ? Math.max(0, Math.round(preview.taxableSubtotalMu))
-          : subtotalMu;
-
-      if (lineItemsInput.length > 0) {
-        const recalculated = calculateInvoiceTotals(
-          lineItemsInput,
-          'flat',
-          0,
-          taxRatePercent,
-          0,
-          0,
-          'Draft',
-          currencyCode,
-          {
-            reverseCharge: inheritedReverseCharge,
-            smallBusinessExempt: inheritedSmallBusinessExempt,
-            secondaryTaxRate: inheritedSecondaryTaxRate,
-            taxInclusive: inheritedTaxMode === 'inclusive',
-            withholdingTaxRate: bpsToPercent(inheritedWithholdingBps),
-            ratePpm: taxRatePpm,
-          }
-        );
-        subtotalMu = toMinorUnits(recalculated.subtotal, currencyCode);
-        taxableSubtotalMu = toMinorUnits(recalculated.taxableSubtotal, currencyCode);
-        taxTotalMu = toMinorUnits(recalculated.taxTotal, currencyCode);
-        grandTotalMu = toMinorUnits(recalculated.grandTotal, currencyCode);
-      }
+      const recalculated = calculateInvoiceTotals(
+        lineItemsInput,
+        'flat',
+        0,
+        taxRatePercent,
+        0,
+        0,
+        'Draft',
+        currencyCode,
+        {
+          reverseCharge: inheritedReverseCharge,
+          smallBusinessExempt: inheritedSmallBusinessExempt,
+          secondaryTaxRate: inheritedSecondaryTaxRate,
+          taxInclusive: inheritedTaxMode === 'inclusive',
+          withholdingTaxRate: bpsToPercent(inheritedWithholdingBps),
+          ratePpm: taxRatePpm,
+        }
+      );
+      const subtotalMu = toMinorUnits(recalculated.subtotal, currencyCode);
+      const taxableSubtotalMu = toMinorUnits(recalculated.taxableSubtotal, currencyCode);
+      const taxTotalMu = toMinorUnits(recalculated.taxTotal, currencyCode);
+      const grandTotalMu = toMinorUnits(recalculated.grandTotal, currencyCode);
 
       const balanceDueMu = computeNetPayableMu(grandTotalMu, inheritedWithholdingBps);
 
@@ -513,7 +509,11 @@ export async function POST(
                   organizationId: ctx.organization.id,
                   position: idx,
                   description: li.description || 'Service',
-                  quantityMilli: quantityToMilli(li.quantity || 1),
+                  quantityMilli: quantityToMilli(
+                    typeof li.quantity === 'number' && Number.isFinite(li.quantity)
+                      ? Math.max(0, li.quantity)
+                      : (li.quantity ?? 1)
+                  ),
                   unitType: li.unitType || 'item',
                   unitPriceMu: toMinorUnits(li.unitPrice || 0, currencyCode),
                   discountMu: 0,
@@ -568,6 +568,33 @@ export async function POST(
 
       let scheduledJob: typeof schema.autopilotJobs.$inferSelect | null = null;
       if (input.queueSendWithCancelWindow && validRecipient) {
+        if (effectivePlan === 'business') {
+          const dualPolicy = parseDualApprovalPolicy((lockedOrg ?? ctx.organization).metadata);
+          if (dualPolicy.enabled) {
+            const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+              tx,
+              ctx.organization.id,
+              newInvoice
+            );
+            const dualCheck = checkDualApprovalForSend({
+              policy: dualPolicy,
+              invoice: newInvoice,
+              defaultCurrencyCode: profileDefaultCurrency,
+              lineItems: insertedLines,
+              latestApproval: null,
+              lastEditorUserId: ctx.user.id,
+              sourceQuoteGrandTotalMu,
+            });
+            if (!dualCheck.ok) {
+              throw new ApiError(
+                403,
+                'dual_approval_required' as ApiErrorCode,
+                dualCheck.reason
+              );
+            }
+          }
+        }
+
         const scheduledFor = new Date(
           now.getTime() + CANCEL_BEFORE_SEND_DELAY_SECONDS * 1000
         );

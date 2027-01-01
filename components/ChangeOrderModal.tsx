@@ -14,8 +14,12 @@ import {
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { formatCurrency } from '../lib/calculations';
-import { fromMinorUnits } from '../lib/server/money';
+import {
+  calculateLineItemTotal,
+  formatCurrency,
+  getSecondaryTaxLabel,
+} from '../lib/calculations';
+import { bpsToPercent, fromMinorUnits } from '../lib/server/money';
 import { CURRENCIES, type Invoice, type LineItem } from '../lib/types';
 
 export interface ChangeOrderModalProps {
@@ -35,6 +39,15 @@ interface ChangeOrderDraftResult {
     extractionMode?: 'llm' | 'deterministic_fallback';
     currencyCode: string;
     taxRatePercent: number;
+    taxMode?: 'exclusive' | 'inclusive';
+    secondaryTaxRate?: number;
+    secondaryTaxLabel?: string;
+    secondaryTaxTotalMu?: number;
+    reverseCharge?: boolean;
+    smallBusinessExempt?: boolean;
+    withholdingRateBps?: number;
+    withholdingTaxTotalMu?: number;
+    netPayableMu?: number;
     lineItems: LineItem[];
     subtotalMu: number;
     taxTotalMu: number;
@@ -59,6 +72,7 @@ export function ChangeOrderModal({
   const [error, setError] = useState<string | null>(null);
   const [planRequired, setPlanRequired] = useState(false);
   const [result, setResult] = useState<ChangeOrderDraftResult | null>(null);
+  const [supersededDraftId, setSupersededDraftId] = useState<string | null>(null);
   const [prevResetKey, setPrevResetKey] = useState(`${open}:${sourceDoc.id}`);
   const resetKey = `${open}:${sourceDoc.id}`;
   if (resetKey !== prevResetKey) {
@@ -70,6 +84,7 @@ export function ChangeOrderModal({
       setError(null);
       setPlanRequired(false);
       setResult(null);
+      setSupersededDraftId(null);
     }
   }
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -102,8 +117,10 @@ export function ChangeOrderModal({
     .toUpperCase();
   const activeCurrencySymbol =
     CURRENCIES.find((c) => c.code === activeCurrencyCode)?.symbol ||
-    sourceDoc.currencySymbol ||
-    '$';
+    (activeCurrencyCode === (sourceDoc.currencyCode || '').trim().toUpperCase() &&
+    sourceDoc.currencySymbol
+      ? sourceDoc.currencySymbol
+      : activeCurrencyCode);
 
   const formatMu = (mu: number) =>
     formatCurrency(
@@ -139,7 +156,10 @@ export function ChangeOrderModal({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ scopeText: trimmed }),
+          body: JSON.stringify({
+            scopeText: trimmed,
+            ...(supersededDraftId ? { supersedeDraftId: supersededDraftId } : {}),
+          }),
         }
       );
       const body = (await res.json().catch(() => ({}))) as {
@@ -166,6 +186,7 @@ export function ChangeOrderModal({
       }
 
       setResult({ draft: body.draft, preview: body.preview });
+      setSupersededDraftId(null);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not create Change Order draft.'
@@ -390,7 +411,7 @@ export function ChangeOrderModal({
                 ) : (
                   <div className="divide-y divide-[#E4ECE6]">
                     {result.preview.lineItems.map((li, idx) => {
-                      const lineAmount = (li.quantity || 0) * (li.unitPrice || 0);
+                      const lineAmount = calculateLineItemTotal(li, activeCurrencyCode);
                       return (
                         <div
                           key={li.id || `co-li-${idx}`}
@@ -429,13 +450,42 @@ export function ChangeOrderModal({
                       {formatMu(result.preview.subtotalMu)}
                     </span>
                   </div>
-                  {result.preview.taxTotalMu > 0 && (
+                  {result.preview.reverseCharge ? (
                     <div className="flex items-center justify-between text-[#4A5D52]">
-                      <span>Tax ({result.preview.taxRatePercent}%)</span>
-                      <span className="font-mono tabular-nums">
-                        {formatMu(result.preview.taxTotalMu)}
-                      </span>
+                      <span>Tax (Reverse charge — VAT payable by recipient)</span>
+                      <span className="font-mono tabular-nums">{formatMu(0)}</span>
                     </div>
+                  ) : result.preview.smallBusinessExempt ? (
+                    <div className="flex items-center justify-between text-[#4A5D52]">
+                      <span>Tax (Small business exempt)</span>
+                      <span className="font-mono tabular-nums">{formatMu(0)}</span>
+                    </div>
+                  ) : (
+                    <>
+                      {result.preview.taxTotalMu > 0 && (
+                        <div className="flex items-center justify-between text-[#4A5D52]">
+                          <span>
+                            Tax ({result.preview.taxRatePercent}%
+                            {result.preview.taxMode === 'inclusive' ? ' incl.' : ''})
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {formatMu(result.preview.taxTotalMu)}
+                          </span>
+                        </div>
+                      )}
+                      {(result.preview.secondaryTaxTotalMu ?? 0) > 0 && (
+                        <div className="flex items-center justify-between text-[#4A5D52]">
+                          <span>
+                            {getSecondaryTaxLabel(result.preview.secondaryTaxLabel)} (
+                            {result.preview.secondaryTaxRate ?? 0}%
+                            {result.preview.taxMode === 'inclusive' ? ' incl.' : ''})
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {formatMu(result.preview.secondaryTaxTotalMu ?? 0)}
+                          </span>
+                        </div>
+                      )}
+                    </>
                   )}
                   <div className="flex items-center justify-between font-bold text-[#0D1912] pt-1 border-t border-[#D4DFD7]">
                     <span>Change Order Total</span>
@@ -443,6 +493,26 @@ export function ChangeOrderModal({
                       {formatMu(result.preview.grandTotalMu)}
                     </span>
                   </div>
+                  {(result.preview.withholdingTaxTotalMu ?? 0) > 0 &&
+                    typeof result.preview.netPayableMu === 'number' && (
+                      <>
+                        <div className="flex items-center justify-between text-[#4A5D52]">
+                          <span>
+                            Withholding Tax (-
+                            {bpsToPercent(result.preview.withholdingRateBps ?? 0)}%)
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            -{formatMu(result.preview.withholdingTaxTotalMu ?? 0)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between font-semibold text-[#0D1912]">
+                          <span>Net Payable</span>
+                          <span className="font-mono tabular-nums">
+                            {formatMu(result.preview.netPayableMu)}
+                          </span>
+                        </div>
+                      </>
+                    )}
                 </div>
               </div>
 
@@ -451,6 +521,7 @@ export function ChangeOrderModal({
                   type="button"
                   disabled={approving}
                   onClick={() => {
+                    setSupersededDraftId(result.draft.id);
                     setResult(null);
                     setError(null);
                   }}

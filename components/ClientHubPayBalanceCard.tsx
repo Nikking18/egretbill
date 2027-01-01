@@ -128,7 +128,7 @@ export function ClientHubPayBalanceCard({
     <section
       id="pay-open-balance"
       aria-labelledby="pay-open-balance-heading"
-      className="scroll-mt-24 bg-white border border-[#DCE6DF] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4"
+      className="scroll-mt-44 sm:scroll-mt-24 bg-white border border-[#DCE6DF] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4"
     >
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="space-y-1">
@@ -310,7 +310,7 @@ export function ClientHubPayBalanceCard({
                 id="pay-sent-name"
                 type="text"
                 required
-                maxLength={120}
+                maxLength={200}
                 value={senderName}
                 onChange={(e) => setSenderName(e.target.value)}
                 placeholder="Alex Rivera"
@@ -340,7 +340,7 @@ export function ClientHubPayBalanceCard({
               <input
                 id="pay-sent-ref"
                 type="text"
-                maxLength={120}
+                maxLength={200}
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
                 placeholder="e.g. Interac ref #839201"

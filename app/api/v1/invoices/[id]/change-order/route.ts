@@ -15,6 +15,7 @@ import {
   parseJsonBody,
   parseUuidParam,
 } from '../../../../../../lib/server/http';
+import { resolveEffectiveTaxRatePercent } from '../../../../../../lib/server/money';
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../../lib/server/session';
@@ -26,6 +27,7 @@ export const maxDuration = 60;
 const ChangeOrderSchema = z.object({
   scopeText: z.string().trim().min(5, 'Describe the extra work or scope change.').max(6_000),
   allowDeterministicFallback: z.boolean().optional().default(true),
+  supersedeDraftId: z.string().uuid('Invalid supersedeDraftId.').optional(),
 });
 
 export async function POST(
@@ -85,7 +87,36 @@ export async function POST(
     }
 
     const sourceCurrency = sourceInv.currencyCode.trim().toUpperCase() || 'USD';
-    const fallbackTaxRate = (sourceInv.taxRatePpm ?? sourceInv.taxRateBps * 100) / 10_000;
+    const fallbackTaxRate = resolveEffectiveTaxRatePercent(
+      sourceInv.taxRateBps,
+      sourceInv.taxRatePpm
+    );
+    const inheritedTaxMode: 'exclusive' | 'inclusive' =
+      sourceInv.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
+    const inheritedWithholdingBps = sourceInv.withholdingRateBps ?? 0;
+    const inheritedReverseCharge = Boolean(sourceInv.issuerSnapshot?.reverseCharge);
+    const inheritedSmallBusinessExempt = Boolean(
+      sourceInv.issuerSnapshot?.smallBusinessExempt
+    );
+    const inheritedSecondaryTaxRate =
+      typeof sourceInv.issuerSnapshot?.secondaryTaxRate === 'number' &&
+      Number.isFinite(sourceInv.issuerSnapshot.secondaryTaxRate)
+        ? sourceInv.issuerSnapshot.secondaryTaxRate
+        : 0;
+    const inheritedSecondaryTaxLabel =
+      sourceInv.issuerSnapshot?.secondaryTaxLabel?.trim() || undefined;
+    const inheritedRatePpm = sourceInv.taxRatePpm ?? sourceInv.taxRateBps * 100;
+
+    const inheritedTaxOptions = {
+      taxMode: inheritedTaxMode,
+      secondaryTaxRate: inheritedSecondaryTaxRate,
+      secondaryTaxLabel: inheritedSecondaryTaxLabel,
+      reverseCharge: inheritedReverseCharge,
+      smallBusinessExempt: inheritedSmallBusinessExempt,
+      withholdingRateBps: inheritedWithholdingBps,
+      ratePpm: inheritedRatePpm,
+    };
+
     const rawPreview = await extractAndComputeDraft({
       rawText: input.scopeText,
       subject: `Change Order for ${sourceInv.invoiceNumber}`,
@@ -93,6 +124,7 @@ export async function POST(
       fallbackCurrency: sourceCurrency,
       fallbackTaxRate,
       allowDeterministicFallback: input.allowDeterministicFallback,
+      ...inheritedTaxOptions,
     });
     const preview =
       rawPreview.currencyCode !== sourceCurrency
@@ -103,6 +135,7 @@ export async function POST(
               modelName: rawPreview.modelName,
               fallbackCurrency: sourceCurrency,
               fallbackTaxRate,
+              ...inheritedTaxOptions,
             }
           )
         : rawPreview;
@@ -137,10 +170,22 @@ export async function POST(
             modelName: preview.modelName,
             currencyCode: preview.currencyCode,
             taxRatePercent: preview.taxRatePercent,
+            taxMode: preview.taxMode,
+            secondaryTaxRate: preview.secondaryTaxRate,
+            ...(preview.secondaryTaxLabel
+              ? { secondaryTaxLabel: preview.secondaryTaxLabel }
+              : {}),
+            reverseCharge: preview.reverseCharge,
+            smallBusinessExempt: preview.smallBusinessExempt,
+            withholdingRateBps: preview.withholdingRateBps,
             lineItems: preview.lineItems,
             subtotalMu: preview.subtotalMu,
+            taxableSubtotalMu: preview.taxableSubtotalMu,
             taxTotalMu: preview.taxTotalMu,
+            secondaryTaxTotalMu: preview.secondaryTaxTotalMu,
             grandTotalMu: preview.grandTotalMu,
+            withholdingTaxTotalMu: preview.withholdingTaxTotalMu,
+            netPayableMu: preview.netPayableMu,
             statedTotalMu: preview.statedTotalMu,
           },
           statedVsComputedMismatch: preview.statedVsComputedMismatch,
@@ -150,6 +195,42 @@ export async function POST(
           updatedAt: now,
         })
         .returning();
+
+      if (input.supersedeDraftId && input.supersedeDraftId !== created.id) {
+        const [superseded] = await tx
+          .update(schema.inboundDrafts)
+          .set({ reviewStatus: 'rejected', updatedAt: now })
+          .where(
+            and(
+              eq(schema.inboundDrafts.organizationId, ctx.organization.id),
+              eq(schema.inboundDrafts.id, input.supersedeDraftId),
+              eq(schema.inboundDrafts.sourceChannel, 'change_order'),
+              eq(schema.inboundDrafts.sourceInvoiceId, sourceInv.id),
+              eq(schema.inboundDrafts.reviewStatus, 'pending')
+            )
+          )
+          .returning({ id: schema.inboundDrafts.id });
+
+        if (superseded) {
+          await writeAuditLog(
+            {
+              organizationId: ctx.organization.id,
+              actorUserId: ctx.user.id,
+              actorType: 'user',
+              actorRole: ctx.role,
+              action: 'autopilot.change_order_superseded',
+              entityType: 'inbound_draft',
+              entityId: superseded.id,
+              diff: {
+                supersededByDraftId: created.id,
+                sourceInvoiceId: sourceInv.id,
+              },
+              req,
+            },
+            tx
+          );
+        }
+      }
 
       const auditRow = await writeAuditLog(
         {

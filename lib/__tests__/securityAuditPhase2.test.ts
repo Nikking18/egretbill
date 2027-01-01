@@ -2272,7 +2272,7 @@ describe('Phase 2 Security Audit Remediation — Groups A, B & C', () => {
       );
       expect(sendRes.status).toBe(403);
       const sendBody = await sendRes.json();
-      expect(sendBody.error).toBe('forbidden');
+      expect(sendBody.error).toBe('dual_approval_required');
       expect(sendBody.message).toContain('created or last edited');
     });
 

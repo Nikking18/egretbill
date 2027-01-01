@@ -705,6 +705,8 @@ export async function POST(req: Request) {
       >;
       let lockedRecipient: string;
       let reservedUpdatedAt: Date;
+      let reservedBusinessEmail: string;
+      let reservedClientHubToken: string | null;
       try {
         const reserved = await db.transaction(async (tx) => {
           const txScoped = withOrgScope(ctx.organization.id, tx);
@@ -713,11 +715,28 @@ export async function POST(req: Request) {
             throw new ApiError(403, 'sending_paused', 'Email sending is paused.');
           }
           const lockedPlan = getEffectivePlan(lockedOrg, now);
-          if (!getEntitlements(lockedPlan).email) {
+          const lockedEntitlements = getEntitlements(lockedPlan);
+          if (!lockedEntitlements.email) {
             throw new ApiError(
               403,
               'plan_required',
               'Batch invoice emailing is included in Pro and Business plans.'
+            );
+          }
+
+          const lockedProfile = await txScoped.getDefaultProfile();
+          const lockedBusinessEmail = (lockedProfile?.email || ctx.user.email)
+            .trim()
+            .toLowerCase();
+          const lockedReplyToVerified =
+            (ctx.user.emailVerified &&
+              lockedBusinessEmail === ctx.user.email.trim().toLowerCase()) ||
+            Boolean(lockedProfile?.emailVerified);
+          if (!lockedReplyToVerified) {
+            throw new ApiError(
+              403,
+              'email_unverified',
+              `Please verify your business Reply-To email (${lockedBusinessEmail}) before sending client invoices.`
             );
           }
 
@@ -780,6 +799,22 @@ export async function POST(req: Request) {
           if (sentToday >= effectiveDailyLimit) {
             throw new ApiError(429, 'daily_send_limit', 'Daily email sending limit reached.');
           }
+
+          let clientHubStatementToken: string | null = null;
+          if (lockedEntitlements.clientHub && freshRecord.invoice.clientId) {
+            const [cRow] = await tx
+              .select({ statementToken: schema.clients.statementToken })
+              .from(schema.clients)
+              .where(
+                and(
+                  eq(schema.clients.organizationId, ctx.organization.id),
+                  eq(schema.clients.id, freshRecord.invoice.clientId)
+                )
+              )
+              .limit(1);
+            clientHubStatementToken = cRow?.statementToken ?? null;
+          }
+
           const [inserted] = await tx
             .insert(schema.invoiceDeliveries)
             .values({
@@ -800,12 +835,16 @@ export async function POST(req: Request) {
             freshRecord,
             freshRecipient,
             reservedUpdatedAt: freshRecord.invoice.updatedAt,
+            businessEmail: lockedBusinessEmail,
+            clientHubStatementToken,
           };
         });
         deliveryId = reserved.deliveryId;
         lockedRow = reserved.freshRecord;
         lockedRecipient = reserved.freshRecipient;
         reservedUpdatedAt = reserved.reservedUpdatedAt;
+        reservedBusinessEmail = reserved.businessEmail;
+        reservedClientHubToken = reserved.clientHubStatementToken;
       } catch (reserveErr) {
         failed.push({
           id,
@@ -817,11 +856,13 @@ export async function POST(req: Request) {
       let sent: { id: string | null };
       try {
         const inv = serializeInvoice(lockedRow.invoice, lockedRow.lineItems);
+        const pdfInvoice =
+          inv.status === 'Draft' ? { ...inv, status: 'Sent' as const } : inv;
         const effectiveProfile = applyIssuerSnapshot(
           baseProfile,
           lockedRow.invoice.issuerSnapshot
         );
-        const pdfBuffer = await renderInvoicePdf(inv, effectiveProfile, renderPolicy);
+        const pdfBuffer = await renderInvoicePdf(pdfInvoice, effectiveProfile, renderPolicy);
         const { code, symbol } = getInvoiceCurrency(inv, effectiveProfile);
         const amountDue = inv.status === 'Paid' ? 0 : Math.max(0, inv.balanceDue);
         const amountFormatted = formatCurrency(amountDue, code, symbol);
@@ -831,6 +872,9 @@ export async function POST(req: Request) {
           sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:'], {
             rejectPrivateHosts: true,
           }) || undefined;
+        const clientHubUrl = reservedClientHubToken
+          ? `${appOrigin}/s/${encodeURIComponent(reservedClientHubToken)}`
+          : undefined;
 
         const invAtts = attByInv.get(lockedRow.invoice.id) ?? [];
         let extraAttachments: InvoiceEmailAttachment[] = [];
@@ -874,7 +918,7 @@ export async function POST(req: Request) {
 
         sent = await sendInvoiceEmail({
           to: lockedRecipient,
-          replyTo: businessEmail,
+          replyTo: reservedBusinessEmail,
           businessName: effectiveProfile.name || ctx.organization.name || 'EgretBill User',
           invoiceNumber: inv.invoiceNumber,
           documentType: inv.documentType ?? 'invoice',
@@ -886,6 +930,7 @@ export async function POST(req: Request) {
           pdfBuffer,
           extraAttachments,
           attachmentLinks,
+          clientHubUrl,
         });
       } catch {
         await db

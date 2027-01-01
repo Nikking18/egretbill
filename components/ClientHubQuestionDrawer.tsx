@@ -198,7 +198,7 @@ export function ClientHubQuestionDrawer({
                       id="hub-name"
                       type="text"
                       required
-                      maxLength={120}
+                      maxLength={200}
                       value={senderName}
                       onChange={(e) => setSenderName(e.target.value)}
                       placeholder="Alex Rivera"

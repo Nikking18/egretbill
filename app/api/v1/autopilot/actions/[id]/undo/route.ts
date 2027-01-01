@@ -1,4 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, ne, or } from 'drizzle-orm';
+import { utcIsoDate } from '../../../../../../../lib/server/arAutomation';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { getDb, type DbOrTx } from '../../../../../../../lib/server/db';
 import * as schema from '../../../../../../../lib/server/db/schema';
@@ -472,6 +473,156 @@ export async function POST(
             irreversible: false,
             autoPausedRule,
             message: `Resumed automated reminders on ${undoPayload.resumeInvoiceIds.length} invoice(s).`,
+          },
+          qstashMessageIdToCancel: null,
+        };
+      }
+
+      if (
+        action.actionType === 'ar.payment_sent_snooze' ||
+        action.actionType === 'ar.client_hub_snooze'
+      ) {
+        assertPermission(ctx, 'invoice:send');
+        const threadId =
+          typeof undoPayload.threadId === 'string' && isUuid(undoPayload.threadId)
+            ? undoPayload.threadId
+            : null;
+        if (threadId) {
+          const [thread] = await tx
+            .select({ id: schema.arInboxThreads.id, status: schema.arInboxThreads.status })
+            .from(schema.arInboxThreads)
+            .where(
+              and(
+                eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                eq(schema.arInboxThreads.id, threadId)
+              )
+            )
+            .for('update')
+            .limit(1);
+          if (thread?.status === 'disputed') {
+            return {
+              payload: {
+                undone: false,
+                irreversible: false,
+                autoPausedRule: false,
+                message:
+                  'Reminders remain paused because this thread is disputed. Resolve it from AR Inbox to resume.',
+              },
+              qstashMessageIdToCancel: null,
+            };
+          }
+          if (thread) {
+            await tx
+              .update(schema.arInboxThreads)
+              .set({
+                status: 'resolved',
+                snoozedUntil: null,
+                autoRemindersPaused: false,
+                pauseReason: null,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                  eq(schema.arInboxThreads.id, thread.id)
+                )
+              );
+          }
+        }
+
+        const autoPausedRule = await applyLearnedRuleUndoInTx(
+          tx,
+          ctx.organization.id,
+          action.policyRuleId,
+          now
+        );
+
+        const candidateIds = Array.isArray(undoPayload.resumeInvoiceIds)
+          ? Array.from(
+              new Set(
+                undoPayload.resumeInvoiceIds.filter(
+                  (invId): invId is string => typeof invId === 'string' && isUuid(invId)
+                )
+              )
+            )
+          : [];
+
+        let resumedCount = 0;
+        if (candidateIds.length > 0) {
+          const todayIso = utcIsoDate(now);
+          const coveringThreads = await tx
+            .select({ invoiceId: schema.arInboxThreads.invoiceId })
+            .from(schema.arInboxThreads)
+            .where(
+              and(
+                eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                inArray(schema.arInboxThreads.invoiceId, candidateIds),
+                ...(threadId ? [ne(schema.arInboxThreads.id, threadId)] : []),
+                or(
+                  inArray(schema.arInboxThreads.status, ['open', 'disputed']),
+                  and(
+                    eq(schema.arInboxThreads.status, 'snoozed'),
+                    gte(schema.arInboxThreads.snoozedUntil, todayIso)
+                  )
+                )
+              )
+            );
+          const coveredIds = new Set(
+            coveringThreads
+              .map((t) => t.invoiceId)
+              .filter((invId): invId is string => typeof invId === 'string')
+          );
+          const resumableIds = candidateIds.filter((invId) => !coveredIds.has(invId));
+          if (resumableIds.length > 0) {
+            const updatedInvoices = await tx
+              .update(schema.invoices)
+              .set({ reminderSnoozedUntil: null, updatedAt: now })
+              .where(
+                and(
+                  eq(schema.invoices.organizationId, ctx.organization.id),
+                  inArray(schema.invoices.id, resumableIds)
+                )
+              )
+              .returning({ id: schema.invoices.id });
+            resumedCount = updatedInvoices.length;
+          }
+        }
+
+        await tx
+          .update(schema.agentActions)
+          .set({ status: 'undone' })
+          .where(
+            and(
+              eq(schema.agentActions.organizationId, ctx.organization.id),
+              eq(schema.agentActions.id, action.id)
+            )
+          );
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'autopilot.action_undone',
+            entityType: 'agent_action',
+            entityId: action.id,
+            diff: {
+              actionType: action.actionType,
+              threadId,
+              resumedCount,
+              autoPausedRule,
+            },
+            req,
+          },
+          tx
+        );
+
+        return {
+          payload: {
+            undone: true,
+            irreversible: false,
+            autoPausedRule,
+            message: `Resumed automated reminders on ${resumedCount} invoice(s).`,
           },
           qstashMessageIdToCancel: null,
         };

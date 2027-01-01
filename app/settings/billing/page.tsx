@@ -1486,7 +1486,7 @@ function BillingSettingsContent() {
                     <option value="too_expensive">Too expensive</option>
                     <option value="unused">Not using it enough right now</option>
                     <option value="missing_features">Missing a feature I need</option>
-                    <option value="switching_to_alternative">Switching to another tool</option>
+                    <option value="switched_service">Switching to another tool</option>
                     <option value="other">Other</option>
                   </select>
                   <input

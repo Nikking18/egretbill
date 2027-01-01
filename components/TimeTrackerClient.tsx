@@ -305,7 +305,12 @@ export function TimeTrackerClient() {
         body: JSON.stringify({ action: 'stop' }),
       });
       const json = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) throw new Error(json.message || 'Could not stop timer.');
+      if (!res.ok) {
+        if (res.status === 409) {
+          await reload().catch(() => {});
+        }
+        throw new Error(json.message || 'Could not stop timer.');
+      }
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not stop timer.');
@@ -368,6 +373,9 @@ export function TimeTrackerClient() {
         message?: string;
       };
       if (!res.ok || !json.invoiceId) {
+        if (res.status === 409) {
+          await reload().catch(() => {});
+        }
         throw new Error(json.message || 'Could not convert hours to invoice.');
       }
       setNotice({
@@ -391,6 +399,9 @@ export function TimeTrackerClient() {
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };
+        if (res.status === 409) {
+          await reload().catch(() => {});
+        }
         throw new Error(j.message || 'Could not delete entry.');
       }
       setConfirmDeleteId(null);

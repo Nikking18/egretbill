@@ -4,9 +4,9 @@ import {
   StyleSheet,
   Text,
   View,
-  renderToBuffer,
 } from '@react-pdf/renderer';
 import { PDF_FONT_SANS, registerPdfFonts } from './fonts';
+import { PDF_RENDER_TIMEOUT_MS, renderToBufferWithTimeout } from './render';
 
 export interface ReceiptDocumentProps {
   businessName: string;
@@ -215,28 +215,9 @@ export function ReceiptDocument(props: ReceiptDocumentProps) {
   );
 }
 
-const PDF_RENDER_TIMEOUT_MS = 25_000;
-
-async function renderToBufferWithTimeout(
-  element: Parameters<typeof renderToBuffer>[0],
-  timeoutMs = PDF_RENDER_TIMEOUT_MS
-): Promise<Buffer> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`PDF rendering timed out after ${timeoutMs}ms.`));
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([renderToBuffer(element), timeoutPromise]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
 export async function renderPaymentReceiptPdf(
   props: ReceiptDocumentProps
 ): Promise<Buffer> {
   registerPdfFonts();
-  return renderToBufferWithTimeout(<ReceiptDocument {...props} />);
+  return renderToBufferWithTimeout(<ReceiptDocument {...props} />, PDF_RENDER_TIMEOUT_MS);
 }

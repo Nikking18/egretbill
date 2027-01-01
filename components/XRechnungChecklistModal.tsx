@@ -11,7 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { canExportXRechnung, downloadXRechnungXml } from '../lib/xrechnung';
+import {
+  canExportXRechnung,
+  downloadXRechnungXml,
+  isValidIban,
+  parsePostalAddress,
+} from '../lib/xrechnung';
 import type { BusinessProfile, Invoice } from '../lib/types';
 
 export interface XRechnungCheckItem {
@@ -33,51 +38,14 @@ export interface XRechnungChecklistReport {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const IBAN_CANDIDATE_RE = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?)\b/g;
 
-// ISO 13616 IBAN lengths by 2-letter country code
-const IBAN_COUNTRY_LENGTHS: Readonly<Record<string, number>> = {
-  AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22,
-  BI: 27, BR: 29, BY: 28, CH: 21, CR: 22, CY: 28, CZ: 24, DE: 22, DJ: 27,
-  DK: 18, DO: 28, EE: 20, EG: 29, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22,
-  GE: 22, GI: 23, GL: 18, GR: 27, GT: 28, HR: 21, HU: 28, IE: 22, IL: 23,
-  IQ: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LC: 32, LI: 21,
-  LT: 20, LU: 20, LV: 21, LY: 25, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27,
-  MT: 31, MU: 30, NL: 18, NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29,
-  RO: 24, RS: 22, RU: 33, SA: 24, SC: 31, SD: 18, SE: 24, SI: 19, SK: 24,
-  SM: 27, SO: 23, ST: 25, SV: 28, TL: 23, TN: 24, TR: 26, UA: 29, VA: 22,
-  VG: 24, XK: 20, YE: 30,
-};
-
-export function isValidIban(rawIban: string): boolean {
-  const compact = rawIban.replace(/\s+/g, '').toUpperCase();
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) {
-    return false;
-  }
-  const expectedLen = IBAN_COUNTRY_LENGTHS[compact.slice(0, 2)];
-  if (expectedLen === undefined || compact.length !== expectedLen) {
-    return false;
-  }
-  const rearranged = compact.slice(4) + compact.slice(0, 4);
-  let remainder = 0;
-  for (let i = 0; i < rearranged.length; i += 1) {
-    const code = rearranged.charCodeAt(i);
-    if (code >= 48 && code <= 57) {
-      remainder = (remainder * 10 + (code - 48)) % 97;
-    } else if (code >= 65 && code <= 90) {
-      remainder = (remainder * 100 + (code - 55)) % 97;
-    } else {
-      return false;
-    }
-  }
-  return remainder === 1;
-}
-
 export function evaluateXRechnungChecklist(
   invoice: Invoice,
   profile: BusinessProfile
 ): XRechnungChecklistReport {
-  // 1. Seller Identity, Contact & Tax ID (BT-41 / BT-31 / BR-DE-6 / BR-DE-7)
+  // 1. Seller Identity, Contact & Tax ID (BT-41 / BT-31 / BR-DE-3 / BR-DE-4 / BR-DE-6 / BR-DE-7)
   const hasSellerName = Boolean((profile.name || profile.ownerName || '').trim());
-  const hasSellerAddress = Boolean((profile.address || '').trim());
+  const sellerAddr = parsePostalAddress(profile.address || '');
+  const hasSellerAddress = Boolean(sellerAddr.city && sellerAddr.postalZone);
   const hasSellerTaxId = Boolean((profile.taxId || '').trim());
   const hasSellerPhone = Boolean((profile.phone || '').trim());
   const hasSellerEmail = Boolean((profile.email || '').trim());
@@ -92,7 +60,9 @@ export function evaluateXRechnungChecklist(
     sellerDetails.push('Add a seller contact email address (BR-DE-7) in Business Settings.');
   }
   if (!hasSellerAddress) {
-    sellerDetails.push('Add your seller street, postal code, and city address.');
+    sellerDetails.push(
+      'Add your seller street, postal code, and city address (BR-DE-3 / BR-DE-4).'
+    );
   }
   if (!hasSellerTaxId) {
     sellerDetails.push('Add your VAT / Tax ID (BT-31) in Business Settings.');
@@ -109,16 +79,21 @@ export function evaluateXRechnungChecklist(
     );
   }
 
-  // 2. Buyer Address & Reference / Leitweg-ID (BT-10)
-  const hasBuyerName = Boolean((invoice.clientName || '').trim());
-  const hasBuyerAddress = Boolean((invoice.clientAddress || '').trim());
+  // 2. Buyer Address & Reference / Leitweg-ID (BT-10 / BR-DE-8 / BR-DE-9)
+  const hasBuyerName = Boolean(
+    (invoice.clientCompany || '').trim() || (invoice.clientName || '').trim()
+  );
+  const buyerAddr = parsePostalAddress(invoice.clientAddress || '');
+  const hasBuyerAddress = Boolean(buyerAddr.city && buyerAddr.postalZone);
   const hasBuyerRef = Boolean((invoice.poNumber || '').trim());
   const buyerDetails: string[] = [];
   if (!hasBuyerName) {
-    buyerDetails.push('Enter the buyer name in Bill To.');
+    buyerDetails.push('Enter the buyer name or company in Bill To.');
   }
   if (!hasBuyerAddress) {
-    buyerDetails.push('Enter the buyer postal address.');
+    buyerDetails.push(
+      'Enter the buyer postal address including postal code and city (BR-DE-8 / BR-DE-9).'
+    );
   }
   if (!hasBuyerRef) {
     buyerDetails.push(
@@ -141,11 +116,11 @@ export function evaluateXRechnungChecklist(
     }
   }
   const hasValidIban = detectedValidIban !== null;
-  const hasIssueDate = ISO_DATE_RE.test((invoice.date || '').trim());
+  const hasIssueDate = ISO_DATE_RE.test(invoice.date || '');
   const hasDueDateOrTerms =
-    ISO_DATE_RE.test((invoice.dueDate || '').trim()) ||
+    ISO_DATE_RE.test(invoice.dueDate || '') ||
     Boolean((invoice.paymentTerms || '').trim());
-  const hasServiceDate = ISO_DATE_RE.test((invoice.serviceDate || '').trim());
+  const hasServiceDate = ISO_DATE_RE.test(invoice.serviceDate || '');
   const hasSecondaryTaxWarning =
     !invoice.reverseCharge &&
     !invoice.smallBusinessExempt &&

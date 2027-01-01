@@ -4,6 +4,15 @@ import { and, eq } from 'drizzle-orm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
 import { POST as CANCEL_JOB_POST } from '../../app/api/v1/autopilot/jobs/[id]/cancel/route';
 import { GET as EXPENSES_GET } from '../../app/api/v1/expenses/route';
 import { POST as REBILL_POST } from '../../app/api/v1/expenses/rebill/route';

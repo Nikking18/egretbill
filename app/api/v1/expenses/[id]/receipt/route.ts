@@ -287,6 +287,27 @@ export async function DELETE(req: Request, context: RouteContext) {
           )
         );
 
+      if (existing.receiptStorageKey) {
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'expense.receipt_deleted',
+            entityType: 'expense',
+            entityId: validId,
+            diff: {
+              fileName: existing.receiptFileName ?? null,
+              contentType: existing.receiptContentType ?? null,
+              sizeBytes: existing.receiptSizeBytes ?? null,
+            },
+            req,
+          },
+          tx
+        );
+      }
+
       return existing.receiptStorageKey;
     });
 

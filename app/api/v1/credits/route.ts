@@ -1,7 +1,7 @@
-import { desc } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '../../../../lib/server/db';
 import * as schema from '../../../../lib/server/db/schema';
-import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { handleApiError, jsonNoStore, parseUuidParam } from '../../../../lib/server/http';
 import { serializeCreditNote } from '../../../../lib/server/payments';
 import { assertPermission } from '../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
@@ -21,10 +21,21 @@ export async function GET(req: Request) {
       req,
     });
 
+    const url = new URL(req.url);
+    const rawInvoiceId = url.searchParams.get('invoiceId')?.trim() || '';
+    const invoiceId = rawInvoiceId ? parseUuidParam(rawInvoiceId) : null;
+
     const rows = await getDb()
       .select()
       .from(schema.creditNotes)
-      .where(ctx.scoped.eqOrg(schema.creditNotes))
+      .where(
+        invoiceId
+          ? and(
+              ctx.scoped.eqOrg(schema.creditNotes),
+              eq(schema.creditNotes.invoiceId, invoiceId)
+            )
+          : ctx.scoped.eqOrg(schema.creditNotes)
+      )
       .orderBy(desc(schema.creditNotes.createdAt))
       .limit(500);
 

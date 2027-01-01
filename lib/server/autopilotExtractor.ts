@@ -6,12 +6,55 @@ import {
 import { parseSmartPasteText } from '../smartPasteParser';
 import { CURRENCIES, type LineItem } from '../types';
 import { ApiError } from './http';
-import { toMinorUnits } from './money';
+import { bpsToPercent, toMinorUnits } from './money';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from './schemas';
 
-const VALID_CURRENCY_CODES = new Set(CURRENCIES.map((c) => c.code.toUpperCase()));
+const ZERO_DECIMAL_CURRENCY_CODES = [
+  'BIF',
+  'CLP',
+  'DJF',
+  'GNF',
+  'ISK',
+  'JPY',
+  'KMF',
+  'KRW',
+  'PYG',
+  'RWF',
+  'UGX',
+  'VND',
+  'VUV',
+  'XAF',
+  'XOF',
+  'XPF',
+] as const;
 
-function resolveValidCurrencyCode(
+const THREE_DECIMAL_CURRENCY_CODES = [
+  'BHD',
+  'IQD',
+  'JOD',
+  'KWD',
+  'LYD',
+  'OMR',
+  'TND',
+] as const;
+
+const INTL_CURRENCY_CODES =
+  typeof Intl !== 'undefined' &&
+  typeof (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf ===
+    'function'
+    ? (Intl as { supportedValuesOf: (key: string) => string[] })
+        .supportedValuesOf('currency')
+        .map((c) => c.toUpperCase())
+    : [];
+
+const VALID_CURRENCY_CODES = new Set([
+  ...CURRENCIES.map((c) => c.code.toUpperCase()),
+  ...ZERO_DECIMAL_CURRENCY_CODES,
+  ...THREE_DECIMAL_CURRENCY_CODES,
+  ...INTL_CURRENCY_CODES,
+]);
+
+export function resolveValidCurrencyCode(
   preferred?: string | null,
   fallback?: string | null
 ): string {
@@ -27,11 +70,20 @@ export interface DeterministicDraftPreview {
   modelName: string;
   currencyCode: string;
   taxRatePercent: number;
+  taxMode: 'exclusive' | 'inclusive';
+  secondaryTaxRate: number;
+  secondaryTaxLabel?: string;
+  reverseCharge: boolean;
+  smallBusinessExempt: boolean;
+  withholdingRateBps: number;
   lineItems: LineItem[];
   subtotalMu: number;
   taxableSubtotalMu: number;
   taxTotalMu: number;
+  secondaryTaxTotalMu: number;
   grandTotalMu: number;
+  withholdingTaxTotalMu: number;
+  netPayableMu: number;
   statedTotalMu: number | null;
   statedVsComputedMismatch: boolean;
   confidenceBps: number;
@@ -88,6 +140,13 @@ export function buildDeterministicPreview(
     modelName: string;
     fallbackCurrency?: string;
     fallbackTaxRate?: number;
+    taxMode?: 'exclusive' | 'inclusive';
+    secondaryTaxRate?: number;
+    secondaryTaxLabel?: string;
+    reverseCharge?: boolean;
+    smallBusinessExempt?: boolean;
+    withholdingRateBps?: number;
+    ratePpm?: number | null;
   }
 ): DeterministicDraftPreview {
   const currencyCode = resolveValidCurrencyCode(
@@ -98,6 +157,26 @@ export function buildDeterministicPreview(
     typeof extracted.taxRatePercent === 'number' && Number.isFinite(extracted.taxRatePercent)
       ? Math.min(100, Math.max(0, extracted.taxRatePercent))
       : opts.fallbackTaxRate ?? 0;
+
+  const taxMode: 'exclusive' | 'inclusive' =
+    opts.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
+  const reverseCharge = Boolean(opts.reverseCharge);
+  const smallBusinessExempt = Boolean(opts.smallBusinessExempt);
+  const secondaryTaxRate =
+    typeof opts.secondaryTaxRate === 'number' && Number.isFinite(opts.secondaryTaxRate)
+      ? Math.min(100, Math.max(0, opts.secondaryTaxRate))
+      : 0;
+  const secondaryTaxLabel = opts.secondaryTaxLabel?.trim() || undefined;
+  const withholdingRateBps =
+    typeof opts.withholdingRateBps === 'number' && Number.isFinite(opts.withholdingRateBps)
+      ? Math.min(10_000, Math.max(0, Math.round(opts.withholdingRateBps)))
+      : 0;
+  const effectiveRatePpm =
+    typeof opts.ratePpm === 'number' &&
+    Number.isFinite(opts.ratePpm) &&
+    extracted.taxRatePercent == null
+      ? Math.round(opts.ratePpm)
+      : Math.round(taxRatePercent * 10_000);
 
   const lineItems: LineItem[] = extracted.lineItems.map((item, idx) => ({
     id: `draft_${idx + 1}`,
@@ -117,18 +196,32 @@ export function buildDeterministicPreview(
     0,
     0,
     'Draft',
-    currencyCode
+    currencyCode,
+    {
+      reverseCharge,
+      smallBusinessExempt,
+      secondaryTaxRate,
+      taxInclusive: taxMode === 'inclusive',
+      withholdingTaxRate: bpsToPercent(withholdingRateBps),
+      ratePpm: effectiveRatePpm,
+    }
   );
 
   let subtotalMu: number;
   let taxableSubtotalMu: number;
   let taxTotalMu: number;
+  let secondaryTaxTotalMu: number;
   let grandTotalMu: number;
+  let withholdingTaxTotalMu: number;
+  let netPayableMu: number;
   try {
     subtotalMu = toMinorUnits(totals.subtotal, currencyCode);
     taxableSubtotalMu = toMinorUnits(totals.taxableSubtotal, currencyCode);
     taxTotalMu = toMinorUnits(totals.taxTotal, currencyCode);
+    secondaryTaxTotalMu = toMinorUnits(totals.secondaryTaxTotal ?? 0, currencyCode);
     grandTotalMu = toMinorUnits(totals.grandTotal, currencyCode);
+    withholdingTaxTotalMu = toMinorUnits(totals.withholdingTaxTotal ?? 0, currencyCode);
+    netPayableMu = toMinorUnits(totals.netPayable ?? totals.grandTotal, currencyCode);
   } catch {
     throw new ApiError(400, 'validation_error', 'Monetary amount out of safe bounds.');
   }
@@ -137,9 +230,15 @@ export function buildDeterministicPreview(
     extracted.statedTotalRaw,
     currencyCode
   );
+  const matchesGrandTotal =
+    statedTotalMu !== null && Math.abs(statedTotalMu - grandTotalMu) <= 1;
+  const matchesNetPayable =
+    withholdingTaxTotalMu > 0 &&
+    statedTotalMu !== null &&
+    Math.abs(statedTotalMu - netPayableMu) <= 1;
   const statedVsComputedMismatch =
     invalidOrNegative ||
-    (statedTotalMu !== null && Math.abs(statedTotalMu - grandTotalMu) > 1);
+    (statedTotalMu !== null && !matchesGrandTotal && !matchesNetPayable);
 
   // Never allow deterministic fallback drafts to exceed Co-Pilot confidence threshold
   const confidenceBps =
@@ -152,11 +251,20 @@ export function buildDeterministicPreview(
     modelName: opts.modelName,
     currencyCode,
     taxRatePercent,
+    taxMode,
+    secondaryTaxRate,
+    ...(secondaryTaxLabel ? { secondaryTaxLabel } : {}),
+    reverseCharge,
+    smallBusinessExempt,
+    withholdingRateBps,
     lineItems,
     subtotalMu,
     taxableSubtotalMu,
     taxTotalMu,
+    secondaryTaxTotalMu,
     grandTotalMu,
+    withholdingTaxTotalMu,
+    netPayableMu,
     statedTotalMu,
     statedVsComputedMismatch,
     confidenceBps,
@@ -178,7 +286,23 @@ export async function extractAndComputeDraft(input: {
   fallbackCurrency?: string;
   fallbackTaxRate?: number;
   allowDeterministicFallback?: boolean;
+  taxMode?: 'exclusive' | 'inclusive';
+  secondaryTaxRate?: number;
+  secondaryTaxLabel?: string;
+  reverseCharge?: boolean;
+  smallBusinessExempt?: boolean;
+  withholdingRateBps?: number;
+  ratePpm?: number | null;
 }): Promise<DeterministicDraftPreview> {
+  const taxOptions = {
+    taxMode: input.taxMode,
+    secondaryTaxRate: input.secondaryTaxRate,
+    secondaryTaxLabel: input.secondaryTaxLabel,
+    reverseCharge: input.reverseCharge,
+    smallBusinessExempt: input.smallBusinessExempt,
+    withholdingRateBps: input.withholdingRateBps,
+    ratePpm: input.ratePpm,
+  };
   const llm = getLLMExtractionProvider();
   if (llm.isConfigured()) {
     const extracted = await llm.extractInvoiceDraft({
@@ -192,6 +316,7 @@ export async function extractAndComputeDraft(input: {
       modelName: llm.modelName,
       fallbackCurrency: input.fallbackCurrency,
       fallbackTaxRate: input.fallbackTaxRate,
+      ...taxOptions,
     });
   }
 
@@ -202,7 +327,7 @@ export async function extractAndComputeDraft(input: {
 
   const parsed = parseSmartPasteText(input.rawText);
   const statedMatch =
-    /\btotal\s*[:=]?\s*(?:CA\$|AU\$|NZ\$|C\$|A\$|JP¥|USD|CAD|AUD|NZD|GBP|EUR|INR|JPY|[$£€₹¥])?\s*([0-9]+(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)/i.exec(
+    /\btotal\s*[:=]?\s*(?:CA\$|AU\$|NZ\$|C\$|A\$|JP¥|[A-Z]{3}|[$£€₹¥])?\s*([0-9]+(?:[.,][0-9]{3})*(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]{1,3})?)/i.exec(
       input.rawText
     );
   const rawEmail = parsed.clientEmail?.trim() ?? null;
@@ -238,5 +363,6 @@ export async function extractAndComputeDraft(input: {
     modelName: 'smart_paste_deterministic',
     fallbackCurrency: input.fallbackCurrency,
     fallbackTaxRate: input.fallbackTaxRate,
+    ...taxOptions,
   });
 }

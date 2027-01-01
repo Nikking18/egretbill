@@ -69,7 +69,7 @@ async function acquirePdfRenderSlot(): Promise<void> {
   });
 }
 
-async function renderToBufferWithTimeout(
+export async function renderToBufferWithTimeout(
   element: Parameters<typeof renderToBuffer>[0],
   timeoutMs = PDF_RENDER_TIMEOUT_MS
 ): Promise<Buffer> {
@@ -83,6 +83,7 @@ async function renderToBufferWithTimeout(
     releasePdfRenderSlot();
     throw syncErr;
   }
+  renderPromise.catch(() => {});
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_resolve, reject) => {

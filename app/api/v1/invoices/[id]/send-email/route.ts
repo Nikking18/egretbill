@@ -148,7 +148,7 @@ export async function POST(
           sourceQuoteGrandTotalMu,
         });
         if (!check.ok) {
-          throw new ApiError(403, 'forbidden', check.reason);
+          throw new ApiError(403, 'dual_approval_required' as ApiErrorCode, check.reason);
         }
       }
     }
@@ -683,7 +683,7 @@ export async function POST(
     if (finalizeResult.promotionAborted === 'dual_approval') {
       throw new ApiError(
         403,
-        'forbidden',
+        'dual_approval_required' as ApiErrorCode,
         finalizeResult.promotionAbortedReason ||
           'Invoice was modified mid-flight and requires Dual Approval before sending.'
       );

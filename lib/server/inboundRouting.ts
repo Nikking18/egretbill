@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../entitlements';
 import { hasPermission, isOrgRole } from '../roles';
 import { CURRENCIES } from '../types';
@@ -745,10 +745,17 @@ export async function handleArInboundEmailReply(
     return snapshotEmail === senderEmail || recordEmail === senderEmail;
   });
 
-  const numMatchedInvoices = clientOpenInvoices.filter(
-    (inv) =>
-      inv.invoiceNumber.trim().length >= 3 &&
-      subjectUpper.includes(inv.invoiceNumber.trim().toUpperCase())
+  const escapeRegExp = (raw: string): string =>
+    raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hasInvoiceNumberHit = (textUpper: string, invoiceNumber: string): boolean => {
+    const num = invoiceNumber.trim().toUpperCase();
+    if (num.length < 3) return false;
+    const re = new RegExp(`(?<![A-Z0-9])${escapeRegExp(num)}(?![A-Z0-9])`);
+    return re.test(textUpper);
+  };
+
+  const numMatchedInvoices = clientOpenInvoices.filter((inv) =>
+    hasInvoiceNumberHit(subjectUpper, inv.invoiceNumber)
   );
   const matched =
     numMatchedInvoices.length > 0 ? numMatchedInvoices : clientOpenInvoices;
@@ -771,6 +778,18 @@ export async function handleArInboundEmailReply(
             inArray(schema.invoices.id, pausedInvoiceIds)
           )
         );
+    } else if (primaryInv) {
+      // Serialize concurrent thread creation on the same invoice when reminders aren't updated
+      await tx
+        .select({ id: schema.invoices.id })
+        .from(schema.invoices)
+        .where(
+          and(
+            eq(schema.invoices.organizationId, org.id),
+            eq(schema.invoices.id, primaryInv.id)
+          )
+        )
+        .for('update');
     }
 
     const existingThreads = primaryInv
@@ -783,6 +802,8 @@ export async function handleArInboundEmailReply(
               eq(schema.arInboxThreads.invoiceId, primaryInv.id)
             )
           )
+          .orderBy(asc(schema.arInboxThreads.createdAt))
+          .for('update')
           .limit(1)
       : [];
 

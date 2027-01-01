@@ -144,22 +144,24 @@ export function PaymentsAndCreditsDrawer({
     try {
       const [payRes, creditsRes] = await Promise.all([
         fetch(`/api/v1/invoices/${invoice.id}/payments`, { cache: 'no-store' }),
-        fetch('/api/v1/credits', { cache: 'no-store' }),
+        fetch(`/api/v1/credits?invoiceId=${encodeURIComponent(invoice.id)}`, {
+          cache: 'no-store',
+        }),
       ]);
       if (!payRes.ok) {
         const body = (await payRes.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message || 'Could not load payment history.');
       }
+      if (!creditsRes.ok) {
+        const body = (await creditsRes.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message || 'Could not load credit notes.');
+      }
       const payData = (await payRes.json()) as { payments?: PaymentLedgerEntry[] };
       setPayments(Array.isArray(payData.payments) ? payData.payments : []);
 
-      if (creditsRes.ok) {
-        const creditsData = (await creditsRes.json()) as { credits?: CreditNoteEntry[] };
-        const allCredits = Array.isArray(creditsData.credits) ? creditsData.credits : [];
-        setCredits(allCredits.filter((cn) => cn.invoiceId === invoice.id));
-      } else {
-        setCredits([]);
-      }
+      const creditsData = (await creditsRes.json()) as { credits?: CreditNoteEntry[] };
+      const allCredits = Array.isArray(creditsData.credits) ? creditsData.credits : [];
+      setCredits(allCredits.filter((cn) => cn.invoiceId === invoice.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load payment history.');
     } finally {
@@ -174,25 +176,27 @@ export function PaymentsAndCreditsDrawer({
       try {
         const [payRes, creditsRes] = await Promise.all([
           fetch(`/api/v1/invoices/${invoice.id}/payments`, { cache: 'no-store' }),
-          fetch('/api/v1/credits', { cache: 'no-store' }),
+          fetch(`/api/v1/credits?invoiceId=${encodeURIComponent(invoice.id)}`, {
+            cache: 'no-store',
+          }),
         ]);
         if (!active) return;
         if (!payRes.ok) {
           const body = (await payRes.json().catch(() => ({}))) as { message?: string };
           throw new Error(body.message || 'Could not load payment history.');
         }
+        if (!creditsRes.ok) {
+          const body = (await creditsRes.json().catch(() => ({}))) as { message?: string };
+          throw new Error(body.message || 'Could not load credit notes.');
+        }
         const payData = (await payRes.json()) as { payments?: PaymentLedgerEntry[] };
         if (!active) return;
         setPayments(Array.isArray(payData.payments) ? payData.payments : []);
 
-        if (creditsRes.ok) {
-          const creditsData = (await creditsRes.json()) as { credits?: CreditNoteEntry[] };
-          if (!active) return;
-          const allCredits = Array.isArray(creditsData.credits) ? creditsData.credits : [];
-          setCredits(allCredits.filter((cn) => cn.invoiceId === invoice.id));
-        } else {
-          setCredits([]);
-        }
+        const creditsData = (await creditsRes.json()) as { credits?: CreditNoteEntry[] };
+        if (!active) return;
+        const allCredits = Array.isArray(creditsData.credits) ? creditsData.credits : [];
+        setCredits(allCredits.filter((cn) => cn.invoiceId === invoice.id));
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to load payment history.');
@@ -208,6 +212,7 @@ export function PaymentsAndCreditsDrawer({
   if (!open) return null;
 
   const isVoided = Boolean(invoice.voidedAt || invoice.status === 'Cancelled');
+  const isDraft = invoice.status === 'Draft';
   const isEstimateLike =
     invoice.documentType === 'quote' || invoice.documentType === 'estimate';
   const currencyCode = (invoice.currencyCode || 'USD').trim().toUpperCase() || 'USD';
@@ -651,7 +656,7 @@ export function PaymentsAndCreditsDrawer({
           )}
 
           {/* Issue Native Credit Note */}
-          {canManagePayments && !isVoided && invoice.balanceDue > 0 && (
+          {canManagePayments && !isVoided && !isEstimateLike && !isDraft && invoice.balanceDue > 0 && (
             <form onSubmit={(e) => void handleIssueCredit(e)} className="space-y-3 border border-slate-200 rounded-xl p-4">
               <div className="flex items-center gap-2">
                 <ReceiptText className="w-4 h-4 text-slate-700" aria-hidden="true" />

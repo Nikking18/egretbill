@@ -389,6 +389,9 @@ export function serializeInvoice(
     ...(row.issuerSnapshot?.lateFeeAppliedAt
       ? { lateFeeAppliedAt: row.issuerSnapshot.lateFeeAppliedAt }
       : {}),
+    ...(row.issuerSnapshot?.lateFeeLineItemId
+      ? ({ lateFeeLineItemId: row.issuerSnapshot.lateFeeLineItemId } as Partial<Invoice>)
+      : {}),
     ...(typeof row.issuerSnapshot?.lateFeeAmountMu === 'number' &&
     row.issuerSnapshot.lateFeeAmountMu > 0
       ? { lateFeeAmount: fromMinorUnits(row.issuerSnapshot.lateFeeAmountMu, currencyCode) }

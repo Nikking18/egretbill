@@ -350,6 +350,7 @@ export function SendInvoiceModal({
           text: `Invoice ${resolvedInvoice.invoiceNumber} emailed to ${recipientEmail.trim()} with PDF attached (${sentTime}).`,
         });
         if (data.newStatus === 'Sent' && resolvedInvoice.status === 'Draft') {
+          setResolvedInvoice((prev) => ({ ...prev, status: 'Sent' }));
           onStatusUpdated?.(resolvedInvoice.id, 'Sent');
         }
         await fetchDeliveries(resolvedInvoice.id);
@@ -408,16 +409,18 @@ export function SendInvoiceModal({
 
   const handleOpenWhatsApp = async () => {
     if (!hostedUrl) return;
-    const url = buildWhatsAppUrl(whatsappPhone, whatsappPreview);
-    window.open(url, '_blank', 'noopener,noreferrer');
-    setFeedback({ kind: 'ok', text: 'Opened WhatsApp with your invoice summary and hosted link.' });
+    setFeedback(null);
     const logged = await logShareEvent('whatsapp', whatsappPhone || 'WhatsApp', whatsappNote);
     if (!logged.ok) {
       setFeedback({
         kind: 'err',
-        text: `Opened WhatsApp, but failed to record the share event: ${logged.error}`,
+        text: logged.error,
       });
+      return;
     }
+    const url = buildWhatsAppUrl(whatsappPhone, whatsappPreview);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setFeedback({ kind: 'ok', text: 'Opened WhatsApp with your invoice summary and hosted link.' });
   };
 
   const handleMobileSharePdf = async () => {
@@ -463,27 +466,26 @@ export function SendInvoiceModal({
   const handleCopyHostedLink = async () => {
     if (!hostedUrl) return;
     setFeedback(null);
-    try {
-      await navigator.clipboard.writeText(hostedUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      setFeedback({
-        kind: 'err',
-        text: 'Could not access clipboard automatically. Please select and copy the hosted link manually.',
-      });
-      return;
-    }
     const logged = await logShareEvent('link', 'Copied hosted link');
     if (!logged.ok) {
       setFeedback({
         kind: 'err',
-        text: `Hosted link copied, but failed to record the share event: ${logged.error}`,
+        text: logged.error,
       });
-    } else {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(hostedUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
       setFeedback({
         kind: 'ok',
         text: 'Hosted link copied and recorded in the delivery timeline.',
+      });
+    } catch {
+      setFeedback({
+        kind: 'err',
+        text: 'Share event recorded, but could not access clipboard automatically. Please select and copy the hosted link manually.',
       });
     }
   };

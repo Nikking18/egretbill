@@ -87,7 +87,13 @@ export const MinimalTemplate = memo(function MinimalTemplate({ invoice, business
     .toFixed(2)
     .replace(/\.00$/, '');
 
-  const paidAmount = Math.max(0, netPayable - totals.balanceDue);
+  const isVoidedOrCancelled = Boolean(invoice.voidedAt) || invoice.status === 'Cancelled';
+  const paidAmount =
+    invoice.status === 'Paid'
+      ? netPayable
+      : isVoidedOrCancelled
+        ? Math.min(netPayable, Math.max(0, invoice.amountPaid || 0))
+        : Math.max(0, netPayable - totals.balanceDue);
 
   return (
     <div
@@ -460,7 +466,7 @@ export const MinimalTemplate = memo(function MinimalTemplate({ invoice, business
           </div>
         </div>
 
-        {invoice.estimateApprovedAt && (
+        {invoice.estimateApprovedAt && !isVoidedOrCancelled && (
           <div className="mt-6 p-3.5 border border-emerald-200 bg-emerald-50/60 rounded-md">
             <p className="text-[10px] uppercase tracking-wider font-semibold text-emerald-800 mb-1">
               Approved &amp; Signed

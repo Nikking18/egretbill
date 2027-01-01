@@ -48,6 +48,10 @@ export async function GET(req: Request) {
       ctx.organization.billingSubscriptionId &&
         ctx.organization.subscriptionStatus !== 'canceled'
     );
+    const hasActivePaidSubscription = Boolean(
+      ctx.organization.billingSubscriptionId &&
+        ctx.organization.subscriptionStatus === 'active'
+    );
     const ipHash = trialIpHash(clientIp(req.headers));
 
     const isInFreeTrial = ctx.organization.subscriptionStatus === 'trialing';
@@ -90,7 +94,7 @@ export async function GET(req: Request) {
           db,
           ctx.organization.id,
           ctx.organization.billingInterval,
-          hasActiveSubscription,
+          hasActivePaidSubscription,
           isInFreeTrial
         ),
       ]);

@@ -1,0 +1,1528 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq } from 'drizzle-orm';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST as CANCEL_POST } from '../../app/api/billing/cancel/route';
+import { POST as CLIENT_HUB_MESSAGE_POST } from '../../app/api/s/[token]/message/route';
+import { POST as CLIENT_HUB_PAYMENT_SENT_POST } from '../../app/api/s/[token]/payment-sent/route';
+import { POST as AUTOPILOT_UNDO_POST } from '../../app/api/v1/autopilot/actions/[id]/undo/route';
+import { POST as DRAFT_APPROVE_POST } from '../../app/api/v1/autopilot/drafts/[id]/approve/route';
+import { POST as INBOX_RESOLVE_POST } from '../../app/api/v1/autopilot/inbox/[id]/resolve/route';
+import { GET as CREDITS_GET } from '../../app/api/v1/credits/route';
+import { DELETE as EXPENSE_RECEIPT_DELETE } from '../../app/api/v1/expenses/[id]/receipt/route';
+import { GET as EXPORT_PACK_GET } from '../../app/api/v1/exports/pack/route';
+import { POST as INVOICE_APPROVE_POST } from '../../app/api/v1/invoices/[id]/approve/route';
+import { POST as INVOICE_CHANGE_ORDER_POST } from '../../app/api/v1/invoices/[id]/change-order/route';
+import { POST as INVOICE_CREDITS_POST } from '../../app/api/v1/invoices/[id]/credits/route';
+import { GET as INVOICE_PDF_GET } from '../../app/api/v1/invoices/[id]/pdf/route';
+import { PUT as INVOICE_PUT } from '../../app/api/v1/invoices/[id]/route';
+import { POST as INVOICE_SEND_EMAIL_POST } from '../../app/api/v1/invoices/[id]/send-email/route';
+import { POST as INVOICE_SHARE_EVENT_POST } from '../../app/api/v1/invoices/[id]/share-event/route';
+import { POST as INVOICES_BATCH_POST } from '../../app/api/v1/invoices/batch/route';
+import { POST as INVOICES_POST } from '../../app/api/v1/invoices/route';
+import { GET as WORKSPACE_GET } from '../../app/api/v1/workspace/route';
+import { ClassicTemplate } from '../../components/templates/ClassicTemplate';
+import { normalizeDodoSubscription, setBillingProviderForTests } from '../billing/dodo';
+import { applySubscriptionSnapshot } from '../billing/sync';
+import { calculateInvoiceTotals } from '../calculations';
+import { createBlankInvoice } from '../invoiceDefaults';
+import { LanguageProvider } from '../i18n/LanguageContext';
+import { InvoiceDocument } from '../pdf/InvoiceDocument';
+import * as pdfRenderMod from '../pdf/render';
+import {
+  getLatestInvoiceApprovals,
+  isNonMaterialStatusOrPaymentAuditRow,
+} from '../server/approvals';
+import { signStatementAction } from '../server/clientActions';
+import * as dbMod from '../server/db';
+import { withOrgScope } from '../server/db/orgScope';
+import * as schema from '../server/db/schema';
+import {
+  checkDualApprovalForSend,
+  getLatestInvoiceEditorUserId,
+  mergeDualApprovalMetadata,
+  parseDualApprovalPolicy,
+} from '../server/dualApproval';
+import * as emailMod from '../server/email';
+import { setResendClientForTests } from '../server/email';
+import { ApiError } from '../server/http';
+import {
+  buildOrgInboundAddress,
+  handleArInboundEmailReply,
+  parseInboundRoutingAddress,
+} from '../server/inboundRouting';
+import { matchDepositsToOpenInvoices } from '../server/paymentMatcher';
+import { resetRateLimitStoreForTests } from '../server/rateLimit';
+import { serializeInvoice } from '../server/serializers';
+import * as sessionMod from '../server/session';
+import * as storageMod from '../server/storage';
+import { buildWorkspaceTaxSummary } from '../server/taxSummary';
+import { convertTimeEntriesToInvoice } from '../server/timeTracking';
+import { DEFAULT_BUSINESS_PROFILE } from '../storage';
+import { buildXRechnungXml } from '../xrechnung';
+import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
+
+function jsonReq(url: string, method: string, body?: unknown) {
+  return new Request(url, {
+    method,
+    headers: {
+      origin: 'http://localhost:3000',
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+function mockOrgSession(
+  handle: TestDbHandle,
+  ws: Awaited<ReturnType<typeof seedWorkspace>>,
+  plan: 'free' | 'pro' | 'business' = 'pro',
+  overrides?: {
+    user?: Partial<typeof ws.user>;
+    organization?: Partial<typeof ws.organization>;
+    role?: typeof ws.role;
+  }
+) {
+  const user = { ...ws.user, emailVerified: true, ...overrides?.user };
+  const organization = { ...ws.organization, plan, ...overrides?.organization };
+  const role = overrides?.role ?? ws.role;
+  return vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue({
+    user,
+    organization,
+    role,
+    effectivePlan: plan,
+    scoped: withOrgScope(organization.id, handle.db),
+  } as Awaited<ReturnType<typeof sessionMod.requireOrgContext>>);
+}
+
+describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
+  let handle: TestDbHandle | null = null;
+  const savedEnv = { ...process.env };
+
+  beforeEach(() => {
+    resetRateLimitStoreForTests();
+    setResendClientForTests(null);
+    setBillingProviderForTests(null);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    setResendClientForTests(null);
+    setBillingProviderForTests(null);
+    resetRateLimitStoreForTests();
+    for (const k of Object.keys(process.env)) {
+      if (!(k in savedEnv)) delete process.env[k];
+    }
+    Object.assign(process.env, savedEnv);
+    if (handle) {
+      await handle.close();
+      handle = null;
+    }
+  });
+
+  it('Change Orders: inherits inclusive taxMode + secondaryTaxRate, preserves 3-decimal KWD, and supersedes prior pending draft', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'KWD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const [sourceInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceNumber: 'INV-KWD-1',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'KWD',
+        currencySymbol: 'KD',
+        taxMode: 'inclusive',
+        taxRateBps: 500,
+        taxRatePpm: 50_000,
+        subtotalMu: 100_000,
+        taxTotalMu: 5_000,
+        grandTotalMu: 105_000,
+        balanceDueMu: 105_000,
+        issuerSnapshot: {
+          name: 'Kuwait Studio',
+          ownerName: '',
+          email: '',
+          phone: '',
+          website: '',
+          address: '',
+          secondaryTaxRate: 2,
+          secondaryTaxLabel: 'Local Fee',
+        },
+        clientSnapshot: { name: 'Gulf Corp', email: 'gulf@corp.test', address: 'Kuwait City' },
+      })
+      .returning();
+
+    const firstRes = await INVOICE_CHANGE_ORDER_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${sourceInv.id}/change-order`, 'POST', {
+        scopeText: '10 hours of Extra consulting at 12.50/hr',
+        allowDeterministicFallback: true,
+      }),
+      { params: Promise.resolve({ id: sourceInv.id }) }
+    );
+    expect(firstRes.status).toBe(201);
+    const firstBody = await firstRes.json();
+    const firstPreview = firstBody.draft.computedPreviewJson;
+    expect(firstPreview.currencyCode).toBe('KWD');
+    expect(firstPreview.taxMode).toBe('inclusive');
+    expect(firstPreview.secondaryTaxRate).toBe(2);
+    expect(firstPreview.secondaryTaxLabel).toBe('Local Fee');
+    expect(firstPreview.grandTotalMu).toBe(125_000); // 10 * 12.500 KWD = 125.000 KWD = 125,000 fils
+    expect(firstPreview.secondaryTaxTotalMu).toBeGreaterThan(0);
+
+    // Re-submit with supersedeDraftId -> marks first pending draft rejected + writes audit log
+    const secondRes = await INVOICE_CHANGE_ORDER_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${sourceInv.id}/change-order`, 'POST', {
+        scopeText: '4 hours of Updated consulting at 15.00/hr',
+        allowDeterministicFallback: true,
+        supersedeDraftId: firstBody.draft.id,
+      }),
+      { params: Promise.resolve({ id: sourceInv.id }) }
+    );
+    expect(secondRes.status).toBe(201);
+    const secondBody = await secondRes.json();
+    expect(secondBody.draft.id).not.toBe(firstBody.draft.id);
+
+    const [priorDraft] = await handle.db
+      .select()
+      .from(schema.inboundDrafts)
+      .where(eq(schema.inboundDrafts.id, firstBody.draft.id));
+    expect(priorDraft.reviewStatus).toBe('rejected');
+
+    const auditRows = await handle.db
+      .select()
+      .from(schema.auditLogs)
+      .where(eq(schema.auditLogs.action, 'autopilot.change_order_superseded'));
+    expect(auditRows.length).toBe(1);
+    expect(auditRows[0].entityId).toBe(firstBody.draft.id);
+  });
+
+  it('approve/route.ts: preserves quantity: 0 line items and blocks queueSendWithCancelWindow up front on Dual Approval', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'business', defaultCurrency: 'USD' });
+    const policyMeta = mergeDualApprovalMetadata(null, {
+      enabled: true,
+      thresholdMu: 10_000, // $100
+      requireDifferentApprover: true,
+      currencyCode: 'USD',
+    });
+    await handle.db
+      .update(schema.organization)
+      .set({ metadata: policyMeta })
+      .where(eq(schema.organization.id, ws.organization.id));
+
+    mockOrgSession(handle, ws, 'business', {
+      organization: { metadata: policyMeta },
+    });
+
+    const [qtyZeroDraft] = await handle.db
+      .insert(schema.inboundDrafts)
+      .values({
+        organizationId: ws.organization.id,
+        sourceChannel: 'paste',
+        fromAddress: ws.user.email,
+        subject: 'Zero-qty retainer line',
+        senderAuthStatus: 'pass',
+        rawSanitizedText: 'Placeholder item qty 0',
+        extractedJson: {
+          currencyCode: 'USD',
+          clientName: 'Acme Zero',
+          clientEmail: 'acme@zero.test',
+          lineItems: [
+            { description: 'Optional Phase', quantity: 0, unitType: 'unit', unitPrice: 500, taxable: false },
+          ],
+        },
+        computedPreviewJson: {
+          currencyCode: 'USD',
+          taxRatePercent: 0,
+          lineItems: [
+            { id: '1', description: 'Optional Phase', quantity: 0, unitType: 'unit', unitPrice: 500, discount: 0, taxable: false },
+          ],
+          subtotalMu: 0,
+          taxTotalMu: 0,
+          grandTotalMu: 0,
+        },
+        reviewStatus: 'pending',
+      })
+      .returning();
+
+    const zeroApproveRes = await DRAFT_APPROVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/drafts/${qtyZeroDraft.id}/approve`, 'POST', {}),
+      { params: Promise.resolve({ id: qtyZeroDraft.id }) }
+    );
+    expect(zeroApproveRes.status).toBe(201);
+    const zeroApproved = await zeroApproveRes.json();
+    expect(zeroApproved.invoice.lineItems[0].quantity).toBe(0);
+    expect(zeroApproved.invoice.grandTotal).toBe(0);
+
+    // Above-threshold draft with queueSendWithCancelWindow=true fails up front with dual_approval_required
+    const [dualDraft] = await handle.db
+      .insert(schema.inboundDrafts)
+      .values({
+        organizationId: ws.organization.id,
+        sourceChannel: 'paste',
+        fromAddress: ws.user.email,
+        subject: 'High value draft',
+        senderAuthStatus: 'pass',
+        rawSanitizedText: 'Big project $500',
+        extractedJson: {
+          currencyCode: 'USD',
+          clientName: 'Big Client',
+          clientEmail: 'big@client.test',
+          lineItems: [
+            { description: 'Build', quantity: 1, unitType: 'item', unitPrice: 500, taxable: false },
+          ],
+        },
+        computedPreviewJson: {
+          currencyCode: 'USD',
+          taxRatePercent: 0,
+          lineItems: [
+            { id: '1', description: 'Build', quantity: 1, unitType: 'item', unitPrice: 500, discount: 0, taxable: false },
+          ],
+          subtotalMu: 50_000,
+          taxTotalMu: 0,
+          grandTotalMu: 50_000,
+        },
+        reviewStatus: 'pending',
+      })
+      .returning();
+
+    const blockedRes = await DRAFT_APPROVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/drafts/${dualDraft.id}/approve`, 'POST', {
+        queueSendWithCancelWindow: true,
+        sendToEmail: 'big@client.test',
+      }),
+      { params: Promise.resolve({ id: dualDraft.id }) }
+    );
+    expect(blockedRes.status).toBe(403);
+    const blockedBody = await blockedRes.json();
+    expect(blockedBody.error).toBe('dual_approval_required');
+
+    // Rolled back cleanly: no invoice or autopilot job created
+    const [stillPending] = await handle.db
+      .select()
+      .from(schema.inboundDrafts)
+      .where(eq(schema.inboundDrafts.id, dualDraft.id));
+    expect(stillPending.reviewStatus).toBe('pending');
+    const jobs = await handle.db.select().from(schema.autopilotJobs);
+    expect(jobs.length).toBe(0);
+  });
+
+  it('inboundRouting.ts boundary match (INV-10 vs INV-100) and paymentMatcher.ts Pass 2 non-overlapping allocations', async () => {
+    handle = await createTestDb();
+    process.env.INBOUND_ROUTING_SECRET = 'test_inbound_routing_secret_1234';
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'Boundary Client',
+        email: 'ap@boundary.test',
+        address: '1 Boundary Rd',
+      })
+      .returning();
+
+    const [inv10] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-10',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 50_000,
+        taxTotalMu: 0,
+        grandTotalMu: 50_000,
+        balanceDueMu: 50_000,
+        reminderEnabled: true,
+        clientSnapshot: { name: 'Boundary Client', email: 'ap@boundary.test', address: '1 Boundary Rd' },
+      })
+      .returning();
+
+    const [inv100] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-100',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-02',
+        dueDate: '2026-06-16',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 80_000,
+        taxTotalMu: 0,
+        grandTotalMu: 80_000,
+        balanceDueMu: 80_000,
+        reminderEnabled: true,
+        clientSnapshot: { name: 'Boundary Client', email: 'ap@boundary.test', address: '1 Boundary Rd' },
+      })
+      .returning();
+
+    await handle.db
+      .update(schema.organization)
+      .set({ inboundAddressSlug: ws.organization.slug })
+      .where(eq(schema.organization.id, ws.organization.id));
+
+    const toAddress = buildOrgInboundAddress('ar', ws.organization.slug);
+    const routing = parseInboundRoutingAddress([toAddress]);
+    expect(routing).not.toBeNull();
+
+    const inboundRes = await handleArInboundEmailReply(handle.db, {
+      routing: routing!,
+      emailId: 'inbound_boundary_1',
+      from: 'Boundary Client <ap@boundary.test>',
+      subject: 'Re: Question regarding INV-100',
+      text: 'Can you confirm the PO on INV-100?',
+      headers: { 'Authentication-Results': 'mx.example.com; dkim=pass; spf=pass; dmarc=pass' },
+    });
+    expect(inboundRes.handled).toBe(true);
+
+    const [afterInv10] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv10.id));
+    const [afterInv100] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv100.id));
+    expect(afterInv10.reminderEnabled).toBe(true); // INV-10 NOT matched by substring of INV-100
+    expect(afterInv100.reminderEnabled).toBe(false);
+
+    // paymentMatcher Pass 2: two partial deposits for the same invoice do not over-allocate remaining balance
+    const matchRes = matchDepositsToOpenInvoices(
+      [
+        {
+          fingerprint: 'fp-1',
+          dateIso: '2026-06-10',
+          amountMu: 30_000,
+          currencyCode: 'USD',
+          description: 'ACH INV-10 partial 1',
+          reference: 'ACH-1',
+          method: 'ach',
+          payerHint: null,
+          invoiceHints: ['INV-10'],
+        },
+        {
+          fingerprint: 'fp-2',
+          dateIso: '2026-06-11',
+          amountMu: 30_000,
+          currencyCode: 'USD',
+          description: 'ACH INV-10 partial 2',
+          reference: 'ACH-2',
+          method: 'ach',
+          payerHint: null,
+          invoiceHints: ['INV-10'],
+        },
+        {
+          fingerprint: 'fp-3',
+          dateIso: '2026-06-12',
+          amountMu: 20_000,
+          currencyCode: 'USD',
+          description: 'ACH INV-10 final 200',
+          reference: 'ACH-3',
+          method: 'ach',
+          payerHint: null,
+          invoiceHints: ['INV-10'],
+        },
+      ],
+      [
+        {
+          id: inv10.id,
+          invoiceNumber: 'INV-10',
+          status: 'Sent',
+          issueDate: '2026-06-01',
+          dueDate: '2026-06-15',
+          currencyCode: 'USD',
+          balanceDueMu: 50_000,
+          clientId: client.id,
+          clientName: 'Boundary Client',
+          clientCompany: '',
+          clientEmail: 'ap@boundary.test',
+        },
+      ],
+      new Set<string>()
+    );
+
+    expect(matchRes[0].bucket).toBe('split_or_partial');
+    expect(matchRes[0].allocations.map((a) => a.invoiceId)).toEqual([inv10.id]);
+    // Remaining on INV-10 is 20,000, so dep-2 (30,000 > 20,000) must NOT match INV-10, while dep-3 (20,000 <= 20,000) CAN match
+    expect(matchRes[1].bucket).toBe('unmatched');
+    expect(matchRes[2].bucket).toBe('split_or_partial');
+    expect(matchRes[2].allocations.map((a) => a.invoiceId)).toEqual([inv10.id]);
+  });
+
+  it('Client Hub: undo for ar.payment_sent_snooze & ar.client_hub_snooze, resolve preserves sibling payment-sent snooze, no snooze shortening, and 200-char senderName', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const token = 'hub_tok_regression_1234567890';
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'Hub Co',
+        email: 'ap@hubco.test',
+        address: '10 Hub Way',
+        statementToken: token,
+      })
+      .returning();
+
+    const [inv1] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-H1',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 40_000,
+        taxTotalMu: 0,
+        grandTotalMu: 40_000,
+        balanceDueMu: 40_000,
+        reminderEnabled: true,
+        reminderSnoozedUntil: '2099-12-31',
+        clientSnapshot: { name: 'Hub Co', email: 'ap@hubco.test', address: '10 Hub Way' },
+      })
+      .returning();
+
+    const [inv2] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-H2',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 60_000,
+        taxTotalMu: 0,
+        grandTotalMu: 60_000,
+        balanceDueMu: 60_000,
+        reminderEnabled: true,
+        clientSnapshot: { name: 'Hub Co', email: 'ap@hubco.test', address: '10 Hub Way' },
+      })
+      .returning();
+
+    const longName = 'A'.repeat(200);
+    // 1. 200-char senderName accepted + does NOT shorten inv1's 2099-12-31 snooze
+    const msgRes = await CLIENT_HUB_MESSAGE_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/message`, 'POST', {
+        senderName: longName,
+        senderEmail: 'ap@hubco.test',
+        topic: 'question',
+        message: 'Checking INV-H1 PO.',
+        invoiceId: inv1.id,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(msgRes.status).toBe(200);
+
+    const [inv1AfterMsg] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv1.id));
+    expect(inv1AfterMsg.reminderSnoozedUntil).toBe('2099-12-31');
+
+    // 2. Payment-sent on inv2 with 200-char senderName creates sibling snoozed thread
+    const signed = signStatementAction(token, 'payment_sent');
+    const [exp, sig] = signed.split('.');
+    const paidRes = await CLIENT_HUB_PAYMENT_SENT_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/payment-sent`, 'POST', {
+        senderName: longName,
+        senderEmail: 'ap@hubco.test',
+        method: 'bank_transfer',
+        invoiceId: inv2.id,
+        sig,
+        exp,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(paidRes.status).toBe(200);
+
+    // 3. Resolving inv1's client_hub_message thread preserves inv2's sibling payment-sent snooze
+    const threads = await handle.db.select().from(schema.arInboxThreads);
+    const msgThread = threads.find((t) => t.invoiceId === inv1.id);
+    const payThread = threads.find((t) => t.invoiceId === inv2.id);
+    expect(msgThread).toBeDefined();
+    expect(payThread).toBeDefined();
+
+    const resolveMsgRes = await INBOX_RESOLVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/inbox/${msgThread!.id}/resolve`, 'POST', {
+        status: 'resolved',
+        resumeReminders: true,
+      }),
+      { params: Promise.resolve({ id: msgThread!.id }) }
+    );
+    expect(resolveMsgRes.status).toBe(200);
+
+    const [inv1AfterResolve] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv1.id));
+    const [inv2AfterResolve] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv2.id));
+    expect(inv1AfterResolve.reminderSnoozedUntil).toBeNull();
+    expect(inv2AfterResolve.reminderSnoozedUntil).not.toBeNull();
+
+    // 4. Undo ar.payment_sent_snooze resolves payThread & clears inv2 snooze;
+    //    and a fresh client_hub_message snooze can be undone via ar.client_hub_snooze
+    const actions = await handle.db.select().from(schema.agentActions);
+    const payAction = actions.find((a) => a.actionType === 'ar.payment_sent_snooze');
+    expect(payAction).toBeDefined();
+
+    const undoPayRes = await AUTOPILOT_UNDO_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/actions/${payAction!.id}/undo`, 'POST', {}),
+      { params: Promise.resolve({ id: payAction!.id }) }
+    );
+    expect(undoPayRes.status).toBe(200);
+    const undoPayBody = await undoPayRes.json();
+    expect(undoPayBody.undone).toBe(true);
+
+    const [inv2AfterUndo] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv2.id));
+    expect(inv2AfterUndo.reminderSnoozedUntil).toBeNull();
+
+    // Create a fresh client_hub_message snooze on inv1 and undo it directly via ar.client_hub_snooze
+    const msg2Res = await CLIENT_HUB_MESSAGE_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/message`, 'POST', {
+        senderName: longName,
+        senderEmail: 'ap@hubco.test',
+        topic: 'w9',
+        message: 'Need W-9 form for INV-H1.',
+        invoiceId: inv1.id,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(msg2Res.status).toBe(200);
+    const freshActions = await handle.db
+      .select()
+      .from(schema.agentActions)
+      .orderBy(desc(schema.agentActions.createdAt));
+    const hubAction = freshActions.find(
+      (a) => a.actionType === 'ar.client_hub_snooze' && a.status === 'executed'
+    );
+    expect(hubAction).toBeDefined();
+
+    const undoHubRes = await AUTOPILOT_UNDO_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/actions/${hubAction!.id}/undo`, 'POST', {}),
+      { params: Promise.resolve({ id: hubAction!.id }) }
+    );
+    expect(undoHubRes.status).toBe(200);
+    const undoHubBody = await undoHubRes.json();
+    expect(undoHubBody.undone).toBe(true);
+    const [inv1AfterUndo] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv1.id));
+    expect(inv1AfterUndo.reminderSnoozedUntil).toBeNull();
+  });
+
+  it('Batch Draft PDF renders Sent status, PUT status/Paid by Approver avoids self-taint, and send-email/share-event return dual_approval_required', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, {
+      email: 'creator@biz.test',
+      plan: 'business',
+      defaultCurrency: 'USD',
+    });
+
+    const policyMeta = mergeDualApprovalMetadata(null, {
+      enabled: true,
+      thresholdMu: 100_000, // $1,000
+      requireDifferentApprover: true,
+      currencyCode: 'USD',
+    });
+    await handle.db
+      .update(schema.organization)
+      .set({ metadata: policyMeta })
+      .where(eq(schema.organization.id, ws.organization.id));
+
+    const approverId = `usr_approver_${randomUUID().slice(0, 8)}`;
+    await handle.db.insert(schema.user).values({
+      id: approverId,
+      name: 'Approver User',
+      email: 'approver@biz.test',
+      emailVerified: true,
+    });
+    await handle.db.insert(schema.member).values({
+      id: `mem_approver_${randomUUID().slice(0, 8)}`,
+      organizationId: ws.organization.id,
+      userId: approverId,
+      role: 'admin',
+    });
+
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'Enterprise Client',
+        email: 'ap@ent.test',
+        address: '100 Ent Ave',
+        statementToken: 'stmt_ent_1234567890abcdef',
+      })
+      .returning();
+
+    mockOrgSession(handle, ws, 'business', {
+      organization: { metadata: policyMeta },
+    });
+
+    const basePayload = {
+      invoiceNumber: 'INV-DUAL-1',
+      status: 'Draft',
+      date: '2026-06-01',
+      dueDate: '2026-06-15',
+      currencyCode: 'USD',
+      currencySymbol: '$',
+      taxRate: 0,
+      invoiceDiscountType: 'flat',
+      invoiceDiscountValue: 0,
+      shippingFee: 0,
+      amountPaid: 0,
+      clientId: client.id,
+      clientName: 'Enterprise Client',
+      clientEmail: 'ap@ent.test',
+      clientAddress: '100 Ent Ave',
+      lineItems: [
+        {
+          description: 'Enterprise License',
+          quantity: 1,
+          unitType: 'item',
+          unitPrice: 2000,
+          discount: 0,
+          taxable: false,
+        },
+      ],
+    };
+    const createDualRes = await INVOICES_POST(
+      jsonReq('http://localhost:3000/api/v1/invoices', 'POST', basePayload)
+    );
+    expect(createDualRes.status).toBe(201);
+    const { invoice: unapprovedInv } = await createDualRes.json();
+
+    // 1. send-email & share-event return dual_approval_required error code when unapproved
+    const sendErrRes = await INVOICE_SEND_EMAIL_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${unapprovedInv.id}/send-email`, 'POST', {
+        to: 'ap@ent.test',
+      }),
+      { params: Promise.resolve({ id: unapprovedInv.id }) }
+    );
+    expect(sendErrRes.status).toBe(403);
+    expect((await sendErrRes.json()).error).toBe('dual_approval_required');
+
+    const shareErrRes = await INVOICE_SHARE_EVENT_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${unapprovedInv.id}/share-event`, 'POST', {
+        channel: 'link',
+      }),
+      { params: Promise.resolve({ id: unapprovedInv.id }) }
+    );
+    expect(shareErrRes.status).toBe(403);
+    expect((await shareErrRes.json()).error).toBe('dual_approval_required');
+
+    // 2. Approver approves invoice, then executes PUT status='Sent' (and later Paid) without self-tainting
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver@biz.test', name: 'Approver User' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+
+    const approveRes = await INVOICE_APPROVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${unapprovedInv.id}/approve`, 'POST', {
+        note: 'Verified',
+      }),
+      { params: Promise.resolve({ id: unapprovedInv.id }) }
+    );
+    expect(approveRes.status).toBe(200);
+
+    const putSentRes = await INVOICE_PUT(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${unapprovedInv.id}`, 'PUT', {
+        ...basePayload,
+        status: 'Sent',
+      }),
+      { params: Promise.resolve({ id: unapprovedInv.id }) }
+    );
+    expect(putSentRes.status).toBe(200);
+
+    const putPaidRes = await INVOICE_PUT(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${unapprovedInv.id}`, 'PUT', {
+        ...basePayload,
+        status: 'Paid',
+        amountPaid: 2000,
+      }),
+      { params: Promise.resolve({ id: unapprovedInv.id }) }
+    );
+    expect(putPaidRes.status).toBe(200);
+
+    const latestEditorId = await getLatestInvoiceEditorUserId(
+      handle.db,
+      ws.organization.id,
+      unapprovedInv.id
+    );
+    expect(latestEditorId).toBeNull(); // Approver status/Paid PUTs did NOT taint Dual Approval
+
+    expect(
+      isNonMaterialStatusOrPaymentAuditRow({
+        action: 'invoice.updated',
+        diffJson: {
+          previousStatus: 'Sent',
+          nextStatus: 'Paid',
+          previousAmountPaidMu: 0,
+          nextAmountPaidMu: 200_000,
+          previousGrandTotalMu: 200_000,
+          nextGrandTotalMu: 200_000,
+        },
+      })
+    ).toBe(true);
+
+    // 3. batch/route.ts renders Draft PDF with status 'Sent' and forwards clientHubUrl
+    const [batchDraftInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-BATCH-DRAFT',
+        publicToken: randomUUID(),
+        status: 'Draft',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 5_000,
+        taxTotalMu: 0,
+        grandTotalMu: 5_000,
+        balanceDueMu: 5_000,
+        clientSnapshot: { name: 'Enterprise Client', email: 'ap@ent.test', address: '100 Ent Ave' },
+      })
+      .returning();
+
+    mockOrgSession(handle, ws, 'business', {
+      organization: { metadata: policyMeta },
+    });
+
+    const renderSpy = vi
+      .spyOn(pdfRenderMod, 'renderInvoicePdf')
+      .mockResolvedValue(Buffer.from('%PDF-1.4 mock'));
+    const sendSpy = vi
+      .spyOn(emailMod, 'sendInvoiceEmail')
+      .mockResolvedValue({ id: 're_batch_1' });
+
+    const batchRes = await INVOICES_BATCH_POST(
+      jsonReq('http://localhost:3000/api/v1/invoices/batch', 'POST', {
+        action: 'send',
+        invoiceIds: [batchDraftInv.id],
+      })
+    );
+    expect(batchRes.status).toBe(200);
+    const batchBody = await batchRes.json();
+    expect(batchBody.succeeded).toEqual([batchDraftInv.id]);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+    expect(renderSpy.mock.calls[0][0].status).toBe('Sent');
+    expect(sendSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientHubUrl: expect.stringContaining('/s/stmt_ent_1234567890abcdef'),
+      })
+    );
+
+    // Ensure checkDualApprovalForSend recognizes non-tainted approval
+    const dualPolicy = parseDualApprovalPolicy(policyMeta);
+    const approvalsMap = await getLatestInvoiceApprovals(
+      handle.db,
+      ws.organization.id,
+      [unapprovedInv.id]
+    );
+    const [updatedDualInv] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, unapprovedInv.id));
+    const lines = await handle.db
+      .select()
+      .from(schema.invoiceLineItems)
+      .where(eq(schema.invoiceLineItems.invoiceId, unapprovedInv.id));
+    const dualCheck = checkDualApprovalForSend({
+      policy: dualPolicy,
+      invoice: updatedDualInv,
+      defaultCurrencyCode: 'USD',
+      lineItems: lines,
+      latestApproval: approvalsMap.get(unapprovedInv.id),
+      lastEditorUserId: latestEditorId,
+    });
+    expect(dualCheck.ok).toBe(true);
+  });
+
+  it('Credits (?invoiceId= filter + Draft/quote/estimate guards), Time Tracking (by_project qty & defaultPaymentInstructions), and Expense receipt DELETE audit log', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    await handle.db
+      .update(schema.businessProfiles)
+      .set({
+        defaultNotes: 'Thank you for your prompt business.',
+        defaultPaymentInstructions: 'ACH Routing 111000025',
+      })
+      .where(eq(schema.businessProfiles.organizationId, ws.organization.id));
+
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'Time Client',
+        email: 'time@client.test',
+        address: '123 Time St',
+      })
+      .returning();
+
+    const [sentInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-CN-1',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 100_000,
+        taxTotalMu: 0,
+        grandTotalMu: 100_000,
+        balanceDueMu: 100_000,
+        clientSnapshot: { name: 'Time Client', address: '123 Time St' },
+      })
+      .returning();
+
+    const [otherInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-CN-2',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 50_000,
+        taxTotalMu: 0,
+        grandTotalMu: 50_000,
+        balanceDueMu: 50_000,
+        clientSnapshot: { name: 'Time Client', address: '123 Time St' },
+      })
+      .returning();
+
+    const [draftInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-DRAFT-1',
+        publicToken: randomUUID(),
+        status: 'Draft',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 30_000,
+        taxTotalMu: 0,
+        grandTotalMu: 30_000,
+        balanceDueMu: 30_000,
+        clientSnapshot: { name: 'Time Client', address: '123 Time St' },
+      })
+      .returning();
+
+    const [quoteInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'QT-1',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 30_000,
+        taxTotalMu: 0,
+        grandTotalMu: 30_000,
+        balanceDueMu: 30_000,
+        issuerSnapshot: {
+          name: 'Studio',
+          ownerName: '',
+          email: '',
+          phone: '',
+          website: '',
+          address: '',
+          documentType: 'quote',
+        },
+        clientSnapshot: { name: 'Time Client', address: '123 Time St' },
+      })
+      .returning();
+
+    // Blocking credits on Draft (409) & quote (400)
+    const draftCreditRes = await INVOICE_CREDITS_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${draftInv.id}/credits`, 'POST', {
+        amount: 50,
+        reason: 'Discount',
+      }),
+      { params: Promise.resolve({ id: draftInv.id }) }
+    );
+    expect(draftCreditRes.status).toBe(409);
+
+    const quoteCreditRes = await INVOICE_CREDITS_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${quoteInv.id}/credits`, 'POST', {
+        amount: 50,
+        reason: 'Discount',
+      }),
+      { params: Promise.resolve({ id: quoteInv.id }) }
+    );
+    expect(quoteCreditRes.status).toBe(400);
+
+    // Issue credits on sentInv and otherInv, then verify GET /api/v1/credits?invoiceId=
+    const c1 = await INVOICE_CREDITS_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${sentInv.id}/credits`, 'POST', {
+        amount: 25,
+        reason: 'Credit 1',
+      }),
+      { params: Promise.resolve({ id: sentInv.id }) }
+    );
+    expect(c1.status).toBe(201);
+
+    const c2 = await INVOICE_CREDITS_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${otherInv.id}/credits`, 'POST', {
+        amount: 10,
+        reason: 'Credit 2',
+      }),
+      { params: Promise.resolve({ id: otherInv.id }) }
+    );
+    expect(c2.status).toBe(201);
+
+    const filteredRes = await CREDITS_GET(
+      new Request(`http://localhost:3000/api/v1/credits?invoiceId=${sentInv.id}`)
+    );
+    expect(filteredRes.status).toBe(200);
+    const filteredBody = await filteredRes.json();
+    expect(filteredBody.credits).toHaveLength(1);
+    expect(filteredBody.credits[0].invoiceId).toBe(sentInv.id);
+
+    // convertTimeEntriesToInvoice: 10 min + 10 min = 20 min = 0.333 hrs (333 milli), NOT 167+167=334 milli
+    // Also defaultPaymentInstructions mapped cleanly to paymentInstructions (not defaultNotes)
+    const [t1, t2] = await handle.db
+      .insert(schema.timeEntries)
+      .values([
+        {
+          organizationId: ws.organization.id,
+          createdByUserId: ws.user.id,
+          clientId: client.id,
+          projectName: 'Sprint A',
+          description: 'Part 1',
+          entryDate: '2026-06-05',
+          durationMinutes: 10,
+          hourlyRateMu: 10_000,
+          currencyCode: 'USD',
+          isBillable: true,
+        },
+        {
+          organizationId: ws.organization.id,
+          createdByUserId: ws.user.id,
+          clientId: client.id,
+          projectName: 'Sprint A',
+          description: 'Part 2',
+          entryDate: '2026-06-06',
+          durationMinutes: 10,
+          hourlyRateMu: 10_000,
+          currencyCode: 'USD',
+          isBillable: true,
+        },
+      ])
+      .returning();
+
+    const ctx = await sessionMod.requireOrgContext(new Request('http://localhost:3000'));
+    const conv = await convertTimeEntriesToInvoice(
+      handle.db,
+      ctx,
+      [t1.id, t2.id],
+      'by_project'
+    );
+    const [convInv] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, conv.invoiceId));
+    const convLines = await handle.db
+      .select()
+      .from(schema.invoiceLineItems)
+      .where(eq(schema.invoiceLineItems.invoiceId, conv.invoiceId));
+    expect(convLines[0].quantityMilli).toBe(333);
+    expect(convInv.paymentInstructions).toBe('ACH Routing 111000025');
+    expect(convInv.notes).toContain('Thank you for your prompt business.');
+
+    // DELETE /api/v1/expenses/[id]/receipt writes expense.receipt_deleted audit log
+    vi.spyOn(storageMod, 'getObjectStorage').mockReturnValue({
+      put: vi.fn(),
+      get: vi.fn(),
+      delete: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ReturnType<typeof storageMod.getObjectStorage>);
+
+    const [expense] = await handle.db
+      .insert(schema.expenses)
+      .values({
+        organizationId: ws.organization.id,
+        createdByUserId: ws.user.id,
+        vendor: 'AWS',
+        description: 'Cloud hosting',
+        category: 'software',
+        expenseDate: '2026-06-10',
+        amountMu: 5_000,
+        currencyCode: 'USD',
+        receiptStorageKey: 'org/receipts/test.pdf',
+        receiptFileName: 'test.pdf',
+        receiptContentType: 'application/pdf',
+        receiptSizeBytes: 1024,
+      })
+      .returning();
+
+    const delReceiptRes = await EXPENSE_RECEIPT_DELETE(
+      jsonReq(`http://localhost:3000/api/v1/expenses/${expense.id}/receipt`, 'DELETE'),
+      { params: Promise.resolve({ id: expense.id }) }
+    );
+    expect(delReceiptRes.status).toBe(200);
+
+    const receiptAudits = await handle.db
+      .select()
+      .from(schema.auditLogs)
+      .where(
+        and(
+          eq(schema.auditLogs.action, 'expense.receipt_deleted'),
+          eq(schema.auditLogs.entityId, expense.id)
+        )
+      );
+    expect(receiptAudits).toHaveLength(1);
+    expect(receiptAudits[0].diffJson).toMatchObject({
+      fileName: 'test.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 1024,
+    });
+  });
+
+  it('Public/PDF/Export/XRechnung: lateFeeLineItemId exemption, Cancelled balanceDue=0 & hidden signature, Free PDF 503 forwarding, exportVolume.exceedsLimits, exports/pack 413, XRechnung S/Z subtotals', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    // 1. serializeInvoice emits lateFeeLineItemId for custom-labeled late fee exemption on ClassicTemplate (/i/[token]) & InvoiceDocument (PDF)
+    const customFeeLineId = randomUUID();
+    const [lfRow] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceNumber: 'INV-LF-CUSTOM',
+        publicToken: randomUUID(),
+        status: 'Overdue',
+        issueDate: '2026-05-01',
+        dueDate: '2026-05-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        discountType: 'percent',
+        discountValue: 10,
+        subtotalMu: 11_000,
+        discountTotalMu: 1_000, // 10% of $100 service only ($10 late fee exempt)
+        taxableSubtotalMu: 0,
+        taxTotalMu: 0,
+        grandTotalMu: 10_000,
+        balanceDueMu: 10_000,
+        issuerSnapshot: {
+          name: 'Studio',
+          ownerName: '',
+          email: '',
+          phone: '',
+          website: '',
+          address: '',
+          lateFeeAppliedAt: '2026-05-20T00:00:00.000Z',
+          lateFeeAmountMu: 1_000,
+          lateFeeLineItemId: customFeeLineId,
+          lateFeeRule: { enabled: true, mode: 'flat', value: 10, graceDays: 3, label: 'Admin Late Charge' },
+        },
+        clientSnapshot: { name: 'Client', address: '1 Main St' },
+      })
+      .returning();
+
+    const lfLines = await handle.db
+      .insert(schema.invoiceLineItems)
+      .values([
+        {
+          id: randomUUID(),
+          organizationId: ws.organization.id,
+          invoiceId: lfRow.id,
+          position: 0,
+          description: 'Design Work',
+          quantityMilli: 1000,
+          unitType: 'unit',
+          unitPriceMu: 10_000,
+          discountMu: 0,
+          taxable: false,
+        },
+        {
+          id: customFeeLineId,
+          organizationId: ws.organization.id,
+          invoiceId: lfRow.id,
+          position: 1,
+          description: 'Overdue Penalty (Custom Label)',
+          quantityMilli: 1000,
+          unitType: 'unit',
+          unitPriceMu: 1_000,
+          discountMu: 0,
+          taxable: false,
+        },
+      ])
+      .returning();
+
+    const serializedLf = serializeInvoice(lfRow, lfLines);
+    expect((serializedLf as typeof serializedLf & { lateFeeLineItemId?: string }).lateFeeLineItemId).toBe(
+      customFeeLineId
+    );
+    const tplHtml = renderToStaticMarkup(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(ClassicTemplate, {
+          invoice: serializedLf,
+          businessProfile: DEFAULT_BUSINESS_PROFILE,
+        })
+      )
+    );
+    // $100 - 10% ($10) + $10 exempt custom late fee = $100.00 (NOT $99.00)
+    expect(tplHtml).toContain('$100.00');
+    expect(tplHtml).not.toContain('$99.00');
+
+    // 2. Cancelled invoice: balanceDue === 0 and signature block hidden in InvoiceDocument
+    const cancelledTotals = calculateInvoiceTotals(
+      [{ id: '1', description: 'Work', quantity: 1, unitType: 'unit', unitPrice: 100, discount: 0, taxable: false }],
+      'flat',
+      0,
+      0,
+      0,
+      0,
+      'Cancelled',
+      'USD'
+    );
+    expect(cancelledTotals.balanceDue).toBe(0);
+
+    const cancelledInv = {
+      ...createBlankInvoice(DEFAULT_BUSINESS_PROFILE, 'INV-VOID-1'),
+      status: 'Cancelled' as const,
+      estimateApprovedAt: '2026-06-01T10:00:00.000Z',
+      estimateApprovedBy: 'Jane Doe',
+      agreementBody: 'Full Terms',
+      agreementAcceptedAt: '2026-06-01T10:00:00.000Z',
+      lineItems: [{ id: '1', description: 'Work', quantity: 1, unitType: 'unit' as const, unitPrice: 100, discount: 0, taxable: false }],
+    };
+    const voidMarkup = renderToStaticMarkup(
+      React.createElement(InvoiceDocument, {
+        invoice: cancelledInv,
+        profile: DEFAULT_BUSINESS_PROFILE,
+        totals: cancelledTotals,
+        templateStyle: 'classic',
+        currency: { code: 'USD', symbol: '$' },
+        watermark: false,
+        showLogo: false,
+      })
+    );
+    expect(voidMarkup).not.toContain('Approved &amp; Signed');
+
+    // 3. Free PDF 503 forwarding in /api/v1/invoices/[id]/pdf
+    mockOrgSession(handle, ws, 'free');
+    vi.spyOn(pdfRenderMod, 'renderInvoicePdf').mockRejectedValueOnce(
+      new ApiError(503, 'service_unavailable', 'Renderer overloaded')
+    );
+    const pdf503Res = await INVOICE_PDF_GET(
+      new Request(`http://localhost:3000/api/v1/invoices/${lfRow.id}/pdf`),
+      { params: Promise.resolve({ id: lfRow.id }) }
+    );
+    expect(pdf503Res.status).toBe(503);
+    expect((await pdf503Res.json()).error).toBe('service_unavailable');
+
+    // 4. exportVolume.exceedsLimits === true when partitionedParts.length > 1 (5,000 receipts + 1 invoice => 2 parts)
+    mockOrgSession(handle, ws, 'pro');
+    const [taxInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceNumber: 'INV-TAX-1',
+        publicToken: randomUUID(),
+        status: 'Paid',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 10_000,
+        taxTotalMu: 0,
+        grandTotalMu: 10_000,
+        amountPaidMu: 10_000,
+        balanceDueMu: 0,
+        clientSnapshot: { name: 'Tax Client', address: '1 Main St' },
+      })
+      .returning();
+
+    const receiptRows = Array.from({ length: 5000 }, (_, i) => ({
+      organizationId: ws.organization.id,
+      createdByUserId: ws.user.id,
+      vendor: `Vendor ${i}`,
+      description: 'Receipt',
+      category: 'other',
+      expenseDate: '2026-06-05',
+      amountMu: 100,
+      currencyCode: 'USD',
+      receiptStorageKey: `r/${i}.pdf`,
+      receiptFileName: `${i}.pdf`,
+      receiptContentType: 'application/pdf',
+      receiptSizeBytes: 10,
+    }));
+    for (let i = 0; i < receiptRows.length; i += 1000) {
+      await handle.db.insert(schema.expenses).values(receiptRows.slice(i, i + 1000));
+    }
+
+    const summary = await buildWorkspaceTaxSummary(handle.db, ws.organization.id, {
+      taxYear: '2026',
+      regime: 'calendar',
+    });
+    expect(summary.exportVolume.invoicePdfCount).toBe(2);
+    expect(summary.exportVolume.suggestedParts.length).toBe(2);
+    expect(summary.exportVolume.exceedsLimits).toBe(true);
+
+    // 5. exports/pack pdfLineRows overflow 413
+    const realSelect = handle.db.select.bind(handle.db);
+    vi.spyOn(dbMod, 'ensureDbReady').mockResolvedValue({
+      ...handle.db,
+      select: ((fields?: unknown) => {
+        if (fields === undefined) {
+          const qb = realSelect();
+          const realFrom = qb.from.bind(qb);
+          return {
+            ...qb,
+            from: (table: unknown) => {
+              if (table === schema.invoiceLineItems) {
+                return {
+                  where: () => ({
+                    orderBy: async () => new Array(250_001).fill({ id: 'li', invoiceId: taxInv.id }),
+                  }),
+                };
+              }
+              return realFrom(table as never);
+            },
+          };
+        }
+        return realSelect(fields as never);
+      }) as typeof handle.db.select,
+    } as typeof handle.db);
+
+    const pack413Res = await EXPORT_PACK_GET(
+      new Request('http://localhost:3000/api/v1/exports/pack?taxYear=2026&regime=calendar')
+    );
+    expect(pack413Res.status).toBe(413);
+    expect((await pack413Res.json()).error).toBe('payload_too_large');
+
+    // 6. XRechnung S/Z subtotal edge cases
+    const baseProfile = {
+      ...DEFAULT_BUSINESS_PROFILE,
+      name: 'DE Studio',
+      address: 'Friedrichstr. 1, 10117 Berlin, Germany',
+      taxId: 'DE123456789',
+      email: 'billing@destudio.de',
+    };
+    const zeroValueSWithShipping = {
+      ...createBlankInvoice(DEFAULT_BUSINESS_PROFILE, 'XR-S-0'),
+      currencyCode: 'EUR',
+      currencySymbol: '€',
+      taxRate: 19,
+      shippingFee: 10,
+      clientName: 'Kunde GmbH',
+      clientAddress: 'Hauptstr. 2, 80331 Munich, Germany',
+      lineItems: [
+        { id: 's1', description: 'Free Taxable Item', quantity: 1, unitType: 'unit' as const, unitPrice: 0, discount: 0, taxable: true },
+      ],
+    };
+    const xml1 = buildXRechnungXml(zeroValueSWithShipping, baseProfile);
+    expect(xml1).toContain('<cbc:ID>S</cbc:ID>');
+    expect(xml1).toContain('<cbc:ID>Z</cbc:ID>');
+
+    const mixedWithZeroNonTaxable = {
+      ...createBlankInvoice(DEFAULT_BUSINESS_PROFILE, 'XR-Z-0'),
+      currencyCode: 'EUR',
+      currencySymbol: '€',
+      taxRate: 19,
+      clientName: 'Kunde GmbH',
+      clientAddress: 'Hauptstr. 2, 80331 Munich, Germany',
+      lineItems: [
+        { id: 's1', description: 'Taxed Work', quantity: 1, unitType: 'unit' as const, unitPrice: 100, discount: 0, taxable: true },
+        { id: 'z1', description: 'Zero Non-Taxable', quantity: 1, unitType: 'unit' as const, unitPrice: 0, discount: 0, taxable: false },
+      ],
+    };
+    const xml2 = buildXRechnungXml(mixedWithZeroNonTaxable, baseProfile);
+    expect(xml2).toContain('<cbc:ID>S</cbc:ID>');
+    expect(xml2).toContain('<cbc:ID>Z</cbc:ID>');
+  });
+
+  it('Billing/Dodo: switching_to_alternative -> switched_service, past_due saveOffer.eligible=false, applySubscriptionSnapshot clears saveOfferCode on cancel, 12h anchor tolerance', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, {
+      plan: 'pro',
+      subscriptionStatus: 'past_due',
+      defaultCurrency: 'USD',
+    });
+
+    await handle.db
+      .update(schema.organization)
+      .set({
+        billingProvider: 'dodo',
+        billingCustomerId: 'cus_dodo_r1',
+        billingSubscriptionId: 'sub_dodo_r1',
+        billingInterval: 'month',
+        saveOfferCode: 'STAY50M',
+      })
+      .where(eq(schema.organization.id, ws.organization.id));
+
+    mockOrgSession(handle, ws, 'pro', {
+      organization: {
+        billingProvider: 'dodo',
+        billingCustomerId: 'cus_dodo_r1',
+        billingSubscriptionId: 'sub_dodo_r1',
+        billingInterval: 'month',
+        subscriptionStatus: 'past_due',
+        saveOfferCode: 'STAY50M',
+      },
+    });
+
+    // 1. workspace GET reports saveOffer.eligible === false when past_due
+    const wsRes = await WORKSPACE_GET(new Request('http://localhost:3000/api/v1/workspace'));
+    expect(wsRes.status).toBe(200);
+    const wsBody = await wsRes.json();
+    expect(wsBody.saveOffer.eligible).toBe(false);
+
+    // 2. /api/billing/cancel maps switching_to_alternative -> switched_service
+    const cancelSpy = vi.fn().mockResolvedValue({
+      provider: 'dodo',
+      organizationId: ws.organization.id,
+      customerId: 'cus_dodo_r1',
+      subscriptionId: 'sub_dodo_r1',
+      sourceSubscriptionId: 'sub_dodo_r1',
+      plan: 'pro',
+      subscriptionStatus: 'past_due',
+      billingInterval: 'month',
+      seatsPurchased: 1,
+      seatItemId: null,
+      currentPeriodEnd: new Date('2026-07-01T00:00:00.000Z'),
+      cancelAtPeriodEnd: true,
+    });
+    setBillingProviderForTests({
+      providerName: 'dodo',
+      isConfigured: () => true,
+      cancelSubscriptionAtPeriodEnd: cancelSpy,
+    } as never);
+
+    const cancelRes = await CANCEL_POST(
+      jsonReq('http://localhost:3000/api/billing/cancel', 'POST', {
+        action: 'cancel',
+        feedback: 'switching_to_alternative',
+      })
+    );
+    expect(cancelRes.status).toBe(200);
+    expect(cancelSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ feedback: 'switched_service' })
+    );
+
+    // 3. applySubscriptionSnapshot clears saveOfferCode when canceled
+    const [currentOrg] = await handle.db
+      .select()
+      .from(schema.organization)
+      .where(eq(schema.organization.id, ws.organization.id));
+    await applySubscriptionSnapshot(handle.db, currentOrg, {
+      provider: 'dodo',
+      organizationId: ws.organization.id,
+      customerId: 'cus_dodo_r1',
+      subscriptionId: null,
+      sourceSubscriptionId: 'sub_dodo_r1',
+      plan: 'free',
+      subscriptionStatus: 'canceled',
+      billingInterval: null,
+      seatsPurchased: 1,
+      seatItemId: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+    });
+
+    const [afterCancelOrg] = await handle.db
+      .select()
+      .from(schema.organization)
+      .where(eq(schema.organization.id, ws.organization.id));
+    expect(afterCancelOrg.saveOfferCode).toBeNull();
+    expect(afterCancelOrg.subscriptionStatus).toBe('canceled');
+
+    // 4. normalizeDodoSubscription 12h anchor tolerance: next_billing_date 6h after trial end stays trialing
+    const nowMs = Date.now();
+    const createdAt = new Date(nowMs - 86_400_000); // 1 day ago
+    const computedTrialEndMs = createdAt.getTime() + 7 * 86_400_000;
+    const nextBillingWithin12h = new Date(computedTrialEndMs + 6 * 3_600_000);
+    const nextBillingBeyond12h = new Date(computedTrialEndMs + 14 * 3_600_000);
+
+    const subWithin = normalizeDodoSubscription({
+      subscription_id: 'sub_anchor_1',
+      status: 'active',
+      created_at: createdAt.toISOString(),
+      next_billing_date: nextBillingWithin12h.toISOString(),
+      previous_billing_date: createdAt.toISOString(),
+      trial_period_days: 7,
+      payment_frequency_interval: 'Month',
+      product_id: 'prod_x',
+      quantity: 1,
+      recurring_pre_tax_amount: 1900,
+      currency: 'USD',
+      cancel_at_next_billing_date: false,
+      customer: { customer_id: 'cus_1', email: 'a@b.test', name: 'A' },
+      metadata: { organizationId: ws.organization.id, plan: 'pro', interval: 'month' },
+    } as never);
+    expect(subWithin.subscriptionStatus).toBe('trialing');
+
+    const subBeyond = normalizeDodoSubscription({
+      subscription_id: 'sub_anchor_2',
+      status: 'active',
+      created_at: createdAt.toISOString(),
+      next_billing_date: nextBillingBeyond12h.toISOString(),
+      previous_billing_date: createdAt.toISOString(),
+      trial_period_days: 7,
+      payment_frequency_interval: 'Month',
+      product_id: 'prod_x',
+      quantity: 1,
+      recurring_pre_tax_amount: 1900,
+      currency: 'USD',
+      cancel_at_next_billing_date: false,
+      customer: { customer_id: 'cus_1', email: 'a@b.test', name: 'A' },
+      metadata: { organizationId: ws.organization.id, plan: 'pro', interval: 'month' },
+    } as never);
+    expect(subBeyond.subscriptionStatus).toBe('active');
+  });
+});

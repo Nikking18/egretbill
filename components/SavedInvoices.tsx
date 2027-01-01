@@ -406,7 +406,8 @@ export function SavedInvoices({
     const da = planInfo.dualApproval;
     if (!da?.enabled) return false;
     if (inv.voidedAt || inv.status === 'Cancelled' || inv.status === 'Paid') return false;
-    if ((inv.documentType ?? 'invoice') !== 'invoice') return false;
+    const docType = inv.documentType ?? 'invoice';
+    if (docType === 'quote' || docType === 'estimate') return false;
     if (getInvoiceApproval(inv)) return false;
     if ((inv.grandTotal || 0) <= 0) return false;
     const cur = getInvoiceCurrency(inv, businessProfile);
@@ -731,10 +732,57 @@ export function SavedInvoices({
           : action === 'send'
             ? 'sent by email'
             : 'snoozed for 7 days';
-      setCsvNotice(
-        `Batch complete: ${okCount} ${actionLabel}${skipCount ? ` · ${skipCount} skipped` : ''}${failCount ? ` · ${failCount} failed` : ''}.`
-      );
-      setSelectedIds([]);
+      const summaryText = `Batch complete: ${okCount} ${actionLabel}${skipCount ? ` · ${skipCount} skipped` : ''}${failCount ? ` · ${failCount} failed` : ''}.`;
+
+      const formatReason = (reason: string) => {
+        switch (reason) {
+          case 'dual_approval_required':
+            return 'requires dual approval';
+          case 'daily_send_limit':
+            return 'daily email limit reached';
+          case 'missing_client_email':
+            return 'missing client email';
+          case 'voided_or_cancelled':
+            return 'voided or cancelled';
+          case 'email_unverified':
+            return 'Reply-To email unverified';
+          case 'sending_paused':
+            return 'email sending paused';
+          case 'not_found':
+            return 'not found';
+          default:
+            return reason.replace(/_/g, ' ');
+        }
+      };
+      const invNumById = new Map(invoices.map((i) => [i.id, i.invoiceNumber]));
+      const issueDetails = [
+        ...(data.failed ?? []).map((item) => {
+          const label = invNumById.get(item.id) || item.id.slice(0, 8);
+          return `#${label}: ${formatReason(item.reason)}`;
+        }),
+        ...(data.skipped ?? []).map((item) => {
+          const label = invNumById.get(item.id) || item.id.slice(0, 8);
+          return `#${label}: ${formatReason(item.reason)} (skipped)`;
+        }),
+      ];
+
+      if (okCount > 0) {
+        setCsvNotice(summaryText);
+        if (issueDetails.length > 0) {
+          setExportError({
+            message: `${issueDetails.slice(0, 4).join('; ')}${issueDetails.length > 4 ? ` (+${issueDetails.length - 4} more)` : ''}.`,
+          });
+        }
+      } else {
+        setExportError({
+          message: issueDetails.length > 0
+            ? `${summaryText} ${issueDetails.slice(0, 4).join('; ')}${issueDetails.length > 4 ? ` (+${issueDetails.length - 4} more)` : ''}.`
+            : summaryText,
+        });
+      }
+
+      const succeededSet = new Set(data.succeeded ?? []);
+      setSelectedIds((prev) => prev.filter((id) => !succeededSet.has(id)));
       await onRefreshInvoices?.();
     } catch (err) {
       setExportError({
@@ -1366,7 +1414,7 @@ export function SavedInvoices({
                             %)
                           </span>
                         )}
-                        {Boolean((inv as Invoice & { isChangeOrder?: boolean }).isChangeOrder) && (
+                        {Boolean(inv.isChangeOrder) && (
                           <span className="inline-flex items-center mt-1 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35]">
                             Change Order
                           </span>
@@ -1792,7 +1840,7 @@ export function SavedInvoices({
                           %)
                         </span>
                       )}
-                      {Boolean((inv as Invoice & { isChangeOrder?: boolean }).isChangeOrder) && (
+                      {Boolean(inv.isChangeOrder) && (
                         <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-[#EBF9E1] border border-[#B7E999] text-[#1A6E35]">
                           Change Order
                         </span>
