@@ -268,7 +268,7 @@ export async function POST(
         )
         .returning({ id: schema.invoices.id });
 
-      await writeAuditLog(
+      const auditRow = await writeAuditLog(
         {
           organizationId: bundle.organizationId,
           actorUserId: null,
@@ -290,6 +290,28 @@ export async function POST(
         },
         tx
       );
+
+      await tx.insert(schema.agentActions).values({
+        organizationId: bundle.organizationId,
+        actionType: 'ar.payment_sent_snooze',
+        entityType: 'ar_inbox_thread',
+        entityId: thread.id,
+        trustMode: 'deterministic',
+        reasoning: `Snoozed automated reminders on ${pausedRows.length} open invoice(s) until ${snoozeUntil} after client reported payment.`,
+        evidenceRefsJson: {
+          method: input.method,
+          selectedInvoiceId: input.invoiceId ?? null,
+          snoozedUntil: snoozeUntil,
+        },
+        undoPayloadJson: {
+          resumeInvoiceIds: targetInvoiceIds,
+          selectedInvoiceId: input.invoiceId ?? null,
+          threadId: thread.id,
+        },
+        auditLogId: auditRow.id,
+        status: 'executed',
+        createdAt: now,
+      });
 
       await tx.insert(schema.notifications).values({
         organizationId: bundle.organizationId,

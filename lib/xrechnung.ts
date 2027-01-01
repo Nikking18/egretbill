@@ -387,6 +387,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
           ? invoice.secondaryTaxRate
           : 0,
       taxInclusive: isTaxInclusive,
+      withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
       ratePpm: invoice.taxRatePpm,
     }
   );
@@ -410,16 +411,28 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const secondaryTaxTotal = totals.secondaryTaxTotal ?? 0;
   const combinedTaxTotal = roundAmount(totals.taxTotal + secondaryTaxTotal, currencyCode);
   const safeShipping = Math.max(0, roundAmount(invoice.shippingFee || 0, currencyCode));
+  const withholdingRateBps = invoice.withholdingRateBps ?? 0;
   const rawAmountPaid =
     typeof invoice.amountPaid === 'number' && Number.isFinite(invoice.amountPaid)
       ? invoice.amountPaid
       : 0;
-  const paidAmount =
-    invoice.status === 'Paid' &&
-    rawAmountPaid === 0 &&
-    (invoice.withholdingRateBps ?? 0) === 0
-      ? totals.grandTotal
-      : Math.min(totals.grandTotal, Math.max(0, roundAmount(rawAmountPaid, currencyCode)));
+  let paidAmount: number;
+  if (rawAmountPaid <= 0) {
+    paidAmount =
+      invoice.status === 'Paid' && withholdingRateBps === 0
+        ? totals.grandTotal
+        : 0;
+  } else if (withholdingRateBps > 0) {
+    paidAmount = Math.min(
+      totals.grandTotal,
+      Math.max(0, roundAmount(totals.grandTotal - totals.balanceDue, currencyCode))
+    );
+  } else {
+    paidAmount = Math.min(
+      totals.grandTotal,
+      Math.max(0, roundAmount(rawAmountPaid, currencyCode))
+    );
+  }
   const payableAmount = Math.max(0, roundAmount(totals.grandTotal - paidAmount, currencyCode));
 
   const invoiceNumber = invoice.invoiceNumber?.trim() || 'INV-0000';
@@ -433,7 +446,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const instructions = invoice.paymentInstructions || '';
   const iban = extractValidIban(instructions) || '';
   const hasValidIban = iban.length > 0;
-  const isSepa = hasValidIban;
+  const isSepa = hasValidIban && currencyCode === 'EUR';
 
   const notes: string[] = [];
   if (primaryCat.exemptionReason) notes.push(primaryCat.exemptionReason);

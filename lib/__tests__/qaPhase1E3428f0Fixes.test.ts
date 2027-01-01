@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST as PDF_POST } from '../../app/api/pdf/route';
 import { POST as CLIENT_HUB_MESSAGE_POST } from '../../app/api/s/[token]/message/route';
 import { POST as CLIENT_HUB_PAYMENT_SENT_POST } from '../../app/api/s/[token]/payment-sent/route';
 import { POST as DRAFT_APPROVE_POST } from '../../app/api/v1/autopilot/drafts/[id]/approve/route';
@@ -23,6 +24,7 @@ import { BUYER_GUIDES } from '../buyerGuides';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { createBlankInvoice } from '../invoiceDefaults';
 import { splitPdfWord } from '../pdf/fonts';
+import * as pdfRenderMod from '../pdf/render';
 import { TaxSummaryDocument } from '../pdf/TaxSummaryDocument';
 import { GUEST_PLAN_INFO, type WorkspacePlanInfo } from '../repo/types';
 import { signStatementAction } from '../server/clientActions';
@@ -30,6 +32,9 @@ import { buildBookkeeperOverview } from '../server/bookkeeperOverview';
 import { withOrgScope } from '../server/db/orgScope';
 import * as schema from '../server/db/schema';
 import { setResendClientForTests } from '../server/email';
+import * as monthlyQuotaMod from '../server/monthlyQuota';
+import { computeNetPayableMu } from '../server/payments';
+import * as quotaMod from '../server/quota';
 import { resetRateLimitStoreForTests } from '../server/rateLimit';
 import { RenderRequestSchema } from '../server/renderRequest';
 import * as sessionMod from '../server/session';
@@ -37,6 +42,7 @@ import {
   buildWorkspaceTaxSummary,
   resolveTaxPeriodFilter,
 } from '../server/taxSummary';
+import * as turnstileMod from '../server/turnstile';
 import { DEFAULT_BUSINESS_PROFILE } from '../storage';
 import { buildXRechnungXml, extractValidIban, isValidIban } from '../xrechnung';
 import { createTestDb, seedWorkspace, type TestDbHandle } from './helpers/testDb';
@@ -891,5 +897,341 @@ describe('Phase 1 QA Regression Suite (fix/qa-phase1-e3428f0)', () => {
 
     const bkHtml = renderToStaticMarkup(React.createElement(BookkeeperConsoleClient));
     expect(bkHtml).not.toContain('+ New Workspace');
+  });
+
+  it('PR #72 XRechnung: gates SEPA PaymentMeansCode 58 on EUR currency and exports PayableAmount 0.00 for settled withholding invoices', () => {
+    const profile = {
+      ...DEFAULT_BUSINESS_PROFILE,
+      name: 'Euro Studio GmbH',
+      email: 'ap@euro.example',
+      address: 'Friedrichstrasse 1\n10117 Berlin\nGermany',
+      taxId: 'DE123456789',
+      defaultCurrency: 'EUR',
+      defaultCurrencySymbol: '€',
+    };
+
+    // 1. Valid IBAN on non-EUR (USD) invoice must NOT emit SEPA code 58
+    const usdInv = createBlankInvoice(profile, 'INV-USD-IBAN', {
+      withSampleItem: false,
+      now: new Date(2026, 6, 1),
+    });
+    usdInv.currencyCode = 'USD';
+    usdInv.currencySymbol = '$';
+    usdInv.taxRate = 0;
+    usdInv.clientName = 'US Buyer';
+    usdInv.clientAddress = '1 Main St, New York';
+    usdInv.paymentInstructions = 'IBAN DE89370400440532013000';
+    usdInv.lineItems = [
+      {
+        id: 'li-usd',
+        description: 'Consulting',
+        quantity: 1,
+        unitType: 'flat',
+        unitPrice: 1000,
+        discount: 0,
+        taxable: false,
+      },
+    ];
+    const usdXml = buildXRechnungXml(usdInv, profile);
+    expect(usdXml).toContain('<cbc:PaymentMeansCode>30</cbc:PaymentMeansCode>');
+    expect(usdXml).not.toContain('<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>');
+
+    // 2. Settled withholding invoice (EUR 1,000 + 10% WHT, amountPaid = 900) exports PayableAmount = 0.00
+    const eurWhtInv = createBlankInvoice(profile, 'RE-WHT-900', {
+      withSampleItem: false,
+      now: new Date(2026, 6, 1),
+    });
+    eurWhtInv.currencyCode = 'EUR';
+    eurWhtInv.currencySymbol = '€';
+    eurWhtInv.taxRate = 0;
+    eurWhtInv.withholdingRateBps = 1000;
+    eurWhtInv.status = 'Paid';
+    eurWhtInv.amountPaid = 900;
+    eurWhtInv.clientName = 'DE Buyer';
+    eurWhtInv.clientAddress = 'Musterstrasse 1\n10115 Berlin\nGermany';
+    eurWhtInv.paymentInstructions = 'IBAN DE89370400440532013000';
+    eurWhtInv.lineItems = [
+      {
+        id: 'li-wht',
+        description: 'Engineering',
+        quantity: 1,
+        unitType: 'flat',
+        unitPrice: 1000,
+        discount: 0,
+        taxable: false,
+      },
+    ];
+    const whtXml = buildXRechnungXml(eurWhtInv, profile);
+    expect(whtXml).toContain('<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>');
+    expect(whtXml).toContain('<cbc:PrepaidAmount currencyID="EUR">1000.00</cbc:PrepaidAmount>');
+    expect(whtXml).toContain('<cbc:PayableAmount currencyID="EUR">0.00</cbc:PayableAmount>');
+  });
+
+  it('PR #72 Draft Approve: recalculates totals with inherited taxMode/secondaryTax and subtracts withholding from balanceDueMu', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'CAD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const [sourceInv] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceNumber: 'QT-INCL-WHT',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: '2026-06-15',
+        currencyCode: 'CAD',
+        currencySymbol: '$',
+        taxMode: 'inclusive',
+        withholdingRateBps: 1000,
+        taxRateBps: 500,
+        taxRatePpm: 50_000,
+        subtotalMu: 100_000,
+        taxTotalMu: 4_762,
+        grandTotalMu: 100_000,
+        balanceDueMu: 90_000,
+        issuerSnapshot: {
+          name: 'Quebec Studio',
+          ownerName: '',
+          email: '',
+          phone: '',
+          website: '',
+          address: '',
+          documentType: 'quote',
+          secondaryTaxRate: 9.975,
+        },
+        clientSnapshot: { name: 'Client QC', email: 'qc@client.test', address: 'Montreal' },
+      })
+      .returning();
+
+    const [draft] = await handle.db
+      .insert(schema.inboundDrafts)
+      .values({
+        organizationId: ws.organization.id,
+        sourceChannel: 'change_order',
+        sourceInvoiceId: sourceInv.id,
+        fromAddress: ws.user.email,
+        subject: 'Inclusive + Secondary + WHT CO',
+        senderAuthStatus: 'pass',
+        rawSanitizedText: 'Extra work: $1000',
+        extractedJson: { isChangeOrder: true, currencyCode: 'CAD' },
+        computedPreviewJson: {
+          currencyCode: 'CAD',
+          taxRatePercent: 5,
+          lineItems: [
+            {
+              id: 'li-1',
+              description: 'Inclusive Scope',
+              quantity: 1,
+              unitType: 'flat',
+              unitPrice: 1000,
+              discount: 0,
+              taxable: true,
+            },
+          ],
+          subtotalMu: 100_000,
+          taxTotalMu: 5_000,
+          grandTotalMu: 105_000,
+        },
+        reviewStatus: 'pending',
+      })
+      .returning();
+
+    const res = await DRAFT_APPROVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/drafts/${draft.id}/approve`, 'POST', {}),
+      { params: Promise.resolve({ id: draft.id }) }
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.invoice.taxMode).toBe('inclusive');
+    expect(body.invoice.withholdingRateBps).toBe(1000);
+    // Inclusive 5% + 9.975% on $1,000 keeps grandTotal at $1,000 (100_000 mu), and 10% WHT makes balanceDueMu = 90_000
+    expect(body.invoice.grandTotal).toBe(1000);
+    expect(body.invoice.balanceDue).toBe(900);
+    const [dbInv] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, body.invoice.id));
+    expect(dbInv.balanceDueMu).toBe(computeNetPayableMu(dbInv.grandTotalMu, 1000));
+  });
+
+  it('PR #72 Scoped Snooze Resume: single-invoice payment-sent resolve leaves unrelated invoice snooze untouched and marks action undone', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const token = 'scoped_tok_1234567890abcdef';
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'Scoped Client',
+        email: 'scoped@client.test',
+        address: 'Boston, MA',
+        statementToken: token,
+      })
+      .returning();
+
+    const [inv1, inv2] = await handle.db
+      .insert(schema.invoices)
+      .values([
+        {
+          organizationId: ws.organization.id,
+          clientId: client.id,
+          invoiceNumber: 'INV-SCOPED-1',
+          publicToken: randomUUID(),
+          status: 'Sent',
+          issueDate: '2026-06-01',
+          dueDate: '2026-06-15',
+          currencyCode: 'USD',
+          currencySymbol: '$',
+          subtotalMu: 50_000,
+          taxTotalMu: 0,
+          grandTotalMu: 50_000,
+          balanceDueMu: 50_000,
+          reminderEnabled: true,
+          clientSnapshot: { name: 'Scoped Client', email: 'scoped@client.test', address: 'Boston' },
+        },
+        {
+          organizationId: ws.organization.id,
+          clientId: client.id,
+          invoiceNumber: 'INV-SCOPED-2',
+          publicToken: randomUUID(),
+          status: 'Sent',
+          issueDate: '2026-06-02',
+          dueDate: '2026-06-16',
+          currencyCode: 'USD',
+          currencySymbol: '$',
+          subtotalMu: 75_000,
+          taxTotalMu: 0,
+          grandTotalMu: 75_000,
+          balanceDueMu: 75_000,
+          reminderEnabled: true,
+          reminderSnoozedUntil: '2026-12-31',
+          clientSnapshot: { name: 'Scoped Client', email: 'scoped@client.test', address: 'Boston' },
+        },
+      ])
+      .returning();
+
+    const signed = signStatementAction(token, 'payment_sent');
+    const [exp, sig] = signed.split('.');
+    const paidRes = await CLIENT_HUB_PAYMENT_SENT_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/payment-sent`, 'POST', {
+        senderName: 'Scoped Client',
+        senderEmail: 'scoped@client.test',
+        method: 'ach',
+        invoiceId: inv1.id,
+        sig,
+        exp,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(paidRes.status).toBe(200);
+
+    const [thread] = await handle.db.select().from(schema.arInboxThreads);
+    const [snoozeActionBefore] = await handle.db.select().from(schema.agentActions);
+    expect(snoozeActionBefore.actionType).toBe('ar.payment_sent_snooze');
+    expect(snoozeActionBefore.status).toBe('executed');
+
+    const resolveRes = await INBOX_RESOLVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/inbox/${thread.id}/resolve`, 'POST', {
+        status: 'resolved',
+        resumeReminders: true,
+      }),
+      { params: Promise.resolve({ id: thread.id }) }
+    );
+    expect(resolveRes.status).toBe(200);
+
+    const [afterInv1] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv1.id));
+    const [afterInv2] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, inv2.id));
+    expect(afterInv1.reminderSnoozedUntil).toBeNull();
+    expect(afterInv2.reminderSnoozedUntil).toBe('2026-12-31'); // Unrelated manual snooze preserved!
+
+    const [snoozeActionAfter] = await handle.db
+      .select()
+      .from(schema.agentActions)
+      .where(eq(schema.agentActions.id, snoozeActionBefore.id));
+    expect(snoozeActionAfter.status).toBe('undone');
+  });
+
+  it('PR #72 POST /api/pdf: strips agreement* fields on Guest and Free exports when !getEntitlements("free").estimateAgreements', async () => {
+    handle = await createTestDb();
+    const freeWs = await seedWorkspace(handle.db, { plan: 'free', defaultCurrency: 'USD' });
+
+    const baseInv = createBlankInvoice(DEFAULT_BUSINESS_PROFILE, 'EST-AGREE-1', {
+      withSampleItem: true,
+    });
+    const invWithAgreement = {
+      ...baseInv,
+      documentType: 'estimate' as const,
+      agreementTitle: 'Master Agreement',
+      agreementBody: 'Full scope agreement terms.',
+      agreementAcceptedAt: '2026-07-01T12:00:00.000Z',
+    };
+
+    const renderSpy = vi
+      .spyOn(pdfRenderMod, 'renderInvoicePdf')
+      .mockResolvedValue(Buffer.from('%PDF-1.4\n%mock\n'));
+    vi.spyOn(turnstileMod, 'verifyTurnstile').mockResolvedValue(true);
+    vi.spyOn(quotaMod, 'consumeGuestQuota').mockResolvedValue({
+      allowed: true,
+      used: 1,
+      limit: 2,
+      remaining: 1,
+      resetsAt: '2026-07-02T00:00:00.000Z',
+      retry: false,
+    });
+    vi.spyOn(monthlyQuotaMod, 'consumeFreeMonthlyQuota').mockResolvedValue({
+      allowed: true,
+      used: 1,
+      limit: 10,
+      remaining: 9,
+      resetsAt: '2026-08-01T00:00:00.000Z',
+      retry: false,
+    });
+
+    // 1. Guest branch (getOptionalOrgContext -> null)
+    const optSpy = vi.spyOn(sessionMod, 'getOptionalOrgContext').mockResolvedValue(null);
+    const guestRes = await PDF_POST(
+      jsonReq('http://localhost:3000/api/pdf', 'POST', {
+        invoice: invWithAgreement,
+        profile: DEFAULT_BUSINESS_PROFILE,
+        turnstileToken: 'test-token',
+      })
+    );
+    expect(guestRes.status).toBe(200);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+    const guestRenderedInv = renderSpy.mock.calls[0][0];
+    expect(guestRenderedInv.agreementTitle).toBeUndefined();
+    expect(guestRenderedInv.agreementBody).toBeUndefined();
+    expect(guestRenderedInv.agreementAcceptedAt).toBeUndefined();
+
+    // 2. Free branch (getOptionalOrgContext -> free workspace)
+    optSpy.mockResolvedValue({
+      user: freeWs.user,
+      organization: { ...freeWs.organization, plan: 'free' },
+      role: 'owner',
+      effectivePlan: 'free',
+      scoped: withOrgScope(freeWs.organization.id, handle.db),
+    } as Awaited<ReturnType<typeof sessionMod.getOptionalOrgContext>>);
+    const freeRes = await PDF_POST(
+      jsonReq('http://localhost:3000/api/pdf', 'POST', {
+        invoice: invWithAgreement,
+        profile: DEFAULT_BUSINESS_PROFILE,
+      })
+    );
+    expect(freeRes.status).toBe(200);
+    expect(renderSpy).toHaveBeenCalledTimes(2);
+    const freeRenderedInv = renderSpy.mock.calls[1][0];
+    expect(freeRenderedInv.agreementTitle).toBeUndefined();
+    expect(freeRenderedInv.agreementBody).toBeUndefined();
+    expect(freeRenderedInv.agreementAcceptedAt).toBeUndefined();
   });
 });

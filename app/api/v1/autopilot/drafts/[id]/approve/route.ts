@@ -20,7 +20,12 @@ import {
   readRequestTextWithLimit,
   resolveAppOrigin,
 } from '../../../../../../../lib/server/http';
-import { quantityToMilli, toMinorUnits } from '../../../../../../../lib/server/money';
+import {
+  bpsToPercent,
+  quantityToMilli,
+  toMinorUnits,
+} from '../../../../../../../lib/server/money';
+import { computeNetPayableMu } from '../../../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../../../lib/server/schemas';
@@ -250,9 +255,6 @@ export async function POST(
       const taxRatePercent = Number(preview.taxRatePercent ?? 0);
       const taxRateBps = Math.round(taxRatePercent * 100);
       const taxRatePpm = Math.round(taxRatePercent * 10_000);
-      const subtotalMu = Math.max(0, Math.round(preview.subtotalMu ?? 0));
-      const taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
-      const grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
       const lineItemsInput = Array.isArray(preview.lineItems) ? preview.lineItems : [];
 
       let sourceInvoice: typeof schema.invoices.$inferSelect | null = null;
@@ -349,24 +351,6 @@ export async function POST(
         address: sourceClientSnap?.address ?? matchedClient?.address ?? '',
       };
 
-      const taxableSubtotalMu =
-        typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
-          ? Math.max(0, Math.round(preview.taxableSubtotalMu))
-          : lineItemsInput.length > 0
-            ? toMinorUnits(
-                calculateInvoiceTotals(
-                  lineItemsInput,
-                  'flat',
-                  0,
-                  taxRatePercent,
-                  0,
-                  0,
-                  'Draft',
-                  currencyCode
-                ).taxableSubtotal,
-                currencyCode
-              )
-            : subtotalMu;
       const profile = await scoped.getDefaultProfile();
       const nextNum = await scoped.computeNextInvoiceNumber();
       const profileDefaultCurrency = (profile?.defaultCurrency || 'USD').trim().toUpperCase();
@@ -382,6 +366,51 @@ export async function POST(
             ? sourceInvoice.dueDate
             : null;
       const sourceIssuer = sourceInvoice?.issuerSnapshot;
+      const inheritedTaxMode: 'exclusive' | 'inclusive' =
+        sourceInvoice?.taxMode === 'inclusive' ? 'inclusive' : 'exclusive';
+      const inheritedWithholdingBps = sourceInvoice?.withholdingRateBps ?? 0;
+      const inheritedReverseCharge = Boolean(sourceIssuer?.reverseCharge);
+      const inheritedSmallBusinessExempt = Boolean(sourceIssuer?.smallBusinessExempt);
+      const inheritedSecondaryTaxRate =
+        typeof sourceIssuer?.secondaryTaxRate === 'number' &&
+        Number.isFinite(sourceIssuer.secondaryTaxRate)
+          ? sourceIssuer.secondaryTaxRate
+          : 0;
+
+      let subtotalMu = Math.max(0, Math.round(preview.subtotalMu ?? 0));
+      let taxTotalMu = Math.max(0, Math.round(preview.taxTotalMu ?? 0));
+      let grandTotalMu = Math.max(0, Math.round(preview.grandTotalMu ?? subtotalMu + taxTotalMu));
+      let taxableSubtotalMu =
+        typeof preview.taxableSubtotalMu === 'number' && Number.isFinite(preview.taxableSubtotalMu)
+          ? Math.max(0, Math.round(preview.taxableSubtotalMu))
+          : subtotalMu;
+
+      if (lineItemsInput.length > 0) {
+        const recalculated = calculateInvoiceTotals(
+          lineItemsInput,
+          'flat',
+          0,
+          taxRatePercent,
+          0,
+          0,
+          'Draft',
+          currencyCode,
+          {
+            reverseCharge: inheritedReverseCharge,
+            smallBusinessExempt: inheritedSmallBusinessExempt,
+            secondaryTaxRate: inheritedSecondaryTaxRate,
+            taxInclusive: inheritedTaxMode === 'inclusive',
+            withholdingTaxRate: bpsToPercent(inheritedWithholdingBps),
+            ratePpm: taxRatePpm,
+          }
+        );
+        subtotalMu = toMinorUnits(recalculated.subtotal, currencyCode);
+        taxableSubtotalMu = toMinorUnits(recalculated.taxableSubtotal, currencyCode);
+        taxTotalMu = toMinorUnits(recalculated.taxTotal, currencyCode);
+        grandTotalMu = toMinorUnits(recalculated.grandTotal, currencyCode);
+      }
+
+      const balanceDueMu = computeNetPayableMu(grandTotalMu, inheritedWithholdingBps);
 
       const [newInvoice] = await tx
         .insert(schema.invoices)
@@ -436,8 +465,8 @@ export async function POST(
           paymentLink: sourceInvoice?.paymentLink || profile?.defaultPaymentLink || '',
           paymentInstructions: sourceInvoice?.paymentInstructions || '',
           terms: sourceInvoice?.terms || profile?.defaultTerms || '',
-          taxMode: sourceInvoice?.taxMode ?? 'exclusive',
-          withholdingRateBps: sourceInvoice?.withholdingRateBps ?? 0,
+          taxMode: inheritedTaxMode,
+          withholdingRateBps: inheritedWithholdingBps,
           taxRateBps,
           taxRatePpm,
           subtotalMu,
@@ -445,7 +474,7 @@ export async function POST(
           taxTotalMu,
           grandTotalMu,
           amountPaidMu: 0,
-          balanceDueMu: grandTotalMu,
+          balanceDueMu,
           notes: extracted.notes || '',
           convertedFromId: draft.sourceInvoiceId ?? null,
         })
