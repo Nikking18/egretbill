@@ -213,21 +213,23 @@ export async function POST(req: Request) {
     // Phase 3: Re-lock org, verify subscription was not detached, finalize spot & audit log.
     const finalizedAt = new Date();
     try {
-      await db.transaction(async (tx) => {
+      const phase3Result = await db.transaction(async (tx) => {
         const lockedOrg = await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
         if (
           !lockedOrg ||
           lockedOrg.billingSubscriptionId !== subscriptionId ||
           lockedOrg.subscriptionStatus === 'canceled'
         ) {
+          // Dodo already applied the discount in Phase 2; finalize the billingSaveOffers record
+          // rather than leaving it in PENDING: state, without mutating the detached/canceled org.
           await tx
-            .delete(schema.billingSaveOffers)
+            .update(schema.billingSaveOffers)
+            .set({
+              code: spec.code,
+              claimedAt: finalizedAt,
+            })
             .where(eq(schema.billingSaveOffers.id, reservation.id));
-          throw new ApiError(
-            409,
-            'conflict',
-            'Workspace subscription changed while applying your retention discount.'
-          );
+          return { conflict: true as const };
         }
 
         await tx
@@ -267,7 +269,15 @@ export async function POST(req: Request) {
           },
           tx
         );
+        return { conflict: false as const };
       });
+      if (phase3Result.conflict) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'Workspace subscription changed while applying your retention discount.'
+        );
+      }
     } catch (phase3Err) {
       if (phase3Err instanceof ApiError) {
         throw phase3Err;

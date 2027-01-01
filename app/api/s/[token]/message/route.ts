@@ -247,7 +247,7 @@ export async function POST(
         createdAt: now,
       });
 
-      let pausedInvoiceCount = 0;
+      let pausedInvoiceIds: string[] = [];
       if (openIds.length > 0) {
         const pausedRows = await tx
           .update(schema.invoices)
@@ -265,10 +265,10 @@ export async function POST(
             )
           )
           .returning({ id: schema.invoices.id });
-        pausedInvoiceCount = pausedRows.length;
+        pausedInvoiceIds = pausedRows.map((r) => r.id);
       }
 
-      await writeAuditLog(
+      const auditRow = await writeAuditLog(
         {
           organizationId: bundle.organizationId,
           actorUserId: null,
@@ -281,13 +281,36 @@ export async function POST(
             threadId: thread.id,
             topic: input.topic,
             senderName: input.senderName,
-            pausedInvoiceCount,
+            pausedInvoiceCount: pausedInvoiceIds.length,
             snoozedUntil: snoozeUntil,
           },
           req,
         },
         tx
       );
+
+      if (pausedInvoiceIds.length > 0) {
+        await tx.insert(schema.agentActions).values({
+          organizationId: bundle.organizationId,
+          actionType: 'ar.client_hub_snooze',
+          entityType: 'ar_inbox_thread',
+          entityId: thread.id,
+          trustMode: 'deterministic',
+          reasoning: `Snoozed automated reminders on ${pausedInvoiceIds.length} open invoice(s) until ${snoozeUntil} after Client Hub message.`,
+          evidenceRefsJson: {
+            topic: input.topic,
+            selectedInvoiceId: input.invoiceId ?? null,
+            snoozedUntil: snoozeUntil,
+          },
+          undoPayloadJson: {
+            resumeInvoiceIds: pausedInvoiceIds,
+            threadId: thread.id,
+          },
+          auditLogId: auditRow.id,
+          status: 'executed',
+          createdAt: now,
+        });
+      }
 
       await tx.insert(schema.notifications).values({
         organizationId: bundle.organizationId,
@@ -302,7 +325,7 @@ export async function POST(
         sentAt: now,
       });
 
-      return { threadId: thread.id, pausedInvoiceCount };
+      return { threadId: thread.id, pausedInvoiceCount: pausedInvoiceIds.length };
     });
 
     // Best-effort email notification to the verified business owner (non-fatal if mail fails or unconfigured).

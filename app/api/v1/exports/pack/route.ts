@@ -263,28 +263,7 @@ export async function GET(req: Request) {
       expConditions.push(lte(schema.expenses.expenseDate, period.endDate));
     }
 
-    const [lineRows, attachmentRows, paymentRows, creditRows, expenseRows] = await Promise.all([
-      (async () => {
-        const out: Array<typeof schema.invoiceLineItems.$inferSelect> = [];
-        let remaining = MAX_EXPORT_LINE_ITEMS;
-        for (let i = 0; i < invoiceIds.length && remaining > 0; i += EXPORT_QUERY_ID_CHUNK) {
-          const chunkIds = invoiceIds.slice(i, i + EXPORT_QUERY_ID_CHUNK);
-          const rows = await db
-            .select()
-            .from(schema.invoiceLineItems)
-            .where(
-              and(
-                eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
-                inArray(schema.invoiceLineItems.invoiceId, chunkIds)
-              )
-            )
-            .orderBy(asc(schema.invoiceLineItems.position))
-            .limit(remaining);
-          for (const r of rows) out.push(r);
-          remaining -= rows.length;
-        }
-        return out;
-      })(),
+    const [attachmentRows, paymentRows, creditRows, expenseRows] = await Promise.all([
       queryByIdChunks(invoiceIds, (chunkIds) =>
         db
           .select()
@@ -362,20 +341,105 @@ export async function GET(req: Request) {
     const effectivePart = activePart ?? partitionParts[0];
     const partInvoiceIdSet = new Set(effectivePart.invoiceIds);
 
-    const linesByInv = new Map<string, Array<typeof schema.invoiceLineItems.$inferSelect>>();
-    for (const li of lineRows) {
-      const list = linesByInv.get(li.invoiceId) ?? [];
+    const pdfTargetRows = filteredRows
+      .filter((row) => partInvoiceIdSet.has(row.id))
+      .slice(0, MAX_EXPORT_PACK_PDFS);
+    const pdfTargetIds = pdfTargetRows.map((row) => row.id);
+    const pdfTargetIdSet = new Set(pdfTargetIds);
+
+    // 1a. Fetch line items for the selected part's PDFs unconditionally first so
+    // emitted invoice PDFs always have 100% complete line items and accurate totals.
+    const pdfLineRows = await queryByIdChunks(pdfTargetIds, (chunkIds) =>
+      db
+        .select()
+        .from(schema.invoiceLineItems)
+        .where(
+          and(
+            eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+            inArray(schema.invoiceLineItems.invoiceId, chunkIds)
+          )
+        )
+        .orderBy(asc(schema.invoiceLineItems.position))
+    );
+    const pdfLinesByInvoiceId = new Map<
+      string,
+      Array<typeof schema.invoiceLineItems.$inferSelect>
+    >();
+    for (const li of pdfLineRows) {
+      const list = pdfLinesByInvoiceId.get(li.invoiceId) ?? [];
       list.push(li);
-      linesByInv.set(li.invoiceId, list);
+      pdfLinesByInvoiceId.set(li.invoiceId, list);
+    }
+
+    // 1b. Fetch remaining period-wide line items for CSV ledgers under MAX_EXPORT_LINE_ITEMS.
+    const csvOnlyInvoiceIds = invoiceIds.filter((id) => !pdfTargetIdSet.has(id));
+    let lineItemsTruncated = false;
+    let remainingCsvLineBudget = Math.max(0, MAX_EXPORT_LINE_ITEMS - pdfLineRows.length);
+    const csvExtraLinesByInv = new Map<
+      string,
+      Array<typeof schema.invoiceLineItems.$inferSelect>
+    >();
+    for (let i = 0; i < csvOnlyInvoiceIds.length; i += EXPORT_QUERY_ID_CHUNK) {
+      const chunkIds = csvOnlyInvoiceIds.slice(i, i + EXPORT_QUERY_ID_CHUNK);
+      if (remainingCsvLineBudget <= 0) {
+        const probe = await db
+          .select({ id: schema.invoiceLineItems.id })
+          .from(schema.invoiceLineItems)
+          .where(
+            and(
+              eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+              inArray(schema.invoiceLineItems.invoiceId, chunkIds)
+            )
+          )
+          .limit(1);
+        if (probe.length > 0) {
+          lineItemsTruncated = true;
+          break;
+        }
+        continue;
+      }
+      const rows = await db
+        .select()
+        .from(schema.invoiceLineItems)
+        .where(
+          and(
+            eq(schema.invoiceLineItems.organizationId, ctx.organization.id),
+            inArray(schema.invoiceLineItems.invoiceId, chunkIds)
+          )
+        )
+        .orderBy(asc(schema.invoiceLineItems.position))
+        .limit(remainingCsvLineBudget + 1);
+      if (rows.length > remainingCsvLineBudget) {
+        lineItemsTruncated = true;
+        for (let k = 0; k < remainingCsvLineBudget; k += 1) {
+          const li = rows[k];
+          const list = csvExtraLinesByInv.get(li.invoiceId) ?? [];
+          list.push(li);
+          csvExtraLinesByInv.set(li.invoiceId, list);
+        }
+        remainingCsvLineBudget = 0;
+        break;
+      }
+      for (const li of rows) {
+        const list = csvExtraLinesByInv.get(li.invoiceId) ?? [];
+        list.push(li);
+        csvExtraLinesByInv.set(li.invoiceId, list);
+      }
+      remainingCsvLineBudget -= rows.length;
     }
 
     const invMetaById = new Map<string, { invoiceNumber: string; clientName: string }>();
+    const serializedByInvId = new Map<string, ReturnType<typeof serializeInvoice>>();
     const serializedInvoices = filteredRows.map((row) => {
       invMetaById.set(row.id, {
         invoiceNumber: row.invoiceNumber,
         clientName: row.clientSnapshot?.name || '',
       });
-      return serializeInvoice(row, linesByInv.get(row.id) ?? []);
+      const lines =
+        pdfLinesByInvoiceId.get(row.id) ?? csvExtraLinesByInv.get(row.id) ?? [];
+      const serialized = serializeInvoice(row, lines);
+      serializedByInvId.set(row.id, serialized);
+      return serialized;
     });
 
     const baseProfile = serializeProfile(profileRow);
@@ -388,11 +452,13 @@ export async function GET(req: Request) {
 
     const zipEntries: ZipEntryInput[] = [];
     const renderPolicy = policyFor(ctx.effectivePlan);
-    const pdfTargets = filteredRows
-      .map((row, idx) => ({ row, inv: serializedInvoices[idx] }))
-      .filter((item) => partInvoiceIdSet.has(item.row.id))
-      .slice(0, MAX_EXPORT_PACK_PDFS);
-    const truncated = !activePart && (totalParts > 1 || filteredRows.length > MAX_EXPORT_PACK_PDFS);
+    const pdfTargets = pdfTargetRows.map((row) => ({
+      row,
+      inv: serializedByInvId.get(row.id)!,
+    }));
+    const partTruncated =
+      !activePart && (totalParts > 1 || filteredRows.length > MAX_EXPORT_PACK_PDFS);
+    const truncated = partTruncated || lineItemsTruncated;
 
     // 1. Render invoice PDFs (scoped to selected part or Part 1, capped at MAX_EXPORT_PACK_PDFS)
     for (const { row, inv } of pdfTargets) {
@@ -811,9 +877,14 @@ export async function GET(req: Request) {
         `Invoices in CSV ledgers: ${filteredRows.length}`,
         `Invoice PDFs bundled: ${pdfTargets.length}`,
       ];
-      if (truncated) {
+      if (partTruncated) {
         noticeLines.push(
           `Note: Unpartitioned export bundles Part 1 only (capped at ${MAX_EXPORT_PACK_PDFS} PDFs, 25 MB attachments/receipts, and ${MAX_EXPORT_PACK_ENTRIES} asset entries per ZIP) to prevent timeouts. Use ?part=1..${totalParts} or narrow the date range (from/to) to export remaining parts.`
+        );
+      }
+      if (lineItemsTruncated) {
+        noticeLines.push(
+          `Note: Period-wide invoice CSV ledger line items exceeded the ${MAX_EXPORT_LINE_ITEMS.toLocaleString('en-US')} row limit and were truncated. Emitted invoice PDFs in this ZIP remain complete; narrow the date range (e.g., quarterly Q1-Q4 filter with from/to) for complete CSV line-item ledgers.`
         );
       }
       if (attachmentsOmitted > 0) {

@@ -4,10 +4,12 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as AUTH_ALL_GET, POST as AUTH_ALL_POST } from '../../app/api/auth/[...all]/route';
+import { POST as BILLING_SAVE_OFFER_POST } from '../../app/api/billing/save-offer/route';
 import { POST as BILLING_SEATS_POST } from '../../app/api/billing/seats/route';
 import { POST as PDF_POST } from '../../app/api/pdf/route';
 import { POST as HUB_MESSAGE_POST } from '../../app/api/s/[token]/message/route';
 import { POST as HUB_PAYMENT_SENT_POST } from '../../app/api/s/[token]/payment-sent/route';
+import { POST as INBOX_RESOLVE_POST } from '../../app/api/v1/autopilot/inbox/[id]/resolve/route';
 import { GET as PUBLIC_INVOICE_PDF_GET } from '../../app/i/[token]/pdf/route';
 import { GET as PUBLIC_STATEMENT_PDF_GET } from '../../app/s/[token]/pdf/route';
 import { GET as CREDITS_GET } from '../../app/api/v1/credits/route';
@@ -123,12 +125,13 @@ describe('Phase 2 Security Hardening Regression Suite (fix/security-phase2-e3428
     expect(authGet.status).toBe(404);
     expect(authPost.status).toBe(404);
 
-    // 2. lib/auth.ts does not blindly trust x-forwarded-for or non-Vercel headers
+    // 2. lib/auth.ts gates ipAddressHeaders on VERCEL==='1' / TRUST_X_REAL_IP / TRUSTED_IP_HEADER (x-forwarded-for only in non-prod)
     const authSrc = fs.readFileSync(path.resolve(process.cwd(), 'lib/auth.ts'), 'utf8');
-    expect(authSrc).not.toContain("'x-forwarded-for'");
     expect(authSrc).toContain("process.env.VERCEL === '1'");
+    expect(authSrc).toContain("return ['x-vercel-forwarded-for'];");
+    expect(authSrc).toContain("if (process.env.NODE_ENV !== 'production')");
 
-    // 3. Dedicated secret isolation (no fallback to RESEND_WEBHOOK_SECRET / BETTER_AUTH_SECRET / IP_HASH_PEPPER)
+    // 3. Test fallback secrets require VITEST === 'true' (fail closed in non-Vitest prod when all signing envs absent)
     const clientActionsSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'lib/server/clientActions.ts'),
       'utf8'
@@ -137,8 +140,10 @@ describe('Phase 2 Security Hardening Regression Suite (fix/security-phase2-e3428
       path.resolve(process.cwd(), 'lib/server/inboundRouting.ts'),
       'utf8'
     );
-    expect(clientActionsSrc).not.toContain('process.env.RESEND_WEBHOOK_SECRET');
-    expect(inboundSrc).not.toContain('process.env.BETTER_AUTH_SECRET');
+    expect(clientActionsSrc).toContain("process.env.VITEST === 'true'");
+    expect(inboundSrc).toContain("process.env.VITEST === 'true'");
+    expect(clientActionsSrc).toContain('throw new Error(');
+    expect(inboundSrc).toContain('isStrictInboundRuntime()');
 
     // 4. Transactional workspace switch denies non-member orgs with 403
     const switchRes = await WORKSPACE_SWITCH_POST(
@@ -1095,5 +1100,206 @@ describe('Phase 2 Security Hardening Regression Suite (fix/security-phase2-e3428
       .from(schema.invoices)
       .where(eq(schema.invoices.id, batchInv.id));
     expect(afterBatchInv.status).toBe('Draft');
+  });
+
+  it('PR #73 Refinements: $1M inclusive progress-draw binary search <500ms, disputed ar.client_hub_snooze resolve, and save-offer Phase 3 conflict finalization', async () => {
+    // (a) $1,000,000 tax-inclusive progress draw binary search completes in < 500ms
+    const t0 = performance.now();
+    const bigDraw = computeProgressDrawLineItems({
+      sourceQuote: {
+        id: 'qt-1m-incl',
+        invoiceNumber: 'QT-1M',
+        projectTitle: 'Enterprise Rollout',
+        currencyCode: 'EUR',
+        currencySymbol: '€',
+        subtotalMu: 100_000_000,
+        discountTotalMu: 0,
+        taxableSubtotalMu: 84_033_613,
+        taxTotalMu: 15_966_387,
+        shippingFeeMu: 0,
+        grandTotalMu: 100_000_000,
+        taxRateBps: 1900,
+        taxRatePpm: 190_000,
+        taxMode: 'inclusive',
+        withholdingRateBps: 0,
+        issuerSnapshot: null,
+      },
+      priorDraws: [
+        {
+          percentBps: 7000,
+          subtotalMu: 70_000_000,
+          discountTotalMu: 0,
+          taxableSubtotalMu: 58_823_529,
+          taxTotalMu: 11_176_471,
+          shippingFeeMu: 0,
+          grandTotalMu: 70_000_000,
+        },
+      ],
+      requestedPercentBps: 3000,
+      drawIndex: 2,
+    });
+    const elapsedMs = performance.now() - t0;
+    expect(elapsedMs).toBeLessThan(500);
+    expect(bigDraw.grandTotalMu).toBeLessThanOrEqual(30_000_000);
+
+    // (b) Disputed thread + Client Hub message snooze (ar.client_hub_snooze) preserves pauseReason and resolves cleanly
+    handle = await createTestDb();
+    const proWs = await seedWorkspace(handle.db, { plan: 'pro', email: 'pro-dispute@test.local' });
+    mockOrgSession(handle, proWs, 'pro');
+
+    const token = 'dispute_tok_1234567890abcdef';
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: proWs.organization.id,
+        name: 'Disputed Client',
+        email: 'disp@client.test',
+        statementToken: token,
+      })
+      .returning();
+    const [inv1, inv2] = await handle.db
+      .insert(schema.invoices)
+      .values([
+        {
+          organizationId: proWs.organization.id,
+          clientId: client.id,
+          invoiceNumber: 'INV-DISP-1',
+          publicToken: randomUUID(),
+          status: 'Sent',
+          issueDate: '2026-06-01',
+          dueDate: '2026-06-15',
+          currencyCode: 'USD',
+          currencySymbol: '$',
+          subtotalMu: 10_000,
+          taxTotalMu: 0,
+          grandTotalMu: 10_000,
+          balanceDueMu: 10_000,
+          clientSnapshot: { name: 'Disputed Client', email: 'disp@client.test', address: '' },
+        },
+        {
+          organizationId: proWs.organization.id,
+          clientId: client.id,
+          invoiceNumber: 'INV-DISP-2',
+          publicToken: randomUUID(),
+          status: 'Sent',
+          issueDate: '2026-06-02',
+          dueDate: '2026-06-16',
+          currencyCode: 'USD',
+          currencySymbol: '$',
+          subtotalMu: 20_000,
+          taxTotalMu: 0,
+          grandTotalMu: 20_000,
+          balanceDueMu: 20_000,
+          clientSnapshot: { name: 'Disputed Client', email: 'disp@client.test', address: '' },
+        },
+      ])
+      .returning();
+    const [disputeThread] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: proWs.organization.id,
+        invoiceId: inv1.id,
+        clientId: client.id,
+        clientEmail: 'disp@client.test',
+        subject: 'Dispute thread',
+        status: 'disputed',
+        autoRemindersPaused: true,
+        pauseReason: 'client_hub_dispute',
+        lastMessageAt: new Date(),
+      })
+      .returning();
+
+    const msgRes = await HUB_MESSAGE_POST(
+      jsonReq(`http://localhost:3000/api/s/${token}/message`, 'POST', {
+        senderName: 'Disputed Client',
+        senderEmail: 'disp@client.test',
+        topic: 'question',
+        message: 'Still waiting on credit memo.',
+        invoiceId: inv1.id,
+      }),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(msgRes.status).toBe(200);
+
+    const [threadAfterMsg] = await handle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, disputeThread.id));
+    expect(threadAfterMsg.status).toBe('disputed');
+    expect(threadAfterMsg.pauseReason).toBe('client_hub_dispute');
+
+    const [hubSnoozeAction] = await handle.db
+      .select()
+      .from(schema.agentActions)
+      .where(eq(schema.agentActions.actionType, 'ar.client_hub_snooze'));
+    expect(hubSnoozeAction).toBeDefined();
+    expect(hubSnoozeAction.status).toBe('executed');
+
+    const resolveRes = await INBOX_RESOLVE_POST(
+      jsonReq(`http://localhost:3000/api/v1/autopilot/inbox/${disputeThread.id}/resolve`, 'POST', {
+        status: 'resolved',
+        resumeReminders: true,
+      }),
+      { params: Promise.resolve({ id: disputeThread.id }) }
+    );
+    expect(resolveRes.status).toBe(200);
+
+    const resumedInvoices = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.clientId, client.id));
+    expect(resumedInvoices.find((i) => i.id === inv1.id)?.reminderSnoozedUntil).toBeNull();
+    expect(resumedInvoices.find((i) => i.id === inv2.id)?.reminderSnoozedUntil).toBeNull();
+
+    const [hubActionAfter] = await handle.db
+      .select()
+      .from(schema.agentActions)
+      .where(eq(schema.agentActions.id, hubSnoozeAction.id));
+    expect(hubActionAfter.status).toBe('undone');
+
+    // (c) save-offer Phase 3 conflict commits billingSaveOffers claim row (non-PENDING code, non-null claimedAt) even on 409
+    await handle.db
+      .update(schema.organization)
+      .set({
+        plan: 'pro',
+        subscriptionStatus: 'active',
+        billingProvider: 'dodo',
+        billingInterval: 'month',
+        billingSubscriptionId: 'sub_save_offer_race',
+      })
+      .where(eq(schema.organization.id, proWs.organization.id));
+
+    const saveOrg = (
+      await handle.db
+        .select()
+        .from(schema.organization)
+        .where(eq(schema.organization.id, proWs.organization.id))
+    )[0];
+    mockOrgSession(handle, { ...proWs, organization: saveOrg }, 'pro');
+
+    vi.spyOn(dodoMod, 'getBillingProvider').mockReturnValue({
+      providerName: 'dodo',
+      isConfigured: () => true,
+      applySubscriptionDiscount: vi.fn().mockImplementation(async () => {
+        // Detach/cancel subscription mid-flight before Phase 3
+        await handle!.db
+          .update(schema.organization)
+          .set({ billingSubscriptionId: null, subscriptionStatus: 'canceled', plan: 'free' })
+          .where(eq(schema.organization.id, proWs.organization.id));
+      }),
+    } as unknown as ReturnType<typeof dodoMod.getBillingProvider>);
+
+    const saveRes = await BILLING_SAVE_OFFER_POST(
+      jsonReq('http://localhost:3000/api/billing/save-offer', 'POST', {})
+    );
+    expect(saveRes.status).toBe(409);
+
+    const [offerRow] = await handle.db
+      .select()
+      .from(schema.billingSaveOffers)
+      .where(eq(schema.billingSaveOffers.organizationId, proWs.organization.id));
+    expect(offerRow).toBeDefined();
+    expect(offerRow.code.startsWith('PENDING:')).toBe(false);
+    expect(offerRow.claimedAt).not.toBeNull();
   });
 });

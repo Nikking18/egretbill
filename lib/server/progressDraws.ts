@@ -362,16 +362,25 @@ export function computeProgressDrawLineItems(params: {
         excessMu = Math.max(0, computed.grandTotalMu - remainingTotalMu);
       }
       if (excessMu > 0 && drawTaxableMu > 0) {
-        const approxCut = Math.min(
-          drawTaxableMu,
-          Math.max(1, Math.ceil(excessMu / (1 + totalInclusiveRatePct / 100)))
-        );
-        drawTaxableMu -= approxCut;
-        computed = buildComputed(drawTaxableMu, drawNonTaxableMu, drawShippingMu);
-        while (computed.grandTotalMu > remainingTotalMu && drawTaxableMu > 0) {
-          drawTaxableMu -= 1;
-          computed = buildComputed(drawTaxableMu, drawNonTaxableMu, drawShippingMu);
+        let lo = 0;
+        let hi = drawTaxableMu;
+        let bestComputed = buildComputed(0, drawNonTaxableMu, drawShippingMu);
+        if (bestComputed.grandTotalMu <= remainingTotalMu) {
+          let bestTaxableMu = 0;
+          while (lo <= hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            const candidate = buildComputed(mid, drawNonTaxableMu, drawShippingMu);
+            if (candidate.grandTotalMu <= remainingTotalMu) {
+              bestTaxableMu = mid;
+              bestComputed = candidate;
+              lo = mid + 1;
+            } else {
+              hi = mid - 1;
+            }
+          }
+          drawTaxableMu = bestTaxableMu;
         }
+        computed = bestComputed;
       }
     }
   }

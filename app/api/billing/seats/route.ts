@@ -153,11 +153,7 @@ export async function POST(req: Request) {
         throw new ApiError(404, 'not_found', 'Workspace not found.');
       }
 
-      if (
-        lockedOrg.billingSubscriptionId !== phase1.billingSubscriptionId ||
-        lockedOrg.subscriptionStatus !== 'active' ||
-        lockedOrg.plan !== 'business'
-      ) {
+      if (lockedOrg.billingSubscriptionId !== phase1.billingSubscriptionId) {
         throw new ApiError(
           409,
           'conflict',
@@ -165,9 +161,44 @@ export async function POST(req: Request) {
         );
       }
 
+      if (lockedOrg.subscriptionStatus !== 'active' || lockedOrg.plan !== 'business') {
+        await tx
+          .update(schema.organization)
+          .set({
+            seatsPurchased: result.seatsPurchased,
+            billingSeatItemId: result.seatItemId,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.organization.id, ctx.organization.id));
+
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'billing.seats_updated',
+            entityType: 'organization',
+            entityId: ctx.organization.id,
+            diff: {
+              previousSeats: lockedOrg.seatsPurchased,
+              seatsPurchased: result.seatsPurchased,
+              reconciliationNeeded: true,
+              subscriptionStatus: lockedOrg.subscriptionStatus,
+              plan: lockedOrg.plan,
+            },
+            req,
+          },
+          tx
+        );
+
+        return { statusConflict: true as const };
+      }
+
       const fresh = await countPaidAllocations(tx, ctx.organization.id, new Date());
       if (result.seatsPurchased < fresh.allocatedSeats) {
         return {
+          statusConflict: false as const,
           raceDetected: true as const,
           allocatedSeats: fresh.allocatedSeats,
         };
@@ -201,6 +232,7 @@ export async function POST(req: Request) {
       );
 
       return {
+        statusConflict: false as const,
         raceDetected: false as const,
         seatsPurchased: result.seatsPurchased,
         activeMembers: fresh.activeMembers,
@@ -208,6 +240,14 @@ export async function POST(req: Request) {
         availableSeats: Math.max(0, result.seatsPurchased - fresh.allocatedSeats),
       };
     });
+
+    if (committed.statusConflict) {
+      throw new ApiError(
+        409,
+        'conflict',
+        'Workspace subscription status changed while updating seats. Please refresh and try again.'
+      );
+    }
 
     if (committed.raceDetected) {
       console.error('[billing/seats] concurrent seat allocation race detected; attempting provider rollback', {

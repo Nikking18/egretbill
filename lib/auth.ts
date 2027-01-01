@@ -118,6 +118,28 @@ export async function ensurePersonalWorkspace(u: {
   });
 }
 
+function resolveBetterAuthIpHeaders(): string[] {
+  if (process.env.VERCEL === '1') {
+    return ['x-vercel-forwarded-for'];
+  }
+  if (process.env.TRUST_X_REAL_IP === 'true') {
+    return ['x-real-ip'];
+  }
+  const customHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (customHeader) {
+    return [customHeader];
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    return ['x-forwarded-for', 'x-real-ip'];
+  }
+  // Non-Vercel production must configure TRUST_X_REAL_IP=true or TRUSTED_IP_HEADER
+  // so Better Auth rate limiting does not collapse all users into a single IP bucket.
+  console.error(
+    '[auth] Non-Vercel production detected without TRUST_X_REAL_IP=true or TRUSTED_IP_HEADER; Better Auth IP rate-limit headers are unconfigured.'
+  );
+  return [];
+}
+
 function buildAuth(db: AppDb) {
   const baseURL = resolveBaseUrl();
   const trustedOrigins = [baseURL];
@@ -169,12 +191,7 @@ function buildAuth(db: AppDb) {
       cookiePrefix: SESSION_COOKIE_PREFIX,
       useSecureCookies: process.env.NODE_ENV === 'production',
       ipAddress: {
-        ipAddressHeaders:
-          process.env.VERCEL === '1'
-            ? ['x-vercel-forwarded-for', 'x-real-ip']
-            : process.env.TRUST_X_REAL_IP === 'true'
-              ? ['x-real-ip']
-              : [],
+        ipAddressHeaders: resolveBetterAuthIpHeaders(),
       },
     },
     rateLimit: {
