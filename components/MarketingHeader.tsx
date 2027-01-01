@@ -113,16 +113,24 @@ export function MarketingHeader({ active }: MarketingHeaderProps) {
           aria-label="Mobile navigation"
           className="md:hidden border-t border-[rgba(203,224,210,0.14)] bg-[#0B1F16] px-4 py-3 space-y-1"
         >
-          {NAV_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-medium text-[#CBE0D2] hover:text-[#9FE870] hover:bg-white/5 transition-colors focus-visible:outline-[#9FE870]"
-            >
-              {item.label}
-            </Link>
-          ))}
+          {NAV_LINKS.map((item) => {
+            const isActive = active && active !== 'home' && item.key === active;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center min-h-[44px] px-3 rounded-lg text-sm font-medium transition-colors focus-visible:outline-[#9FE870] ${
+                  isActive
+                    ? 'text-[#9FE870] bg-[rgba(159,232,112,0.1)]'
+                    : 'text-[#CBE0D2] hover:text-[#9FE870] hover:bg-white/5'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
           {isSignedIn ? (
             <Link
               href="/dashboard"

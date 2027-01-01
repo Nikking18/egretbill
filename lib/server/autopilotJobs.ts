@@ -260,42 +260,9 @@ export async function cancelQueuedAutopilotJob(
   job: typeof schema.autopilotJobs.$inferSelect | null;
 }> {
   const now = params.now ?? new Date();
-  const [existing] = await db
-    .select()
-    .from(schema.autopilotJobs)
-    .where(
-      and(
-        eq(schema.autopilotJobs.organizationId, params.organizationId),
-        eq(schema.autopilotJobs.id, params.jobId)
-      )
-    )
-    .limit(1);
 
-  if (!existing) {
-    return { cancelled: false, alreadyExecuted: false, reason: 'not_found', job: null };
-  }
-  if (existing.status !== 'queued') {
-    return mapNonQueuedStatusOutcome(existing);
-  }
-
-  const [updated] = await db
-    .update(schema.autopilotJobs)
-    .set({
-      status: 'cancelled',
-      leaseExpiresAt: null,
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(schema.autopilotJobs.organizationId, params.organizationId),
-        eq(schema.autopilotJobs.id, params.jobId),
-        eq(schema.autopilotJobs.status, 'queued')
-      )
-    )
-    .returning();
-
-  if (!updated) {
-    const [latest] = await db
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
       .select()
       .from(schema.autopilotJobs)
       .where(
@@ -304,15 +271,51 @@ export async function cancelQueuedAutopilotJob(
           eq(schema.autopilotJobs.id, params.jobId)
         )
       )
+      .for('update')
       .limit(1);
-    return mapNonQueuedStatusOutcome(latest ?? existing);
-  }
 
-  if (updated.qstashMessageId) {
-    await cancelQStashMessage(updated.qstashMessageId);
-  }
+    if (!existing) {
+      return {
+        outcome: {
+          cancelled: false,
+          alreadyExecuted: false,
+          reason: 'not_found' as CancelAutopilotJobReason,
+          job: null,
+        },
+        qstashMessageIdToCancel: null as string | null,
+      };
+    }
 
-  await db.transaction(async (tx) => {
+    if (existing.status !== 'queued') {
+      return {
+        outcome: mapNonQueuedStatusOutcome(existing),
+        qstashMessageIdToCancel: null as string | null,
+      };
+    }
+
+    const [updated] = await tx
+      .update(schema.autopilotJobs)
+      .set({
+        status: 'cancelled',
+        leaseExpiresAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(schema.autopilotJobs.organizationId, params.organizationId),
+          eq(schema.autopilotJobs.id, params.jobId),
+          eq(schema.autopilotJobs.status, 'queued')
+        )
+      )
+      .returning();
+
+    if (!updated) {
+      return {
+        outcome: mapNonQueuedStatusOutcome(existing),
+        qstashMessageIdToCancel: null as string | null,
+      };
+    }
+
     await cancelQueuedInboundDraft(tx, {
       organizationId: params.organizationId,
       job: updated,
@@ -343,9 +346,28 @@ export async function cancelQueuedAutopilotJob(
       },
       tx
     );
+
+    return {
+      outcome: {
+        cancelled: true,
+        alreadyExecuted: false,
+        reason: 'cancelled' as CancelAutopilotJobReason,
+        job: updated,
+      },
+      qstashMessageIdToCancel: updated.qstashMessageId ?? null,
+    };
   });
 
-  return { cancelled: true, alreadyExecuted: false, reason: 'cancelled', job: updated };
+  if (txResult.qstashMessageIdToCancel) {
+    await cancelQStashMessage(txResult.qstashMessageIdToCancel).catch((err) => {
+      console.error(
+        '[autopilot-jobs] QStash cancel failed after DB commit:',
+        scrubErrorForLog(err)
+      );
+    });
+  }
+
+  return txResult.outcome;
 }
 
 export async function executeAutopilotJob(
@@ -685,6 +707,7 @@ export async function executeAutopilotJob(
           replyTo: replyToVerified && businessEmail ? businessEmail : 'support@egretbill.com',
           businessName: profile.name || org.name || 'EgretBill User',
           invoiceNumber: invoice.invoiceNumber,
+          documentType: invoice.documentType,
           amountFormatted: formatCurrency(Math.max(0, invoice.balanceDue), code, symbol),
           dueDateFormatted: invoice.dueDate ? formatDate(invoice.dueDate) : '',
           hostedUrl,

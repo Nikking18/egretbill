@@ -405,9 +405,9 @@ export function parseSmartPasteText(rawText: string): SmartPasteResult {
     clientPhone = clampText(phoneAny[0], 40);
   }
 
-  // PO Number (preserves explicit "PO-" prefix like PO-4821 while keeping "PO #4821" as "4821")
+  // PO Number (preserves explicit "PO-" prefix like PO-4821 / PO-ACME-2026-01 while keeping "PO #4821" as "4821")
   const poRe =
-    /\b(?:(PO-[A-Za-z0-9/]{0,12}\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*(?:[:\-]\s*)?|\s*:\s*|\s+-\s+|\s+)([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i;
+    /\b(?:(PO-(?:[A-Za-z0-9/]+-){0,3}[A-Za-z0-9/]{0,12}\d[A-Za-z0-9\-/]{0,26})|(?:PO|P\.O\.|Purchase\s*Order)(?:\s*(?:#|No\.?|Number)\s*(?:[:\-]\s*)?|\s*:\s*|\s+-\s+|\s+)([A-Za-z0-9][A-Za-z0-9\-/]{1,28}))/i;
   for (const line of lines) {
     const poMatch = poRe.exec(line.slice(0, 1000));
     if (poMatch) {

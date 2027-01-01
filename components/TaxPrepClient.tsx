@@ -165,6 +165,30 @@ const CA_QUARTER_DUE: Record<string, string> = {
 
 const CA_GST_SMALL_SUPPLIER_THRESHOLD = 30_000;
 
+function getActiveTaxYearForRegime(regime: TaxYearRegime, now: Date = new Date()): number {
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  if (regime === 'uk') {
+    return m > 4 || (m === 4 && d >= 6) ? y : y - 1;
+  }
+  if (regime === 'au') {
+    return m >= 7 ? y : y - 1;
+  }
+  if (regime === 'nz') {
+    return m >= 4 ? y : y - 1;
+  }
+  return y;
+}
+
+function toPeriodFilenameSlug(label: string | null | undefined, fallbackYear: number): string {
+  const slug = (label || String(fallbackYear))
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+  return slug || String(fallbackYear);
+}
+
 function triggerCsvDownload(csv: string, filename: string): void {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -179,7 +203,9 @@ function triggerCsvDownload(csv: string, filename: string): void {
 
 export function TaxPrepClient() {
   const { data: authData, isPending: authPending } = useAuthBridge();
-  const currentYear = new Date().getFullYear();
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const maxSelectableYear = Math.max(now.getFullYear(), now.getUTCFullYear());
 
   const [filingProfile, setFilingProfile] = useState<FilingProfile>('us');
   const [basis, setBasis] = useState<AccountingBasis>('cash');
@@ -294,7 +320,8 @@ export function TaxPrepClient() {
         meets1099Threshold: c.meets1099Threshold,
       }))
     );
-    triggerCsvDownload(csv, `egretbill-clients-${activeCode.toLowerCase()}-${taxYear}.csv`);
+    const periodSlug = toPeriodFilenameSlug(summary.period.label, taxYear);
+    triggerCsvDownload(csv, `egretbill-clients-${activeCode.toLowerCase()}-${periodSlug}.csv`);
   };
 
   const handleDownloadQuarterlyCsv = () => {
@@ -314,7 +341,8 @@ export function TaxPrepClient() {
         cashCollected: q.cashCollected,
       }))
     );
-    triggerCsvDownload(csv, `egretbill-quarterly-${activeCode.toLowerCase()}-${taxYear}.csv`);
+    const periodSlug = toPeriodFilenameSlug(summary.period.label, taxYear);
+    triggerCsvDownload(csv, `egretbill-quarterly-${activeCode.toLowerCase()}-${periodSlug}.csv`);
   };
 
   if (authPending || (loading && !summary && !requiresAuth && authData?.user)) {
@@ -437,7 +465,7 @@ export function TaxPrepClient() {
             aria-label="Select tax year"
             className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-white px-3.5 text-xs font-mono font-bold text-[#0D1912]"
           >
-            {listTaxYears(currentYear, 5).map((y) => (
+            {listTaxYears(maxSelectableYear, 5).map((y) => (
               <option key={y} value={y}>
                 Tax Year {y}
               </option>
@@ -506,7 +534,11 @@ export function TaxPrepClient() {
 
           <select
             value={taxRegime}
-            onChange={(e) => setTaxRegime(e.target.value as TaxYearRegime)}
+            onChange={(e) => {
+              const next = e.target.value as TaxYearRegime;
+              setTaxRegime(next);
+              setTaxYear(getActiveTaxYearForRegime(next));
+            }}
             aria-label="Tax year calendar regime"
             className="h-9 py-1.5 leading-5 rounded-full border border-[#D4DFD7] bg-[#F5F8F5] px-3 text-xs font-medium text-[#0D1912] whitespace-nowrap shrink-0 max-w-full"
           >
@@ -754,24 +786,134 @@ export function TaxPrepClient() {
       </section>
 
       {!activeCurrency ? (
-        <section className="bg-white border border-[#D4DFD7] rounded-2xl p-10 text-center">
-          <ShieldCheck className="w-8 h-8 text-[#8EA396] mx-auto mb-3" aria-hidden="true" />
-          <h2 className="font-display text-lg font-bold text-[#0D1912]">
-            No tax activity recorded for {taxYear} yet
-          </h2>
-          <p className="text-sm text-[#4A5D52] mt-1 max-w-md mx-auto mb-5">
-            {filingProfile === 'ca'
-              ? `Once you issue an invoice or record a payment dated in ${taxYear}, your Q1–Q4 buckets, annual client totals, and CPA ZIP export populate here automatically.`
-              : `Once you issue an invoice or record a payment dated in ${taxYear}, your Q1–Q4 buckets, client 1099 totals, and CPA ZIP export populate here automatically.`}
-          </p>
-          <Link
-            href="/builder"
-            className="inline-flex items-center gap-1.5 px-5 min-h-[42px] rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors"
-          >
-            Create an Invoice
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </Link>
-        </section>
+        <div className="space-y-6">
+          <section className="bg-white border border-[#D4DFD7] rounded-2xl p-10 text-center">
+            <ShieldCheck className="w-8 h-8 text-[#8EA396] mx-auto mb-3" aria-hidden="true" />
+            <h2 className="font-display text-lg font-bold text-[#0D1912]">
+              No invoice activity recorded for {summary?.period?.label || taxYear} yet
+            </h2>
+            <p className="text-sm text-[#4A5D52] mt-1 max-w-md mx-auto mb-5">
+              {filingProfile === 'ca'
+                ? `Once you issue an invoice or record a payment dated in ${summary?.period?.label || taxYear}, your Q1–Q4 buckets, annual client totals, and CPA ZIP export populate here automatically.`
+                : `Once you issue an invoice or record a payment dated in ${summary?.period?.label || taxYear}, your Q1–Q4 buckets, client 1099 totals, and CPA ZIP export populate here automatically.`}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {taxYear > 2026 && (
+                <button
+                  type="button"
+                  onClick={() => setTaxYear(2026)}
+                  className="inline-flex items-center gap-1.5 px-5 min-h-[42px] rounded-full bg-[#9FE870] hover:bg-[#B1F087] text-[#0B1F16] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  View 2026 Tax Year
+                </button>
+              )}
+              <Link
+                href="/builder"
+                className="inline-flex items-center gap-1.5 px-5 min-h-[42px] rounded-full bg-[#112A1F] hover:bg-[#1B3E2E] text-[#9FE870] text-xs font-bold transition-colors"
+              >
+                Create an Invoice
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          {(() => {
+            const expMap = summary?.expensesByCurrency ?? {};
+            const expCurrency = expMap[activeCode]
+              ? activeCode
+              : Object.keys(expMap).sort()[0] ?? activeCode;
+            const exp = expMap[expCurrency];
+            if (!exp || (exp.count <= 0 && exp.total <= 0)) return null;
+            return (
+              <section
+                aria-label="Deductible Expenses and Net Estimate"
+                className="bg-white border border-[#D4DFD7] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                      Logged Expenses ({expCurrency})
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
+                      {formatCurrency(exp.total, expCurrency, expCurrency)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                      Estimated Net Income
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#1A6E35] mt-0.5">
+                      {formatCurrency(-exp.total, expCurrency, expCurrency)}
+                    </p>
+                    <p className="text-[11px] text-[#4A5D52]">
+                      {basis === 'cash'
+                        ? 'Cash collected minus expenses'
+                        : 'Accrual income minus expenses'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#4A5D52]">
+                      Receipts Attached
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#0D1912] mt-0.5">
+                      {exp.receiptCount}
+                    </p>
+                    <p className="text-[11px] text-[#4A5D52]">Bundled with expenses.csv in ZIP</p>
+                  </div>
+                </div>
+                <Link
+                  href="/expenses"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-[#EFF5F0] hover:bg-[#DCE9DF] border border-[#D4DFD7] text-xs font-semibold text-[#112A1F] whitespace-nowrap shrink-0"
+                >
+                  <span>Open Expenses →</span>
+                </Link>
+              </section>
+            );
+          })()}
+
+          {(summary?.readinessChecks?.length ?? 0) > 0 && (
+            <section className="bg-white border border-[#D4DFD7] rounded-2xl p-5 space-y-3">
+              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]">
+                Filing Readiness Checklist
+              </h2>
+              <div className="space-y-2.5">
+                {(summary?.readinessChecks ?? []).map((check) => (
+                  <div
+                    key={check.id}
+                    className={`rounded-xl border p-3 text-xs flex items-start gap-2.5 ${
+                      check.status === 'pass'
+                        ? 'bg-[#EBF9E1]/50 border-[#B7E999]'
+                        : check.status === 'warn'
+                          ? 'bg-[#FEF4E4] border-[#F6D5A1]'
+                          : 'bg-[#F5F8F5] border-[#D4DFD7]'
+                    }`}
+                  >
+                    {check.status === 'pass' ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#1A6E35] shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : check.status === 'warn' ? (
+                      <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : (
+                      <Info className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-[#0D1912]">{check.title}</p>
+                      <p className="text-[#4A5D52] mt-0.5 leading-relaxed">{check.detail}</p>
+                      {check.href && (
+                        <Link
+                          href={check.href}
+                          className="inline-flex items-center gap-1 mt-1.5 font-bold text-[#112A1F] hover:text-[#1A6E35] underline underline-offset-2"
+                        >
+                          Fix now
+                          <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       ) : (
         <div className="space-y-6">
           {(() => {

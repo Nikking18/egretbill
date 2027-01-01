@@ -70,7 +70,7 @@ export function WorkspaceMiniFooter() {
   return (
     <footer className="no-print border-t border-[#E3ECE6] bg-[#F5F8F5] text-[11.5px] text-[#5A6C61] px-4 sm:px-6 lg:px-8 py-3.5 mt-auto">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <p>© 2026 EgretBill · 0% platform fee</p>
+        <p>© {new Date().getUTCFullYear()} EgretBill · 0% platform fee</p>
         <nav aria-label="Workspace links" className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <a href="mailto:support@egretbill.com" className="hover:text-[#0D1912] transition-colors">
             Support

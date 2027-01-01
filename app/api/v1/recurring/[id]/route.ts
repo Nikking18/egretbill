@@ -152,8 +152,10 @@ export async function PATCH(req: Request, context: RouteContext) {
         );
       }
 
+      const frequencyChanged =
+        input.frequency !== undefined && input.frequency !== existing.frequency;
       const nextAnchorDay =
-        input.nextRunDate !== undefined
+        input.nextRunDate !== undefined || frequencyChanged
           ? Number(resolvedNextRunDate.slice(8, 10))
           : (existing.anchorDay ?? Number(resolvedNextRunDate.slice(8, 10)));
 

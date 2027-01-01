@@ -1,6 +1,10 @@
-import { and, count, eq, gt, inArray } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEffectivePlan } from '../../../../../../lib/entitlements';
+import {
+  canRoleApproveInvoices,
+  getLatestInvoiceApprovals,
+} from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
@@ -158,6 +162,56 @@ export async function PATCH(
         }
       }
 
+      const prevCanApprove = canRoleApproveInvoices(target.role);
+      const nextCanApprove = canRoleApproveInvoices(nextRole);
+      if (prevCanApprove && !nextCanApprove) {
+        const draftRows = await tx
+          .select({
+            id: schema.invoices.id,
+            invoiceNumber: schema.invoices.invoiceNumber,
+          })
+          .from(schema.invoices)
+          .where(
+            and(
+              eq(schema.invoices.organizationId, ctx.organization.id),
+              eq(schema.invoices.status, 'Draft'),
+              isNull(schema.invoices.voidedAt)
+            )
+          );
+        if (draftRows.length > 0) {
+          const approvalsMap = await getLatestInvoiceApprovals(
+            tx,
+            ctx.organization.id,
+            draftRows.map((d) => d.id)
+          );
+          for (const draft of draftRows) {
+            const approval = approvalsMap.get(draft.id);
+            if (approval?.approvedByUserId === target.userId) {
+              await writeAuditLog(
+                {
+                  organizationId: ctx.organization.id,
+                  actorUserId: ctx.user.id,
+                  actorType: 'user',
+                  actorRole: ctx.role,
+                  action: 'invoice.approval_invalidated',
+                  entityType: 'invoice',
+                  entityId: draft.id,
+                  diff: {
+                    invoiceNumber: draft.invoiceNumber,
+                    reason: 'approver_demoted',
+                    targetUserId: target.userId,
+                    previousRole: target.role,
+                    nextRole,
+                  },
+                  req,
+                },
+                tx
+              );
+            }
+          }
+        }
+      }
+
       const [row] = await tx
         .update(schema.member)
         .set({ role: nextRole })
@@ -234,6 +288,53 @@ export async function DELETE(
     }
 
     await db.transaction(async (tx) => {
+      if (canRoleApproveInvoices(target.role)) {
+        const draftRows = await tx
+          .select({
+            id: schema.invoices.id,
+            invoiceNumber: schema.invoices.invoiceNumber,
+          })
+          .from(schema.invoices)
+          .where(
+            and(
+              eq(schema.invoices.organizationId, ctx.organization.id),
+              eq(schema.invoices.status, 'Draft'),
+              isNull(schema.invoices.voidedAt)
+            )
+          );
+        if (draftRows.length > 0) {
+          const approvalsMap = await getLatestInvoiceApprovals(
+            tx,
+            ctx.organization.id,
+            draftRows.map((d) => d.id)
+          );
+          for (const draft of draftRows) {
+            const approval = approvalsMap.get(draft.id);
+            if (approval?.approvedByUserId === target.userId) {
+              await writeAuditLog(
+                {
+                  organizationId: ctx.organization.id,
+                  actorUserId: ctx.user.id,
+                  actorType: 'user',
+                  actorRole: ctx.role,
+                  action: 'invoice.approval_invalidated',
+                  entityType: 'invoice',
+                  entityId: draft.id,
+                  diff: {
+                    invoiceNumber: draft.invoiceNumber,
+                    reason: 'approver_removed',
+                    targetUserId: target.userId,
+                    previousRole: target.role,
+                  },
+                  req,
+                },
+                tx
+              );
+            }
+          }
+        }
+      }
+
       await tx.delete(schema.member).where(eq(schema.member.id, target.id));
       // Clear active org pointer on both user (Clerk) and session (Better Auth)
       await tx

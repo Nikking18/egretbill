@@ -11,7 +11,7 @@ import {
   LogOut,
   Users,
 } from 'lucide-react';
-import { useSignOut } from '../../../lib/auth-client';
+import { isClerkEnabled, useSignOut } from '../../../lib/auth-client';
 import { BrandMark } from '../../../components/BrandMark';
 
 interface InviteInfo {
@@ -96,8 +96,11 @@ export default function AcceptInvitePage() {
   };
 
   const handleSwitchAccount = async () => {
-    await signOut();
-    router.push(`/login?next=${encodeURIComponent(`/invite/${inviteId}`)}`);
+    const nextUrl = `/login?next=${encodeURIComponent(`/invite/${inviteId}`)}`;
+    await signOut({ redirectUrl: nextUrl });
+    if (!isClerkEnabled()) {
+      router.push(nextUrl);
+    }
   };
 
   if (loading) {

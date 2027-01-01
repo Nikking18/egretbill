@@ -874,6 +874,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
       };
       if (!res.ok) {
         const errText = data.message || `Action failed (HTTP ${res.status}).`;
+        setPendingConfirm(null);
         setActionToast({ kind: 'err', text: errText });
       } else {
         setActionToast({ kind: 'ok', text: successMsg });
@@ -2399,7 +2400,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
             if (e.target === e.currentTarget) setManagingOrg(null);
           }}
         >
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
               <div className="min-w-0">
                 <h3 id="admin-manage-org-title" className="text-sm font-bold text-slate-900 truncate">{managingOrg.name}</h3>
@@ -2416,6 +2417,33 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
             </div>
 
             <div className="p-5 space-y-5 text-xs">
+              {actionToast && (
+                <div
+                  role={actionToast.kind === 'err' ? 'alert' : 'status'}
+                  className={`p-3 rounded-xl border text-xs flex items-start justify-between gap-2 ${
+                    actionToast.kind === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    {actionToast.kind === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    )}
+                    <span className="font-semibold break-words">{actionToast.text}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActionToast(null)}
+                    aria-label="Dismiss modal notification"
+                    className="text-slate-500 hover:text-slate-900 cursor-pointer p-0.5 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {/* Comp / Override Plan */}
               <div className="space-y-3">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -2460,19 +2488,27 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                 )}
 
                 {editPlan !== 'free' && (
-                  <div className="flex items-center justify-between gap-3">
-                    <label htmlFor="admin-edit-trial" className="text-slate-700 font-semibold">
-                      Trial Days (0 = Permanent Comp)
-                    </label>
-                    <input
-                      id="admin-edit-trial"
-                      type="number"
-                      min={0}
-                      max={365}
-                      value={editTrialDays}
-                      onChange={(e) => setEditTrialDays(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono tabular-nums text-right"
-                    />
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <label htmlFor="admin-edit-trial" className="text-slate-700 font-semibold">
+                        Trial Days (0 = Permanent Comp)
+                      </label>
+                      <input
+                        id="admin-edit-trial"
+                        type="number"
+                        min={0}
+                        max={365}
+                        disabled={managingOrg.hasActiveSubscription}
+                        value={managingOrg.hasActiveSubscription ? 0 : editTrialDays}
+                        onChange={(e) => setEditTrialDays(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono tabular-nums text-right disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                      />
+                    </div>
+                    {managingOrg.hasActiveSubscription && (
+                      <p className="text-[11px] text-amber-800">
+                        Trial days are disabled while an active billing subscription is attached.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -2501,12 +2537,14 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                 <button
                   type="button"
                   disabled={savingAction}
-                  onClick={() =>
+                  onClick={() => {
+                    const effectiveTrialDays =
+                      !managingOrg.hasActiveSubscription && editPlan !== 'free' ? editTrialDays : 0;
                     setPendingConfirm({
                       title: `Change ${managingOrg.name} to ${editPlan.toUpperCase()}?`,
                       description: `Workspace "${managingOrg.name}" (${managingOrg.ownerEmail}) will be updated from ${managingOrg.plan.toUpperCase()} to ${editPlan.toUpperCase()}${
                         editPlan === 'business' ? ` (${editSeats} seats)` : ''
-                      }${editTrialDays > 0 && editPlan !== 'free' ? ` for ${editTrialDays} trial days` : ''}.`,
+                      }${effectiveTrialDays > 0 ? ` for ${effectiveTrialDays} trial days` : ''}.`,
                       warning: managingOrg.hasActiveSubscription
                         ? 'This workspace has an active Dodo Payments subscription. Remember to reconcile it in Dodo Payments Dashboard.'
                         : undefined,
@@ -2516,9 +2554,7 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                         action: 'set_plan',
                         plan: editPlan,
                         ...(editPlan === 'business' ? { seatsPurchased: editSeats } : {}),
-                        ...(editTrialDays > 0 && editPlan !== 'free'
-                          ? { trialDays: editTrialDays }
-                          : {}),
+                        ...(effectiveTrialDays > 0 ? { trialDays: effectiveTrialDays } : {}),
                         ...(editPlan === 'free' && clearBillingSub
                           ? { clearBillingSubscription: true }
                           : {}),
@@ -2528,10 +2564,10 @@ export function AdminConsoleClient({ adminEmail }: { adminEmail: string }) {
                           : {}),
                       },
                       successMsg: `Updated ${managingOrg.name} to ${editPlan.toUpperCase()}${
-                        editTrialDays > 0 && editPlan !== 'free' ? ` (${editTrialDays}-day trial)` : ''
+                        effectiveTrialDays > 0 ? ` (${effectiveTrialDays}-day trial)` : ''
                       }.`,
-                    })
-                  }
+                    });
+                  }}
                   className="w-full py-2.5 px-4 bg-[#047857] hover:bg-[#065F46] text-white font-semibold rounded-xl cursor-pointer disabled:opacity-50 transition-colors"
                 >
                   Apply Plan Change

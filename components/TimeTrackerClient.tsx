@@ -12,7 +12,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { formatCurrency } from '../lib/calculations';
+import { formatCurrency, localToday } from '../lib/calculations';
 import { getEntitlements, type Plan } from '../lib/entitlements';
 import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
@@ -116,7 +116,7 @@ export function TimeTrackerClient() {
   const [groupByMode, setGroupByMode] = useState<'detailed' | 'by_project'>('detailed');
 
   // Shared Entry Form
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [formDate, setFormDate] = useState(() => localToday());
   const [formDuration, setFormDuration] = useState('');
   const [formClientId, setFormClientId] = useState('');
   const [formProject, setFormProject] = useState('');

@@ -5,7 +5,7 @@ import { VoltAppShell } from '../../components/VoltAppNav';
 export const metadata: Metadata = {
   title: 'All Client Workspaces | EgretBill',
   description:
-    'Cross-workspace overview for bookkeepers, accountants, and multi-entity owners tracking overdue balances, pending drafts, replies, and 2026 tax alerts.',
+    'Cross-workspace overview for bookkeepers, accountants, and multi-entity owners tracking overdue balances, pending drafts, replies, and annual tax alerts.',
   robots: { index: false, follow: false },
 };
 

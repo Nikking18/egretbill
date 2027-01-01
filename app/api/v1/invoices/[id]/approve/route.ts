@@ -20,6 +20,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseUuidParam,
+  readRequestTextWithLimit,
 } from '../../../../../../lib/server/http';
 import { hasPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
@@ -61,14 +62,11 @@ export async function POST(
     const { id } = await context.params;
     const validId = parseUuidParam(id);
 
-    const contentLength = Number(req.headers.get('content-length') ?? 0);
-    if (Number.isFinite(contentLength) && contentLength > 8_000) {
-      throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-    }
-    const rawBody = await req.text();
-    if (Buffer.byteLength(rawBody, 'utf8') > 8_000) {
-      throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-    }
+    const rawBody = await readRequestTextWithLimit(
+      req,
+      8_000,
+      'Request payload is too large.'
+    );
 
     let note: string | undefined;
     if (rawBody.trim()) {
@@ -187,6 +185,7 @@ export async function POST(
         approvedByUserId: ctx.user.id,
         approvedByName: approverDisplayName,
         approvedByRole: ctx.role,
+        approvedByActiveCanApprove: true,
         note: note ?? null,
         grandTotalMu: record.invoice.grandTotalMu,
         approvalFingerprint,

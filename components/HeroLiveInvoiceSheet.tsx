@@ -60,11 +60,22 @@ export function HeroLiveInvoiceSheet() {
     [currencyCode]
   );
 
+  const safeTaxRate = useMemo(() => {
+    const num = Number(taxRate);
+    if (!Number.isFinite(num)) return 0;
+    return Math.min(100, Math.max(0, num));
+  }, [taxRate]);
+
   const subtotal = useMemo(
-    () => items.reduce((sum, item) => sum + (Number(item.qty) || 0) * (Number(item.rate) || 0), 0),
+    () =>
+      items.reduce(
+        (sum, item) =>
+          sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.rate) || 0),
+        0
+      ),
     [items]
   );
-  const taxTotal = useMemo(() => subtotal * ((Number(taxRate) || 0) / 100), [subtotal, taxRate]);
+  const taxTotal = useMemo(() => subtotal * (safeTaxRate / 100), [subtotal, safeTaxRate]);
   const total = subtotal + taxTotal;
 
   const updateItem = (id: string, patch: Partial<MiniLineItem>) => {
@@ -98,27 +109,33 @@ export function HeroLiveInvoiceSheet() {
     if (fromName.trim()) params.set('sp_from', fromName.trim());
     if (clientName.trim()) params.set('sp_client', clientName.trim());
     params.set('sp_template', template);
-    if (taxRate > 0) params.set('sp_tax', String(taxRate));
+    if (safeTaxRate > 0) params.set('sp_tax', String(safeTaxRate));
     if (items[0]) {
+      const firstQty = Math.max(0, Number(items[0].qty) || 0);
+      const firstRate = Math.max(0, Number(items[0].rate) || 0);
       if (items[0].description.trim()) params.set('sp_desc', items[0].description.trim());
-      if (Number(items[0].qty) > 0) params.set('sp_qty', String(items[0].qty));
-      if (Number(items[0].rate) >= 0) params.set('sp_rate', String(items[0].rate));
+      if (firstQty > 0) params.set('sp_qty', String(firstQty));
+      if (firstRate >= 0) params.set('sp_rate', String(firstRate));
     }
     const validItems = items
-      .filter((row) => row.description.trim() || Number(row.rate) > 0)
+      .filter((row) => row.description.trim() || Math.max(0, Number(row.rate) || 0) > 0)
       .slice(0, 25)
-      .map((row) => ({
-        description: row.description.trim() || 'Services rendered',
-        quantity: Number(row.qty) > 0 ? Number(row.qty) : 1,
-        unitType: 'item',
-        unitPrice: Number(row.rate) >= 0 ? Number(row.rate) : 0,
-      }));
+      .map((row) => {
+        const clampedQty = Math.max(0, Number(row.qty) || 0);
+        const clampedRate = Math.max(0, Number(row.rate) || 0);
+        return {
+          description: row.description.trim() || 'Services rendered',
+          quantity: clampedQty > 0 ? clampedQty : 1,
+          unitType: 'item',
+          unitPrice: clampedRate,
+        };
+      });
     if (validItems.length > 0) {
       params.set('sp_items', JSON.stringify(validItems));
     }
     params.set('sp_source', 'home_sheet');
     return `/builder?${params.toString()}`;
-  }, [currencyCode, fromName, clientName, template, taxRate, items]);
+  }, [currencyCode, fromName, clientName, template, safeTaxRate, items]);
 
   return (
     <section
@@ -266,7 +283,7 @@ export function HeroLiveInvoiceSheet() {
                   <thead>
                     <tr className="border-b border-[#D4DFD7] font-mono text-[10px] uppercase tracking-[0.08em] text-[#4A5D52]">
                       <th className="py-2 pr-3 font-semibold">Description</th>
-                      <th className="py-2 px-2 font-semibold w-16 text-right">Qty</th>
+                      <th className="py-2 px-2 font-semibold w-20 text-right">Qty</th>
                       <th className="py-2 px-2 font-semibold w-28 text-right">Rate</th>
                       <th className="py-2 pl-2 font-semibold w-28 text-right">Amount</th>
                       <th className="py-2 w-8" aria-label="Remove row" />
@@ -274,7 +291,9 @@ export function HeroLiveInvoiceSheet() {
                   </thead>
                   <tbody>
                     {items.map((item) => {
-                      const rowTotal = (Number(item.qty) || 0) * (Number(item.rate) || 0);
+                      const safeQty = Math.max(0, Number(item.qty) || 0);
+                      const safeRate = Math.max(0, Number(item.rate) || 0);
+                      const rowTotal = safeQty * safeRate;
                       return (
                         <tr key={item.id} className="border-b border-[#EFF5F0]">
                           <td className="py-2.5 pr-3">
@@ -293,8 +312,13 @@ export function HeroLiveInvoiceSheet() {
                               step="any"
                               aria-label="Quantity"
                               value={item.qty}
-                              onChange={(e) => updateItem(item.id, { qty: Number(e.target.value) })}
-                              className="w-full bg-transparent text-sm font-mono tabular-nums text-right text-[#0D1912] rounded px-1 py-1 hover:bg-[#9FE870]/20 focus:bg-[#F4FBEF] focus:outline-2 focus:outline-[#112A1F]"
+                              onChange={(e) => {
+                                const parsed = e.target.value === '' ? 0 : Number(e.target.value);
+                                updateItem(item.id, {
+                                  qty: Number.isFinite(parsed) ? Math.max(0, parsed) : 0,
+                                });
+                              }}
+                              className="w-full min-w-[64px] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-transparent text-sm font-mono tabular-nums text-right text-[#0D1912] rounded px-1 py-1 hover:bg-[#9FE870]/20 focus:bg-[#F4FBEF] focus:outline-2 focus:outline-[#112A1F]"
                             />
                           </td>
                           <td className="py-2.5 px-2">
@@ -304,8 +328,13 @@ export function HeroLiveInvoiceSheet() {
                               step="any"
                               aria-label="Unit rate"
                               value={item.rate}
-                              onChange={(e) => updateItem(item.id, { rate: Number(e.target.value) })}
-                              className="w-full bg-transparent text-sm font-mono tabular-nums text-right text-[#0D1912] rounded px-1 py-1 hover:bg-[#9FE870]/20 focus:bg-[#F4FBEF] focus:outline-2 focus:outline-[#112A1F]"
+                              onChange={(e) => {
+                                const parsed = e.target.value === '' ? 0 : Number(e.target.value);
+                                updateItem(item.id, {
+                                  rate: Number.isFinite(parsed) ? Math.max(0, parsed) : 0,
+                                });
+                              }}
+                              className="w-full [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-transparent text-sm font-mono tabular-nums text-right text-[#0D1912] rounded px-1 py-1 hover:bg-[#9FE870]/20 focus:bg-[#F4FBEF] focus:outline-2 focus:outline-[#112A1F]"
                             />
                           </td>
                           <td className="py-2.5 pl-2 font-mono text-sm font-semibold tabular-nums text-right text-[#0D1912]">
@@ -356,8 +385,13 @@ export function HeroLiveInvoiceSheet() {
                         max={100}
                         step="0.5"
                         value={taxRate}
-                        onChange={(e) => setTaxRate(Number(e.target.value))}
-                        className="w-16 px-1.5 py-0.5 border border-[#D4DFD7] rounded text-xs font-mono tabular-nums text-right text-[#0D1912] bg-white"
+                        onChange={(e) => {
+                          const parsed = e.target.value === '' ? 0 : Number(e.target.value);
+                          setTaxRate(
+                            Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 0
+                          );
+                        }}
+                        className="w-16 min-w-[64px] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none px-1.5 py-0.5 border border-[#D4DFD7] rounded text-xs font-mono tabular-nums text-right text-[#0D1912] bg-white"
                       />
                     </label>
                     <span className="font-mono tabular-nums font-medium text-[#0D1912]">

@@ -309,6 +309,7 @@ export async function computeCraGstCliff(
       .select({
         id: schema.invoices.id,
         status: schema.invoices.status,
+        issueDate: schema.invoices.issueDate,
         voidedAt: schema.invoices.voidedAt,
         issuerSnapshot: schema.invoices.issuerSnapshot,
       })
@@ -326,7 +327,9 @@ export async function computeCraGstCliff(
         inv.status === 'Cancelled' ||
         docType === 'quote' ||
         docType === 'estimate';
-      if (isInvalid) {
+      // Pre-window invoices (< windowStartIso) belonged to an earlier quarter before this rolling window;
+      // exclude their payments so cash receipts don't spill into and inflate this window.
+      if (isInvalid || inv.issueDate < windowStartIso || (inv.status === 'Draft' && !includeDrafts)) {
         invalidInvIds.add(inv.id);
       }
     }
@@ -491,7 +494,13 @@ interface QuarterRange {
 }
 
 function buildQuarterRanges(period: TaxSummaryPeriod): QuarterRange[] {
-  const year = period.taxYear ?? new Date().getUTCFullYear();
+  const derivedYearStr = period.startDate?.slice(0, 4) || period.endDate?.slice(0, 4);
+  const derivedYear = derivedYearStr ? Number(derivedYearStr) : NaN;
+  const year =
+    period.taxYear ??
+    (Number.isInteger(derivedYear) && derivedYear >= 2000 && derivedYear <= 2100
+      ? derivedYear
+      : new Date().getUTCFullYear());
   if (period.regime === 'au') {
     const ny = year + 1;
     return [

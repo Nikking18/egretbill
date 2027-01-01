@@ -3,8 +3,8 @@ import type { DbOrTx } from './db';
 import * as schema from './db/schema';
 import { toMinorUnits } from './money';
 import {
-  IRS_1099_NEC_THRESHOLD_2026,
   computeCraGstCliff,
+  getIrs1099NecThresholdUsd,
   type TaxSummaryPeriod,
 } from './taxSummary';
 
@@ -43,6 +43,7 @@ export interface BookkeeperOverviewResult {
     totalOpenReplies: number;
     totalOpenDisputes: number;
     taxAlertsCount: number;
+    summaryYear?: number;
     overdueByCurrency: Record<string, number>;
     openByCurrency: Record<string, number>;
   };
@@ -94,6 +95,7 @@ export async function buildBookkeeperOverview(
         totalOpenReplies: 0,
         totalOpenDisputes: 0,
         taxAlertsCount: 0,
+        summaryYear: year,
         overdueByCurrency: {},
         openByCurrency: {},
       },
@@ -304,7 +306,7 @@ export async function buildBookkeeperOverview(
     endDate: `${year}-12-31`,
     label: String(year),
   };
-  const threshold1099Mu = toMinorUnits(IRS_1099_NEC_THRESHOLD_2026, 'USD');
+  const threshold1099Mu = toMinorUnits(getIrs1099NecThresholdUsd(year), 'USD');
 
   const workspaces: BookkeeperWorkspaceItem[] = [];
   const summaryOverdueByCurrency: Record<string, number> = {};
@@ -407,6 +409,7 @@ export async function buildBookkeeperOverview(
       totalOpenReplies,
       totalOpenDisputes,
       taxAlertsCount,
+      summaryYear: year,
       overdueByCurrency: summaryOverdueByCurrency,
       openByCurrency: summaryOpenByCurrency,
     },

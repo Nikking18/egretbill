@@ -845,6 +845,7 @@ export async function sendInvoiceEmail(params: {
   replyTo: string;
   businessName: string;
   invoiceNumber: string;
+  documentType?: 'invoice' | 'quote' | 'estimate' | 'receipt';
   amountFormatted: string;
   dueDateFormatted: string;
   hostedUrl: string;
@@ -912,7 +913,10 @@ export async function sendInvoiceEmail(params: {
   const safePayButton = safePaymentLink
     ? `<a href="${escapeHtmlAttr(safePaymentLink)}" style="display: inline-block; background: #047857; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 4px; font-weight: 700; font-size: 14px; margin-right: 10px;">Pay Now</a>`
     : '';
-  const resolvedToken = params.publicToken?.trim() || extractPublicTokenFromHostedUrl(safeHostedUrl);
+  const isInvoiceDocument = (params.documentType ?? 'invoice') === 'invoice';
+  const resolvedToken = isInvoiceDocument
+    ? params.publicToken?.trim() || extractPublicTokenFromHostedUrl(safeHostedUrl)
+    : null;
   const actionLinks = resolvedToken ? buildClientActionLinks(safeHostedUrl, resolvedToken) : null;
   const quickActionsHtml = actionLinks ? buildInteractiveEmailActionBlockHtml(actionLinks) : '';
   const quickActionsText = actionLinks ? buildInteractiveEmailActionBlockText(actionLinks) : '';

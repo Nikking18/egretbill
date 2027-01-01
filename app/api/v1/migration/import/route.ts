@@ -4,6 +4,7 @@ import {
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
+  readRequestTextWithLimit,
 } from '../../../../../lib/server/http';
 import { runMigrationImport } from '../../../../../lib/server/migration';
 import { assertPermission } from '../../../../../lib/server/permissions';
@@ -102,23 +103,11 @@ export async function POST(req: Request) {
       req,
     });
 
-    const contentLength = Number(req.headers.get('content-length') ?? 0);
-    if (Number.isFinite(contentLength) && contentLength > MAX_MIGRATION_BODY_BYTES) {
-      throw new ApiError(
-        413,
-        'payload_too_large',
-        'Request payload is too large. Split large backups into sequential chunks.'
-      );
-    }
-
-    const rawBody = await req.text();
-    if (Buffer.byteLength(rawBody, 'utf8') > MAX_MIGRATION_BODY_BYTES) {
-      throw new ApiError(
-        413,
-        'payload_too_large',
-        'Request payload is too large. Split large backups into sequential chunks.'
-      );
-    }
+    const rawBody = await readRequestTextWithLimit(
+      req,
+      MAX_MIGRATION_BODY_BYTES,
+      'Request payload is too large. Split large backups into sequential chunks.'
+    );
 
     let parsedJson: unknown;
     try {

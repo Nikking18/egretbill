@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { getEffectivePlan, getEntitlements, type Plan } from '../entitlements';
 import { getTaxYearBounds, type TaxYearRegime } from '../taxYear';
 import type { BusinessProfile } from '../types';
@@ -231,44 +231,59 @@ export async function buildClientStatementData(
 
   const range = resolveTaxYearRange(opts?.taxYear, opts?.regime);
 
-  const invRows = await db
+  const allClientInvRows = await db
     .select()
     .from(schema.invoices)
     .where(
-      range
-        ? and(
-            eq(schema.invoices.organizationId, organizationId),
-            eq(schema.invoices.clientId, clientId),
-            gte(schema.invoices.issueDate, range.startIso),
-            lte(schema.invoices.issueDate, range.endIso)
-          )
-        : and(
-            eq(schema.invoices.organizationId, organizationId),
-            eq(schema.invoices.clientId, clientId)
-          )
+      and(
+        eq(schema.invoices.organizationId, organizationId),
+        eq(schema.invoices.clientId, clientId)
+      )
     )
     .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt));
 
+  const invRows = range
+    ? allClientInvRows.filter(
+        (i) => i.issueDate >= range.startIso && i.issueDate <= range.endIso
+      )
+    : allClientInvRows;
+
+  const priorOpenInvRows = range
+    ? allClientInvRows.filter(
+        (i) => i.issueDate < range.startIso && isIssuedOpenInvoice(i)
+      )
+    : [];
+
+  const allClientInvIds = allClientInvRows.map((i) => i.id);
   const invoiceIds = invRows.map((i) => i.id);
-  const paymentRows =
-    invoiceIds.length > 0
+  const allPaymentRows =
+    allClientInvIds.length > 0
       ? await db
           .select()
           .from(schema.payments)
           .where(
             and(
               eq(schema.payments.organizationId, organizationId),
-              inArray(schema.payments.invoiceId, invoiceIds)
+              inArray(schema.payments.invoiceId, allClientInvIds)
             )
           )
           .orderBy(asc(schema.payments.paidAt))
       : [];
 
+  const rangeStartDate = range ? new Date(`${range.startIso}T00:00:00.000Z`) : null;
+  const rangeEndDate = range ? new Date(`${range.endIso}T23:59:59.999Z`) : null;
+  const paymentRows =
+    rangeStartDate && rangeEndDate
+      ? allPaymentRows.filter(
+          (p) => p.paidAt >= rangeStartDate && p.paidAt <= rangeEndDate
+        )
+      : allPaymentRows;
+
   const creditConditions =
-    invoiceIds.length > 0
+    allClientInvIds.length > 0
       ? or(
           eq(schema.creditNotes.clientId, clientId),
-          inArray(schema.creditNotes.invoiceId, invoiceIds)
+          inArray(schema.creditNotes.invoiceId, allClientInvIds)
         )
       : eq(schema.creditNotes.clientId, clientId);
 
@@ -283,13 +298,24 @@ export async function buildClientStatementData(
     )
     .orderBy(asc(schema.creditNotes.createdAt));
 
+  const allBillableInvIds = new Set<string>();
+  for (const inv of allClientInvRows) {
+    if (inv.voidedAt || inv.status === 'Cancelled') continue;
+    const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+    if (docType === 'quote' || docType === 'estimate') continue;
+    allBillableInvIds.add(inv.id);
+  }
+
   const scopedCredits = range
     ? creditRows.filter((c) => {
+        if (c.invoiceId && !allBillableInvIds.has(c.invoiceId)) return false;
         if (c.invoiceId && invoiceIds.includes(c.invoiceId)) return true;
-        const iso = c.createdAt.toISOString().slice(0, 10);
+        const iso = (c.appliedAt ?? c.createdAt).toISOString().slice(0, 10);
         return iso >= range.startIso && iso <= range.endIso;
       })
-    : creditRows;
+    : creditRows.filter(
+        (c) => !c.invoiceId || allBillableInvIds.has(c.invoiceId)
+      );
 
   const totalsMap = new Map<string, CurrencyStatementTotals>();
   const ensureCurrency = (codeRaw: string): CurrencyStatementTotals => {
@@ -322,7 +348,7 @@ export async function buildClientStatementData(
   const openBalanceMap = new Map<string, OpenCurrencyBalance>();
 
   const publicPaymentsByInv = new Map<string, PublicPaidReceiptPayment[]>();
-  for (const p of paymentRows) {
+  for (const p of allPaymentRows) {
     if (!p.invoiceId || p.direction !== 'inbound' || p.status !== 'succeeded') continue;
     const netMu = Math.max(0, p.amountMu - p.refundedMu);
     if (netMu <= 0) continue;
@@ -338,6 +364,69 @@ export async function buildClientStatementData(
       paidAt: p.paidAt.toISOString(),
     });
     publicPaymentsByInv.set(p.invoiceId, arr);
+  }
+
+  const appendOpenInvoice = (inv: typeof schema.invoices.$inferSelect) => {
+    const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
+    const cc = inv.currencyCode.trim().toUpperCase() || 'USD';
+    const sym = resolveCurrencySymbol(cc, inv.currencySymbol);
+    const safeLink =
+      sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:']) || '';
+    const hasLateFee = Boolean(
+      inv.issuerSnapshot?.lateFeeAppliedAt && !inv.issuerSnapshot?.lateFeeWaivedAt
+    );
+    const lateFeeAmount =
+      hasLateFee &&
+      typeof inv.issuerSnapshot?.lateFeeAmountMu === 'number' &&
+      inv.issuerSnapshot.lateFeeAmountMu > 0
+        ? fromMinorUnits(inv.issuerSnapshot.lateFeeAmountMu, cc)
+        : undefined;
+    openInvoices.push({
+      id: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      publicToken: inv.publicToken,
+      documentType: docType,
+      status: inv.status,
+      issueDate: inv.issueDate,
+      dueDate: inv.dueDate,
+      currencyCode: cc,
+      currencySymbol: sym,
+      grandTotalMu: inv.grandTotalMu,
+      amountPaidMu: inv.amountPaidMu,
+      balanceDueMu: inv.balanceDueMu,
+      grandTotal: fromMinorUnits(inv.grandTotalMu, cc),
+      amountPaid: fromMinorUnits(inv.amountPaidMu, cc),
+      balanceDue: fromMinorUnits(inv.balanceDueMu, cc),
+      paymentLink: safeLink,
+      sentAt: inv.sentAt ? inv.sentAt.toISOString() : null,
+      voidedAt: null,
+      ...(hasLateFee ? { hasLateFee: true } : {}),
+      ...(lateFeeAmount !== undefined ? { lateFeeAmount } : {}),
+    });
+
+    let openBucket = openBalanceMap.get(cc);
+    if (!openBucket) {
+      openBucket = {
+        currencyCode: cc,
+        currencySymbol: sym,
+        invoiceCount: 0,
+        invoicedMu: 0,
+        paidMu: 0,
+        balanceDueMu: 0,
+        invoiced: 0,
+        paid: 0,
+        balanceDue: 0,
+      };
+      openBalanceMap.set(cc, openBucket);
+    }
+    openBucket.invoiceCount += 1;
+    openBucket.invoicedMu += inv.grandTotalMu;
+    openBucket.paidMu += inv.amountPaidMu;
+    openBucket.balanceDueMu += inv.balanceDueMu;
+  };
+
+  for (const priorOpen of priorOpenInvRows) {
+    appendOpenInvoice(priorOpen);
   }
 
   for (const inv of invRows) {
@@ -382,7 +471,9 @@ export async function buildClientStatementData(
       const latestPaidAt =
         invPayments.length > 0
           ? invPayments[invPayments.length - 1].paidAt
-          : inv.updatedAt.toISOString();
+          : inv.sentAt
+            ? inv.sentAt.toISOString()
+            : inv.issueDate;
       paidInvoices.push({
         id: inv.id,
         invoiceNumber: inv.invoiceNumber,
@@ -403,72 +494,20 @@ export async function buildClientStatementData(
     }
 
     if (isIssuedOpenInvoice(inv)) {
-      const safeLink =
-        sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:']) || '';
-      const hasLateFee = Boolean(
-        inv.issuerSnapshot?.lateFeeAppliedAt && !inv.issuerSnapshot?.lateFeeWaivedAt
-      );
-      const lateFeeAmount =
-        hasLateFee &&
-        typeof inv.issuerSnapshot?.lateFeeAmountMu === 'number' &&
-        inv.issuerSnapshot.lateFeeAmountMu > 0
-          ? fromMinorUnits(inv.issuerSnapshot.lateFeeAmountMu, cc)
-          : undefined;
-      openInvoices.push({
-        id: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        publicToken: inv.publicToken,
-        documentType: docType,
-        status: inv.status,
-        issueDate: inv.issueDate,
-        dueDate: inv.dueDate,
-        currencyCode: cc,
-        currencySymbol: sym,
-        grandTotalMu: inv.grandTotalMu,
-        amountPaidMu: inv.amountPaidMu,
-        balanceDueMu: inv.balanceDueMu,
-        grandTotal: fromMinorUnits(inv.grandTotalMu, cc),
-        amountPaid: fromMinorUnits(inv.amountPaidMu, cc),
-        balanceDue: fromMinorUnits(inv.balanceDueMu, cc),
-        paymentLink: safeLink,
-        sentAt: inv.sentAt ? inv.sentAt.toISOString() : null,
-        voidedAt: null,
-        ...(hasLateFee ? { hasLateFee: true } : {}),
-        ...(lateFeeAmount !== undefined ? { lateFeeAmount } : {}),
-      });
-
-      let openBucket = openBalanceMap.get(cc);
-      if (!openBucket) {
-        openBucket = {
-          currencyCode: cc,
-          currencySymbol: sym,
-          invoiceCount: 0,
-          invoicedMu: 0,
-          paidMu: 0,
-          balanceDueMu: 0,
-          invoiced: 0,
-          paid: 0,
-          balanceDue: 0,
-        };
-        openBalanceMap.set(cc, openBucket);
-      }
-      openBucket.invoiceCount += 1;
-      openBucket.invoicedMu += inv.grandTotalMu;
-      openBucket.paidMu += inv.amountPaidMu;
-      openBucket.balanceDueMu += inv.balanceDueMu;
+      appendOpenInvoice(inv);
     }
   }
 
   for (const p of paymentRows) {
     if (p.direction !== 'inbound' || p.status !== 'succeeded') continue;
-    if (p.invoiceId && !billableInvIds.has(p.invoiceId)) continue;
+    if (p.invoiceId && !allBillableInvIds.has(p.invoiceId)) continue;
     const t = ensureCurrency(p.currencyCode);
     t.paymentsMu += Math.max(0, p.amountMu - p.refundedMu);
   }
 
   for (const cn of scopedCredits) {
     if (cn.status !== 'applied') continue;
-    if (cn.invoiceId && !billableInvIds.has(cn.invoiceId)) {
+    if (cn.invoiceId && !allBillableInvIds.has(cn.invoiceId)) {
       continue;
     }
     const t = ensureCurrency(cn.currencyCode);

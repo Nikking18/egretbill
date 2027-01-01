@@ -205,6 +205,12 @@ input[type="range"].volt-range {
   cursor: pointer;
 }
 
+input[type="range"].volt-range:focus-visible {
+  outline: 2px solid #9fe870;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 4px rgba(159, 232, 112, 0.28);
+}
+
 input[type="range"].volt-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -241,13 +247,25 @@ input[type="range"].volt-range::-moz-range-thumb {
   display: none;
 }
 
-/* Mobile workspace tab strip scroll-affordance mask (desktop >= 640px stays unmasked) */
+/* Mobile & tablet workspace tab strip scroll-affordance mask (desktop >= 1024px stays unmasked) */
 [data-tour="workspace-tabs"] {
   -webkit-mask-image: none;
   mask-image: none;
 }
 
-@media (max-width: 639px) {
+@media (min-width: 640px) and (max-width: 1023px) {
+  [data-tour="workspace-tabs"] {
+    gap: 0.25rem;
+    font-size: 12px;
+  }
+
+  [data-tour="workspace-tabs"] > button {
+    padding-left: 0.625rem;
+    padding-right: 0.625rem;
+  }
+}
+
+@media (max-width: 1023px) {
   [data-tour="workspace-tabs"][data-fade-left="true"][data-fade-right="true"] {
     -webkit-mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 36px), transparent 100%);
     mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 36px), transparent 100%);

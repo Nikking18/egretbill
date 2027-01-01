@@ -167,6 +167,8 @@ export function BookkeeperConsoleClient() {
     });
   }, [overview, search, filterMode]);
 
+  const alertYear = overview?.summary?.summaryYear ?? new Date().getUTCFullYear();
+
   if ((!authPending && !isSignedIn) || signedOutError) {
     return (
       <div className="max-w-lg mx-auto bg-white border border-[#D4DFD7] rounded-2xl p-8 text-center shadow-xs mt-6 space-y-5">
@@ -178,7 +180,7 @@ export function BookkeeperConsoleClient() {
             Sign in to open All Client Workspaces
           </h1>
           <p className="text-sm text-[#4A5D52] leading-relaxed">
-            Monitor overdue balances, pending Autopilot drafts, client replies, and 2026 tax alerts
+            Monitor overdue balances, pending Autopilot drafts, client replies, and {alertYear} tax alerts
             across every workspace you manage.
           </p>
         </div>
@@ -272,7 +274,7 @@ export function BookkeeperConsoleClient() {
             All Client Workspaces
           </h1>
           <p className="text-sm text-[#4A5D52] mt-1 max-w-2xl">
-            Spot overdue balances, pending drafts, client disputes, and 2026 tax alerts across all
+            Spot overdue balances, pending drafts, client disputes, and {alertYear} tax alerts across all
             workspaces you manage—sorted by urgency.
           </p>
         </div>
@@ -341,7 +343,7 @@ export function BookkeeperConsoleClient() {
           </div>
           <div>
             <p className="font-mono text-[10px] font-bold uppercase tracking-wide text-[#4A5D52]">
-              2026 Tax Alerts
+              {summary.summaryYear ?? alertYear} Tax Alerts
             </p>
             <p className="mt-1 text-lg font-extrabold font-mono text-amber-800 tabular-nums">
               {summary.taxAlertsCount}

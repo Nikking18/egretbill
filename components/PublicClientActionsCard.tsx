@@ -17,6 +17,7 @@ export interface PublicClientActionsCardProps {
   token: string;
   initialAction?: string | null;
   actionSig?: string | null;
+  actionSigStatus?: 'valid' | 'expired' | 'invalid' | null;
   defaultPayDate: string;
   minPayDate: string;
   maxPayDate: string;
@@ -26,6 +27,7 @@ export function PublicClientActionsCard({
   token,
   initialAction,
   actionSig,
+  actionSigStatus,
   defaultPayDate,
   minPayDate,
   maxPayDate,
@@ -82,6 +84,7 @@ export function PublicClientActionsCard({
 
   return (
     <section
+      id="client-actions"
       aria-label="Quick client invoice actions"
       className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-3"
     >
@@ -140,6 +143,20 @@ export function PublicClientActionsCard({
           </button>
         </div>
       </div>
+
+      {!resultMessage && (actionSigStatus === 'expired' || actionSigStatus === 'invalid') && (
+        <div
+          role="status"
+          className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+          <span>
+            {actionSigStatus === 'expired'
+              ? 'This quick-action link has expired, but you can still submit below.'
+              : 'This quick-action link is no longer valid, but you can still submit below.'}
+          </span>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2">

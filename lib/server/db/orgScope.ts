@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import { UUID_RE } from '../../types';
 import { getDb, type DbOrTx } from './index';
 import {
@@ -166,8 +166,10 @@ export function withOrgScope(organizationId: string, executor: DbOrTx = getDb())
           whereOrg(
             invoices,
             inArray(invoices.status, ['Sent', 'Viewed']),
+            isNull(invoices.voidedAt),
             lt(invoices.dueDate, todayIso),
-            gt(invoices.balanceDueMu, 0)
+            gt(invoices.balanceDueMu, 0),
+            sql`coalesce(${invoices.issuerSnapshot}->>'documentType', 'invoice') NOT IN ('quote', 'estimate', 'receipt')`
           )
         );
     },

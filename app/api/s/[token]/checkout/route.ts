@@ -7,6 +7,8 @@ import {
   handleApiError,
   isUuid,
   jsonNoStore,
+  readFormDataWithLimit,
+  readRequestTextWithLimit,
 } from '../../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
 import { loadPublicStatementByToken } from '../../../../../lib/server/statements';
@@ -30,8 +32,12 @@ async function parseCheckoutBody(req: Request): Promise<{
   isFormSubmit: boolean;
 }> {
   const contentType = (req.headers.get('content-type') || '').toLowerCase();
-  if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
-    const form = await req.formData();
+  if (contentType.includes('multipart/form-data')) {
+    const form = await readFormDataWithLimit(
+      req,
+      16_000,
+      'Request payload is too large.'
+    );
     const rawCurrency = form.get('currencyCode');
     const rawInvoiceId = form.get('invoiceId');
     const rawProvider = form.get('provider');
@@ -43,10 +49,29 @@ async function parseCheckoutBody(req: Request): Promise<{
     return { input, isFormSubmit: true };
   }
 
-  const rawText = await req.text();
-  if (Buffer.byteLength(rawText, 'utf8') > 16_000) {
-    throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
+  if (contentType.includes('application/x-www-form-urlencoded')) {
+    const rawForm = await readRequestTextWithLimit(
+      req,
+      16_000,
+      'Request payload is too large.'
+    );
+    const form = new URLSearchParams(rawForm);
+    const rawCurrency = form.get('currencyCode');
+    const rawInvoiceId = form.get('invoiceId');
+    const rawProvider = form.get('provider');
+    const input = StatementCheckoutSchema.parse({
+      currencyCode: rawCurrency && rawCurrency.trim() ? rawCurrency : undefined,
+      invoiceId: rawInvoiceId && rawInvoiceId.trim() ? rawInvoiceId : undefined,
+      provider: rawProvider && rawProvider.trim() ? rawProvider : undefined,
+    });
+    return { input, isFormSubmit: true };
   }
+
+  const rawText = await readRequestTextWithLimit(
+    req,
+    16_000,
+    'Request payload is too large.'
+  );
   if (!rawText.trim()) {
     return { input: {}, isFormSubmit: false };
   }

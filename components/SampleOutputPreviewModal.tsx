@@ -74,9 +74,9 @@ function SampleOutputPreviewDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#F5F8F5] border border-[#D4DFD7] rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden my-auto">
+      <div className="bg-[#F5F8F5] border border-[#D4DFD7] rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90dvh] flex flex-col overflow-hidden my-auto">
         {/* Modal Header */}
-        <div className="bg-[#112A1F] text-white px-5 py-4 flex items-start justify-between gap-4">
+        <div className="shrink-0 bg-[#112A1F] text-white px-5 py-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2
@@ -104,8 +104,8 @@ function SampleOutputPreviewDialog({
         </div>
 
         {/* Interactive Tabs */}
-        <div className="bg-white border-b border-[#D4DFD7] px-3 sm:px-5 pt-2 sm:pt-3">
-          <div role="tablist" aria-label="Sample output views" className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5">
+        <div className="shrink-0 bg-white border-b border-[#D4DFD7] px-3 sm:px-5 pt-2 sm:pt-3">
+          <div role="tablist" aria-label="Sample output views" className="flex flex-nowrap items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none">
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
@@ -116,7 +116,7 @@ function SampleOutputPreviewDialog({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-[11px] sm:text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-[11px] sm:text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                     selected
                       ? 'border-[#112A1F] text-[#0D1912]'
                       : 'border-transparent text-[#4A5D52] hover:text-[#0D1912]'
@@ -131,7 +131,7 @@ function SampleOutputPreviewDialog({
         </div>
 
         {/* Tab Panel Body */}
-        <div role="tabpanel" className="p-4 sm:p-6 max-h-[68vh] overflow-y-auto">
+        <div role="tabpanel" className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto">
           {activeTab === 'pdf' && (
             <div className="bg-white border border-[#D4DFD7] rounded-xl shadow-xs overflow-hidden">
               <div className="h-2 bg-[#112A1F]" />
@@ -416,7 +416,7 @@ function SampleOutputPreviewDialog({
         </div>
 
         {/* Modal Footer */}
-        <div className="bg-white border-t border-[#D4DFD7] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="shrink-0 bg-white border-t border-[#D4DFD7] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-[11px] text-[#4A5D52]">
             Illustrative sample data. Start in Guest Mode with zero signup or create a free account.
           </p>

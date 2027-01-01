@@ -471,11 +471,43 @@ export async function GET(req: Request) {
       .limit(MAX_EXPORT_SCAN_ROWS);
 
     if (expenseRows.length > 0) {
+      const missingExpInvIds = Array.from(
+        new Set(
+          expenseRows
+            .map((exp) => exp.rebilledInvoiceId)
+            .filter((id): id is string => Boolean(id))
+            .filter((id) => !invMetaById.has(id))
+        )
+      );
+      const expInvNumberById = new Map<string, string>();
+      for (const [id, meta] of invMetaById) {
+        expInvNumberById.set(id, meta.invoiceNumber);
+      }
+      if (missingExpInvIds.length > 0) {
+        const extraExpInvs = await queryByIdChunks(missingExpInvIds, (chunkIds) =>
+          db
+            .select({
+              id: schema.invoices.id,
+              invoiceNumber: schema.invoices.invoiceNumber,
+            })
+            .from(schema.invoices)
+            .where(
+              and(
+                eq(schema.invoices.organizationId, ctx.organization.id),
+                inArray(schema.invoices.id, chunkIds)
+              )
+            )
+        );
+        for (const inv of extraExpInvs) {
+          expInvNumberById.set(inv.id, inv.invoiceNumber);
+        }
+      }
+
       const serializedExpenses = expenseRows.map((exp) =>
         serializeExpense(
           exp,
           exp.clientId ? clientNameById.get(exp.clientId) ?? null : null,
-          exp.rebilledInvoiceId ? invMetaById.get(exp.rebilledInvoiceId)?.invoiceNumber ?? null : null
+          exp.rebilledInvoiceId ? expInvNumberById.get(exp.rebilledInvoiceId) ?? null : null
         )
       );
       zipEntries.push({

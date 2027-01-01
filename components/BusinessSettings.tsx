@@ -52,6 +52,7 @@ interface BusinessSettingsProps {
   mode?: WorkspaceMode;
   planInfo?: WorkspacePlanInfo;
   onSaveProfile: (profile: BusinessProfile) => Promise<unknown>;
+  onPatchProfile?: (patch: Partial<BusinessProfile>) => void;
   onClearProfile: () => Promise<unknown>;
   onUploadLogo?: (file: File) => Promise<{ logoBase64?: string; logoUrl?: string }>;
   onRemoveLogo?: () => Promise<void>;
@@ -60,7 +61,7 @@ interface BusinessSettingsProps {
 const INPUT_CLS =
   'w-full rounded-lg border border-slate-200 bg-white text-slate-900 px-3 py-2 text-xs focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10';
 const LABEL_CLS = 'block text-[11px] font-semibold text-slate-600 mb-1.5';
-const SINGLE_EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const SINGLE_EMAIL_RE = /^[^\s@,;<>"'\\()]+@(?:[^\s@,;<>"'\\().]+\.)+[^\s@,;<>"'\\().]+$/;
 const EMAIL_CONTROL_CHARS_RE = /[\r\n\t\u0000-\u001F\u007F]/;
 
 export function BusinessSettings({
@@ -68,6 +69,7 @@ export function BusinessSettings({
   mode = 'guest',
   planInfo = GUEST_PLAN_INFO,
   onSaveProfile,
+  onPatchProfile,
   onClearProfile,
   onUploadLogo,
   onRemoveLogo,
@@ -87,6 +89,7 @@ export function BusinessSettings({
   const [verifyingEmail, setVerifyingEmail] = useState<boolean>(false);
   const [verifyFeedback, setVerifyFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [verifiedEmailOverride, setVerifiedEmailOverride] = useState<string | null>(null);
+  const [prevOrgId, setPrevOrgId] = useState<string | null>(planInfo.orgId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clearDialogRef = useRef<HTMLDivElement>(null);
   const closeClearConfirm = useCallback(() => setShowClearConfirm(false), []);
@@ -112,6 +115,14 @@ export function BusinessSettings({
       alive = false;
     };
   }, [mode, planInfo.orgId]);
+
+  if (prevOrgId !== planInfo.orgId) {
+    setPrevOrgId(planInfo.orgId);
+    setVerifiedEmailOverride(null);
+    setVerifyFeedback(null);
+    setNotification(null);
+    setLogoError(null);
+  }
 
   if (prevProfile !== profile) {
     const onlyLogoChanged =
@@ -251,11 +262,14 @@ export function BusinessSettings({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotification(null);
+    setVerifyFeedback(null);
 
-    if (formData.email?.trim()) {
+    const trimmedEmail = (formData.email || '').trim();
+    if (trimmedEmail) {
       if (
+        trimmedEmail.length > 254 ||
         EMAIL_CONTROL_CHARS_RE.test(formData.email) ||
-        !SINGLE_EMAIL_RE.test(formData.email.trim())
+        !SINGLE_EMAIL_RE.test(trimmedEmail)
       ) {
         setNotification({
           type: 'error',
@@ -282,9 +296,17 @@ export function BusinessSettings({
       }
     }
 
+    const emailChanged =
+      trimmedEmail.toLowerCase() !== (profile.email || '').trim().toLowerCase();
+
     setIsSaving(true);
     try {
       await onSaveProfile(formData);
+      if (emailChanged) {
+        setVerifiedEmailOverride(null);
+        setVerifyFeedback(null);
+        setLogoError(null);
+      }
       if (mode === 'cloud' && canEditOrgSettings && reviewLinkDirty) {
         const ftuRes = await fetch('/api/v1/dashboard/ftu', {
           method: 'POST',
@@ -321,7 +343,12 @@ export function BusinessSettings({
     const rawEmail = formData.email || '';
     const trimmedEmail = rawEmail.trim();
     setVerifyFeedback(null);
-    if (!trimmedEmail || EMAIL_CONTROL_CHARS_RE.test(rawEmail) || !SINGLE_EMAIL_RE.test(trimmedEmail)) {
+    if (
+      !trimmedEmail ||
+      trimmedEmail.length > 254 ||
+      EMAIL_CONTROL_CHARS_RE.test(rawEmail) ||
+      !SINGLE_EMAIL_RE.test(trimmedEmail)
+    ) {
       setVerifyFeedback({
         kind: 'err',
         text: 'Please enter a valid single email address before verifying.',
@@ -348,6 +375,7 @@ export function BusinessSettings({
       });
       const data = (await res.json().catch(() => ({}))) as {
         verified?: boolean;
+        autoVerified?: boolean;
         email?: string;
         message?: string;
       };
@@ -363,6 +391,7 @@ export function BusinessSettings({
         const verifiedAddr = (data.email || trimmedEmail).toLowerCase();
         setVerifiedEmailOverride(verifiedAddr);
         setFormData((prev) => ({ ...prev, emailVerified: true }));
+        onPatchProfile?.({ emailVerified: true });
         setVerifyFeedback({
           kind: 'ok',
           text: 'Business Reply-To email verified!',
@@ -388,6 +417,10 @@ export function BusinessSettings({
 
   const handleClear = async () => {
     setIsResetting(true);
+    setVerifiedEmailOverride(null);
+    setVerifyFeedback(null);
+    setNotification(null);
+    setLogoError(null);
     try {
       await onClearProfile();
       setShowClearConfirm(false);
@@ -701,7 +734,7 @@ export function BusinessSettings({
                   <label htmlFor="settings-business-email" className="text-[11px] font-semibold text-slate-600">
                     Email Address
                   </label>
-                  {mode === 'cloud' && formData.email && (() => {
+                  {mode === 'cloud' && formData.email.trim() && (() => {
                     const isVerified = Boolean(
                       (profile.emailVerified &&
                         formData.email.trim().toLowerCase() ===
@@ -1156,7 +1189,7 @@ export function BusinessSettings({
 
       {mode === 'cloud' && (
         <div className="pt-2 space-y-5">
-          <TaxRatesManager mode="cloud" role={planInfo.role} />
+          <TaxRatesManager mode="cloud" role={planInfo.role} orgId={planInfo.orgId} />
         </div>
       )}
 

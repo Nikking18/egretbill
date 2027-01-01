@@ -5,7 +5,7 @@ import {
   ApiError,
   handleApiError,
   jsonNoStore,
-  parseJsonBody,
+  readRequestTextWithLimit,
 } from '../../../../../lib/server/http';
 import { toMinorUnits } from '../../../../../lib/server/money';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/server/rateLimit';
@@ -54,25 +54,21 @@ export async function POST(req: Request, context: RouteContext) {
       throw new ApiError(409, 'conflict', 'This invoice is already paid in full.');
     }
 
-    const contentLength = Number(req.headers.get('content-length') ?? 0);
-    if (Number.isFinite(contentLength) && contentLength > 16_000) {
-      throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
+    const rawBody = await readRequestTextWithLimit(
+      req,
+      16_000,
+      'Request payload is too large.'
+    );
+    let input: z.infer<typeof PublicCheckoutSchema> = { payDeposit: false };
+    if (rawBody.trim()) {
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawBody);
+      } catch {
+        throw new ApiError(400, 'validation_error', 'Request body must be valid JSON.');
+      }
+      input = PublicCheckoutSchema.parse(parsedJson);
     }
-    const rawBody = await req.text();
-    if (Buffer.byteLength(rawBody, 'utf8') > 16_000) {
-      throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-    }
-    const input = rawBody.trim()
-      ? await parseJsonBody(
-          new Request(req.url, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: rawBody,
-          }),
-          PublicCheckoutSchema,
-          16_000
-        )
-      : { payDeposit: false };
 
     const currencyCode = (
       bundle.invoice.currencyCode ||

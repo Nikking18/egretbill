@@ -428,7 +428,7 @@ export function LandingPage() {
                     value={feeMath.vol}
                     onChange={(e) => setAnnualVolume(Number(e.target.value))}
                     aria-label="Annual invoiced volume in USD"
-                    className="volt-range w-full"
+                    className="volt-range w-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9FE870]"
                     style={{
                       background: `linear-gradient(to right, #9FE870 0%, #9FE870 ${feeMath.sliderPct}%, rgba(203,224,210,0.2) ${feeMath.sliderPct}%, rgba(203,224,210,0.2) 100%)`,
                     }}

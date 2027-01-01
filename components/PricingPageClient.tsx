@@ -516,6 +516,7 @@ export function PricingPageClient() {
               {!showPromoInput ? (
                 <button
                   type="button"
+                  aria-expanded={showPromoInput}
                   onClick={() => setShowPromoInput(true)}
                   className="text-xs font-medium text-slate-600 hover:text-emerald-800 underline underline-offset-2 min-h-[44px] sm:min-h-[32px] px-2 transition-colors cursor-pointer"
                 >

@@ -9,6 +9,7 @@ import {
   handleApiError,
   jsonNoStore,
   parseUuidParam,
+  readRequestTextWithLimit,
 } from '../../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
@@ -33,7 +34,11 @@ export async function POST(
     assertPermission(ctx, 'invoice:write_draft');
     const { id } = await context.params;
     const threadId = parseUuidParam(id);
-    const rawBody = await req.text();
+    const rawBody = await readRequestTextWithLimit(
+      req,
+      4_000,
+      'Request payload is too large.'
+    );
     let input: z.infer<typeof ResolveThreadSchema> = {
       status: 'resolved',
       resumeReminders: false,
@@ -41,9 +46,6 @@ export async function POST(
       messageId: undefined,
     };
     if (rawBody.trim().length > 0) {
-      if (Buffer.byteLength(rawBody, 'utf8') > 4_000) {
-        throw new ApiError(413, 'payload_too_large', 'Request payload is too large.');
-      }
       let parsedJson: unknown;
       try {
         parsedJson = JSON.parse(rawBody);

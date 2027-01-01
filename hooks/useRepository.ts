@@ -1123,6 +1123,22 @@ export function useRepository() {
     [mode, repo, sessionUserId]
   );
 
+  const patchProfile = useCallback(
+    (patch: Partial<BusinessProfile>) => {
+      setProfile((prev) => {
+        const next: BusinessProfile = { ...prev, ...patch };
+        if (mode === 'cloud') {
+          patchWarmCloudWorkspaceEntry(sessionUserId, orgIdRef.current, (entry) => ({
+            ...entry,
+            profile: next,
+          }));
+        }
+        return next;
+      });
+    },
+    [mode, sessionUserId]
+  );
+
   const resetProfile = useCallback(async (): Promise<BusinessProfile> => {
     const reset = await repo.resetProfile();
     setProfile(reset);
@@ -1347,6 +1363,7 @@ export function useRepository() {
     addItemToInvoice,
 
     saveProfile,
+    patchProfile,
     resetProfile,
     uploadLogo,
     removeLogo,

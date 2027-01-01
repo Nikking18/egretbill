@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { formatCurrency } from '../lib/calculations';
+import { formatCurrency, localToday } from '../lib/calculations';
 import { getEntitlements, type Plan } from '../lib/entitlements';
 import { currencyMinorDigits } from '../lib/server/money';
 import { CURRENCIES } from '../lib/types';
@@ -99,7 +99,7 @@ export function ExpensesClient() {
   // Add/Edit Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ExpenseItem | null>(null);
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [formDate, setFormDate] = useState(() => localToday());
   const [formVendor, setFormVendor] = useState('');
   const [formAmount, setFormAmount] = useState('');
   const [formTax, setFormTax] = useState('0');
@@ -305,7 +305,7 @@ export function ExpensesClient() {
 
   const openAddModal = () => {
     setEditing(null);
-    setFormDate(new Date().toISOString().slice(0, 10));
+    setFormDate(localToday());
     setFormVendor('');
     setFormAmount('');
     setFormTax('0');
@@ -510,7 +510,8 @@ export function ExpensesClient() {
     );
   }
 
-  const years = [new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2];
+  const maxYear = Math.max(new Date().getFullYear(), new Date().getUTCFullYear());
+  const years = [maxYear, maxYear - 1, maxYear - 2];
 
   return (
     <div className="space-y-6">

@@ -20,10 +20,45 @@ export interface AppSessionState {
   data: { user: AppSessionUser } | null;
   isPending: boolean;
   authProvider: 'clerk' | 'better-auth';
-  signOut: () => Promise<void>;
+  signOut: (options?: { redirectUrl?: string }) => Promise<void>;
 }
 
 const AuthBridgeContext = createContext<AppSessionState | null>(null);
+
+function hasAsciiControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function sanitizeSignOutRedirectUrl(raw?: string): string {
+  if (!raw) return '/';
+  const trimmed = raw.trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('://') ||
+    hasAsciiControlChars(trimmed)
+  ) {
+    return '/';
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://egretbill.local');
+    if (
+      parsed.origin !== 'https://egretbill.local' ||
+      !parsed.pathname.startsWith('/') ||
+      parsed.pathname.startsWith('//')
+    ) {
+      return '/';
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '/';
+  }
+}
 
 async function clearServiceWorkerCaches(): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -61,11 +96,12 @@ function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
     }
   }, [isLoaded, user]);
 
-  const handleSignOut = useCallback(async () => {
+  const handleSignOut = useCallback(async (options?: { redirectUrl?: string }) => {
     const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
     clearCloudWorkspaceCache(user?.id);
     await clearServiceWorkerCaches();
-    await clerk.signOut({ redirectUrl: '/' });
+    const safeRedirect = sanitizeSignOutRedirectUrl(options?.redirectUrl);
+    await clerk.signOut({ redirectUrl: safeRedirect });
   }, [clerk, user?.id]);
 
   const value = useMemo<AppSessionState>(() => {
@@ -131,7 +167,8 @@ function BetterAuthBridge({ children }: { children: React.ReactNode }) {
     }
   }, [data?.user, isPending]);
 
-  const handleSignOut = useCallback(async () => {
+  const handleSignOut = useCallback(async (options?: { redirectUrl?: string }) => {
+    void options;
     const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
     clearCloudWorkspaceCache(data?.user?.id);
     await clearServiceWorkerCaches();
@@ -187,7 +224,8 @@ export function useAuthBridge(): AppSessionState {
       data: null,
       isPending: false,
       authProvider: 'better-auth',
-      signOut: async () => {
+      signOut: async (options?: { redirectUrl?: string }) => {
+        void options;
         const { clearCloudWorkspaceCache } = await import('../hooks/useRepository');
         clearCloudWorkspaceCache();
         await clearServiceWorkerCaches();

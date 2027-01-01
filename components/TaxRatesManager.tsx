@@ -37,6 +37,7 @@ export interface TaxRatesManagerProps {
   mode?: 'guest' | 'cloud';
   role?: string;
   canEdit?: boolean;
+  orgId?: string | null;
 }
 
 const INPUT_CLS =
@@ -47,6 +48,7 @@ export function TaxRatesManager({
   mode = 'cloud',
   role = 'viewer',
   canEdit,
+  orgId,
 }: TaxRatesManagerProps) {
   const editable =
     mode === 'cloud' &&
@@ -95,6 +97,7 @@ export function TaxRatesManager({
           throw new Error(data?.message || 'Failed to load tax rates.');
         }
         setRates(Array.isArray(data.taxRates) ? data.taxRates : []);
+        setError(null);
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Failed to load tax rates.');
@@ -105,7 +108,7 @@ export function TaxRatesManager({
     return () => {
       active = false;
     };
-  }, [mode]);
+  }, [mode, orgId]);
 
   const handleAddPreset = async (preset: TaxRatePreset) => {
     if (!editable) return;
