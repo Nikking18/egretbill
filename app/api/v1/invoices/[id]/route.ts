@@ -1337,7 +1337,10 @@ export async function DELETE(req: Request, context: RouteContext) {
         );
       }
 
-      if (await hasLedgerRows(tx, ctx.organization.id, validId)) {
+      if (
+        existing.invoice.amountPaidMu > 0 ||
+        (await hasLedgerRows(tx, ctx.organization.id, validId))
+      ) {
         throw new ApiError(
           409,
           'conflict',

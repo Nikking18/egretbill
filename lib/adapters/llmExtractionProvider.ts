@@ -287,19 +287,23 @@ export interface LLMExtractionProvider {
   }): Promise<ClassifiedArReply>;
 }
 
-const IBAN_BODY_UPPER =
-  '[A-Z]{2}\\d{2}(?:(?=[A-Z0-9]*\\d)[A-Z0-9]{11,30}|(?:[ -][A-Z]{2,4})?(?:[ -](?=[A-Z0-9]*\\d)[A-Z0-9]{4,30}){1,7}(?:[ -](?=[A-Z0-9]*\\d)[A-Z0-9]{1,11})?)';
-const IBAN_BODY_LOWER =
-  '[a-z]{2}\\d{2}(?:(?=[a-z0-9]*\\d)[a-z0-9]{11,30}|(?:[ -][a-z]{2,4})?(?:[ -](?=[a-z0-9]*\\d)[a-z0-9]{4,30}){1,7}(?:[ -](?=[a-z0-9]*\\d)[a-z0-9]{1,11})?)';
+function buildIbanBodyPattern(letterClass: 'A-Z' | 'a-z'): string {
+  const alnum = `${letterClass}0-9`;
+  const digitGroup = `(?=[${alnum}]*\\d)[${alnum}]{1,30}`;
+  return `[${letterClass}]{2}\\d{2}(?:[${alnum}]{1,30}(?:[ -]${digitGroup}){0,9}|(?:[ -][${letterClass}]{2,4})?(?:[ -]${digitGroup}){1,9})`;
+}
+
+const IBAN_BODY_UPPER = buildIbanBodyPattern('A-Z');
+const IBAN_BODY_LOWER = buildIbanBodyPattern('a-z');
 const UNLABELED_IBAN_RE = new RegExp(`\\b${IBAN_BODY_UPPER}\\b`, 'g');
 const LABELED_IBAN_RE = new RegExp(
-  `\\b[Ii][Bb][Aa][Nn](?:\\s*(?:[:#=-]|[Nn][Oo]\\.?|[Nn][Uu][Mm][Bb][Ee][Rr]|[Ii][Ss])){0,3}\\s*(?:${IBAN_BODY_UPPER}|${IBAN_BODY_LOWER})\\b`,
+  `\\b[Ii][Bb][Aa][Nn](?:\\s*(?:[:#=-]|[Nn][Oo]\\.?|[Nn][Uu][Mm][Bb][Ee][Rr]|[Ii][Ss])){0,3}\\s*(${IBAN_BODY_UPPER}|${IBAN_BODY_LOWER})\\b`,
   'g'
 );
 
-function isValidIbanBbanLength(candidate: string): boolean {
-  const bbanLen = candidate.slice(4).replace(/[ -]/g, '').length;
-  return bbanLen >= 11 && bbanLen <= 30;
+function isValidIbanBban(candidate: string): boolean {
+  const bban = candidate.slice(4).replace(/[ -]/g, '');
+  return bban.length >= 11 && bban.length <= 30 && /\d/.test(bban);
 }
 
 /**
@@ -312,15 +316,12 @@ export function stripSensitiveTaxIds(rawText: string): string {
     .replace(/\u0000/g, '')
     // Unlabeled IBANs (2 uppercase ISO country letters + 2 check digits + 11..30 BBAN chars)
     .replace(UNLABELED_IBAN_RE, (match) =>
-      isValidIbanBbanLength(match) ? '[REDACTED_IBAN]' : match
+      isValidIbanBban(match) ? '[REDACTED_IBAN]' : match
     )
     // Labeled IBANs (case-consistent uppercase or lowercase IBAN body after label)
-    .replace(LABELED_IBAN_RE, (match) => {
-      const ibanMatch = /([A-Za-z]{2}\d{2}.*)$/.exec(match);
-      return ibanMatch && isValidIbanBbanLength(ibanMatch[1])
-        ? '[REDACTED_TAX_OR_BANK_ID]'
-        : match;
-    })
+    .replace(LABELED_IBAN_RE, (match, ibanBody: string) =>
+      isValidIbanBban(ibanBody) ? '[REDACTED_TAX_OR_BANK_ID]' : match
+    )
     // Labeled SWIFT / BIC codes
     .replace(
       /\b(?:swift(?:\s*code)?|bic)(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*[a-z]{4}[a-z]{2}[a-z0-9]{2}(?:[a-z0-9]{3})?\b/gi,

@@ -75,13 +75,27 @@ function mockOrgSession(
   plan: 'free' | 'pro' | 'business' = 'pro',
   overrides: Partial<Awaited<ReturnType<typeof sessionMod.requireOrgContext>>> = {}
 ) {
-  return vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue({
+  const ctx: Awaited<ReturnType<typeof sessionMod.requireOrgContext>> = {
     ...ws,
     organization: { ...ws.organization, plan },
     effectivePlan: plan,
     scoped: withOrgScope(ws.organization.id, handle.db),
     ...overrides,
+  };
+  vi.spyOn(sessionMod, 'getAuthenticatedIdentity').mockResolvedValue({
+    user: {
+      id: ctx.user.id,
+      email: ctx.user.email,
+      name: ctx.user.name,
+      emailVerified: true,
+      image: ctx.user.image ?? null,
+      trialClaimedAt: ctx.user.trialClaimedAt ?? null,
+      activeOrganizationId: ctx.organization.id,
+    },
+    sessionId: 'sess-mock',
+    provider: 'better-auth',
   });
+  return vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue(ctx);
 }
 
 describe('Phase 2 Security Hardening Regression Suite (fix/security-phase2-e3428f0)', () => {

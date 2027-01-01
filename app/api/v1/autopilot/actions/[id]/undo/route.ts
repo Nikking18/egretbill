@@ -108,30 +108,38 @@ function isOtherPauseActionActive(
 ): boolean {
   const threadId = extractPauseActionThreadId(act);
   const linkedThread = threadId ? otherThreadMap.get(threadId) : undefined;
+  const isSnoozeAction =
+    act.actionType === 'ar.payment_sent_snooze' ||
+    act.actionType === 'ar.client_hub_snooze';
+  const undoObj = (act.undoPayloadJson ?? null) as {
+    appliedSnoozeUntil?: unknown;
+  } | null;
+  const evidenceObj = (act.evidenceRefsJson ?? null) as {
+    snoozedUntil?: unknown;
+  } | null;
+  const payloadSnoozeUntil = isSnoozeAction
+    ? typeof undoObj?.appliedSnoozeUntil === 'string' && undoObj.appliedSnoozeUntil.trim()
+      ? undoObj.appliedSnoozeUntil.trim()
+      : typeof evidenceObj?.snoozedUntil === 'string' && evidenceObj.snoozedUntil.trim()
+        ? evidenceObj.snoozedUntil.trim()
+        : null
+    : null;
+
   if (
     linkedThread &&
     (linkedThread.status === 'resolved' || linkedThread.status === 'ignored')
   ) {
-    return false;
+    const effectiveSnoozeUntil = linkedThread.snoozedUntil ?? payloadSnoozeUntil;
+    if (
+      !linkedThread.autoRemindersPaused &&
+      (!effectiveSnoozeUntil || effectiveSnoozeUntil < todayIso)
+    ) {
+      return false;
+    }
+    return true;
   }
 
-  const isSnoozeAction =
-    act.actionType === 'ar.payment_sent_snooze' ||
-    act.actionType === 'ar.client_hub_snooze';
   if (isSnoozeAction) {
-    const undoObj = (act.undoPayloadJson ?? null) as {
-      appliedSnoozeUntil?: unknown;
-    } | null;
-    const evidenceObj = (act.evidenceRefsJson ?? null) as {
-      snoozedUntil?: unknown;
-    } | null;
-    const payloadSnoozeUntil =
-      typeof undoObj?.appliedSnoozeUntil === 'string' && undoObj.appliedSnoozeUntil.trim()
-        ? undoObj.appliedSnoozeUntil.trim()
-        : typeof evidenceObj?.snoozedUntil === 'string' && evidenceObj.snoozedUntil.trim()
-          ? evidenceObj.snoozedUntil.trim()
-          : null;
-
     if (linkedThread) {
       if (linkedThread.status === 'snoozed') {
         const effectiveSnoozeUntil = linkedThread.snoozedUntil ?? payloadSnoozeUntil;

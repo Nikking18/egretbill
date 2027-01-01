@@ -11,7 +11,7 @@ import { POST as INBOX_RESOLVE_POST } from '../../app/api/v1/autopilot/inbox/[id
 import { PATCH as AUTOPILOT_POLICY_PATCH } from '../../app/api/v1/autopilot/policy/route';
 import { GET as EXPENSES_GET } from '../../app/api/v1/expenses/route';
 import { POST as INVOICES_POST } from '../../app/api/v1/invoices/route';
-import { PUT as INVOICE_PUT } from '../../app/api/v1/invoices/[id]/route';
+import { DELETE as INVOICE_DELETE, PUT as INVOICE_PUT } from '../../app/api/v1/invoices/[id]/route';
 import { POST as INVOICE_APPROVE_POST } from '../../app/api/v1/invoices/[id]/approve/route';
 import { POST as CHANGE_ORDER_POST } from '../../app/api/v1/invoices/[id]/change-order/route';
 import { POST as PAYMENTS_POST } from '../../app/api/v1/invoices/[id]/payments/route';
@@ -296,6 +296,26 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       expect(switchRes.status).toBe(403);
       expect((await switchRes.json()).error).toBe('plan_required');
 
+      // 2b. User whose CURRENT activeOrganizationId seat is suspended can switch AWAY (200) to an active workspace they own
+      await dbHandle.db
+        .update(schema.user)
+        .set({ activeOrganizationId: ownerWs.organization.id })
+        .where(eq(schema.user.id, memberWs.user.id));
+      const switchAwayRes = await WORKSPACE_SWITCH_POST(
+        makeJsonReq(
+          'http://localhost:3000/api/v1/workspace/switch',
+          'POST',
+          { organizationId: memberWs.organization.id },
+          { cookie: cookieHeader }
+        )
+      );
+      expect(switchAwayRes.status).toBe(200);
+      expect(await switchAwayRes.json()).toMatchObject({
+        ok: true,
+        organizationId: memberWs.organization.id,
+        role: 'owner',
+      });
+
       // 3. GET /api/v1/workspace excludes suspended non-owner seats from workspaces list
       const wsGetRes = await WORKSPACE_GET(
         new Request('http://localhost:3000/api/v1/workspace', {
@@ -558,6 +578,17 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       const strippedConsulting = stripSensitiveTaxIds('IBAN: DE89370400440532013000 Consulting 100');
       expect(strippedConsulting).not.toContain('DE89370400440532013000');
       expect(strippedConsulting).toContain('Consulting 100');
+
+      for (const mixedIban of [
+        'IBAN: DE893704 0044 0532 0130 00 Consulting 100',
+        'IBAN: DE89370400440532 0130 00 Consulting 100',
+      ]) {
+        const strippedMixed = stripSensitiveTaxIds(mixedIban);
+        expect(strippedMixed).toContain('[REDACTED_IBAN]');
+        expect(strippedMixed).toContain('Consulting 100');
+        expect(strippedMixed).not.toContain('DE893704');
+        expect(strippedMixed).not.toContain('0130');
+      }
 
       dbHandle = await createTestDb();
       const ws = await seedWorkspace(dbHandle.db, { email: 'co-s2@test.local', plan: 'pro' });
@@ -1071,6 +1102,37 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       expect(migratedInv.status).toBe('Draft');
       expect(migratedInv.amountPaidMu).toBe(100_000);
       expect(migratedInv.balanceDueMu).toBe(0);
+
+      // Notes edit on Dual-Approval-downgraded historically paid Draft succeeds (200) while preserving Draft + amountPaidMu; DELETE rejects with 409 conflict
+      vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue(bizCtx);
+      const putNotesRes = await INVOICE_PUT(
+        makeJsonReq(`http://localhost:3000/api/v1/invoices/${migratedInv.id}`, 'PUT', {
+          invoiceNumber: 'INV-MIG-LIVE-1',
+          status: 'Draft',
+          date: '2026-12-01',
+          amountPaid: 1000,
+          notes: 'Updated notes after migration',
+          lineItems: [
+            { description: 'Big Project', quantity: 1, unitType: 'flat', unitPrice: 1000, discount: 0, taxable: false },
+          ],
+        }),
+        { params: Promise.resolve({ id: migratedInv.id }) }
+      );
+      expect(putNotesRes.status).toBe(200);
+      const [migratedAfterPut] = await dbHandle.db
+        .select()
+        .from(schema.invoices)
+        .where(eq(schema.invoices.id, migratedInv.id));
+      expect(migratedAfterPut.status).toBe('Draft');
+      expect(migratedAfterPut.amountPaidMu).toBe(100_000);
+      expect(migratedAfterPut.notes).toBe('Updated notes after migration');
+
+      const deleteSettledDraftRes = await INVOICE_DELETE(
+        makeJsonReq(`http://localhost:3000/api/v1/invoices/${migratedInv.id}`, 'DELETE'),
+        { params: Promise.resolve({ id: migratedInv.id }) }
+      );
+      expect(deleteSettledDraftRes.status).toBe(409);
+      expect((await deleteSettledDraftRes.json()).error).toBe('conflict');
 
       const logs = await dbHandle.db
         .select()

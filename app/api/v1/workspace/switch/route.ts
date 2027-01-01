@@ -9,7 +9,7 @@ import {
   jsonNoStore,
   parseJsonBody,
 } from '../../../../../lib/server/http';
-import { isMemberSeatActive, requireOrgContext } from '../../../../../lib/server/session';
+import { isMemberSeatActive, getAuthenticatedIdentity } from '../../../../../lib/server/session';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
@@ -22,9 +22,17 @@ const SwitchWorkspaceSchema = z.object({
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    const ctx = await requireOrgContext(req);
+    const identity = await getAuthenticatedIdentity(req);
+    if (!identity || !identity.user.emailVerified) {
+      throw new ApiError(
+        401,
+        'unauthorized',
+        'Please sign in to access your cloud workspace.'
+      );
+    }
+    const userId = identity.user.id;
     await enforceRateLimit({
-      key: `ws-switch:${ctx.user.id}`,
+      key: `ws-switch:${userId}`,
       limit: 30,
       windowSeconds: 60,
       req,
@@ -38,7 +46,7 @@ export async function POST(req: Request) {
       await tx
         .select({ id: schema.user.id })
         .from(schema.user)
-        .where(eq(schema.user.id, ctx.user.id))
+        .where(eq(schema.user.id, userId))
         .for('update');
 
       const [memberRow] = await tx
@@ -55,7 +63,7 @@ export async function POST(req: Request) {
         )
         .where(
           and(
-            eq(schema.member.userId, ctx.user.id),
+            eq(schema.member.userId, userId),
             eq(schema.member.organizationId, organizationId)
           )
         )
@@ -90,16 +98,16 @@ export async function POST(req: Request) {
           activeOrganizationId: organizationId,
           updatedAt: now,
         })
-        .where(eq(schema.user.id, ctx.user.id));
+        .where(eq(schema.user.id, userId));
 
-      if (!ctx.sessionId.startsWith('clerk:')) {
+      if (identity.sessionId && !identity.sessionId.startsWith('clerk:')) {
         await tx
           .update(schema.session)
           .set({
             activeOrganizationId: organizationId,
             updatedAt: now,
           })
-          .where(eq(schema.session.id, ctx.sessionId));
+          .where(eq(schema.session.id, identity.sessionId));
       }
 
       return memberRow;
