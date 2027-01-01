@@ -44,6 +44,8 @@ export async function POST(
         status: schema.invoices.status,
         sentAt: schema.invoices.sentAt,
         voidedAt: schema.invoices.voidedAt,
+        estimateApprovedAt: schema.invoices.estimateApprovedAt,
+        issuerSnapshot: schema.invoices.issuerSnapshot,
         orgPlan: schema.organization.plan,
         orgStatus: schema.organization.subscriptionStatus,
         orgTrialEndsAt: schema.organization.trialEndsAt,
@@ -74,6 +76,39 @@ export async function POST(
           preCheck.status === 'Cancelled'))
     ) {
       throw new ApiError(404, 'not_found', 'Quote or estimate link not found.');
+    }
+
+    const preDocType = preCheck.issuerSnapshot?.documentType ?? 'invoice';
+    if (preDocType !== 'quote' && preDocType !== 'estimate') {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Only quotes or estimates can be approved.'
+      );
+    }
+
+    if (preCheck.voidedAt || preCheck.status === 'Cancelled') {
+      throw new ApiError(
+        409,
+        'already_voided',
+        'This quote or estimate has been voided and cannot be approved.'
+      );
+    }
+
+    if (preCheck.status === 'Paid') {
+      throw new ApiError(
+        409,
+        'conflict',
+        'This quote or estimate has already been paid and cannot be approved.'
+      );
+    }
+
+    if (preCheck.estimateApprovedAt) {
+      throw new ApiError(
+        409,
+        'conflict',
+        'This quote or estimate has already been approved.'
+      );
     }
 
     const sig = await validateAndSanitizeEstimateSignature(input);
@@ -124,6 +159,14 @@ export async function POST(
           409,
           'already_voided',
           'This quote or estimate has been voided and cannot be approved.'
+        );
+      }
+
+      if (row.invoice.status === 'Paid') {
+        throw new ApiError(
+          409,
+          'conflict',
+          'This quote or estimate has already been paid and cannot be approved.'
         );
       }
 

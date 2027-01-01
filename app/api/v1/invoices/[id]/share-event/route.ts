@@ -1,15 +1,17 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { getEntitlements } from '../../../../../../lib/entitlements';
+import { getEffectivePlan, getEntitlements } from '../../../../../../lib/entitlements';
 import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../lib/server/db/schema';
 import { sanitizePlainTextNote } from '../../../../../../lib/server/delivery';
 import {
   checkDualApprovalForSend,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
@@ -64,56 +66,78 @@ export async function POST(
     const input = await parseJsonBody(req, ShareEventSchema, 8_000);
 
     const db = getDb();
-    const [record, profileRow] = await Promise.all([
-      ctx.scoped.getInvoiceWithItems(invoiceId),
-      ctx.scoped.getDefaultProfile(),
-    ]);
+    const now = new Date();
 
-    if (!record) {
-      throw new ApiError(404, 'not_found', 'Invoice not found.');
-    }
-    const inv = record.invoice;
-    if (inv.voidedAt) {
-      throw new ApiError(
-        409,
-        'already_voided',
-        'Voided invoices cannot be shared with clients.'
-      );
-    }
-
-    if (ctx.effectivePlan === 'business') {
-      const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
-      const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
-      if (
-        requiresDualApproval(
-          dualPolicy,
-          inv.grandTotalMu,
-          inv.issuerSnapshot?.documentType,
-          inv.currencyCode,
-          defaultCurrencyCode
-        )
-      ) {
-        const latestApprovals = await getLatestInvoiceApprovals(
-          db,
-          ctx.organization.id,
-          [inv.id]
+    const { delivery, previousStatus } = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
+      if (!lockedOrg) {
+        throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+      const lockedPlan = getEffectivePlan(lockedOrg, now);
+      if (!getEntitlements(lockedPlan).whatsapp) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Direct WhatsApp sharing and hosted links are included in Pro and Business plans.'
         );
-        const approvalCheck = checkDualApprovalForSend({
-          policy: dualPolicy,
-          invoice: inv,
-          defaultCurrencyCode,
-          lineItems: record.lineItems,
-          latestApproval: latestApprovals.get(inv.id),
-        });
-        if (!approvalCheck.ok) {
-          throw new ApiError(403, 'forbidden', approvalCheck.reason);
+      }
+
+      const [record, profileRow] = await Promise.all([
+        scoped.getInvoiceWithItems(invoiceId, { forUpdate: true }),
+        scoped.getDefaultProfile(),
+      ]);
+
+      if (!record) {
+        throw new ApiError(404, 'not_found', 'Invoice not found.');
+      }
+      const inv = record.invoice;
+      if (inv.voidedAt || inv.status === 'Cancelled') {
+        throw new ApiError(
+          409,
+          'already_voided',
+          'Voided invoices cannot be shared with clients.'
+        );
+      }
+
+      if (lockedPlan === 'business') {
+        const dualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
+        const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
+        const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          ctx.organization.id,
+          inv
+        );
+        if (
+          requiresDualApproval(
+            dualPolicy,
+            inv.grandTotalMu,
+            inv.issuerSnapshot?.documentType,
+            inv.currencyCode,
+            defaultCurrencyCode,
+            sourceQuoteGrandTotalMu
+          )
+        ) {
+          const latestApprovals = await getLatestInvoiceApprovals(
+            tx,
+            ctx.organization.id,
+            [inv.id]
+          );
+          const approvalCheck = checkDualApprovalForSend({
+            policy: dualPolicy,
+            invoice: inv,
+            defaultCurrencyCode,
+            lineItems: record.lineItems,
+            latestApproval: latestApprovals.get(inv.id),
+            sourceQuoteGrandTotalMu,
+          });
+          if (!approvalCheck.ok) {
+            throw new ApiError(403, 'forbidden', approvalCheck.reason);
+          }
         }
       }
-    }
 
-    const now = new Date();
-    const [delivery] = await db.transaction(async (tx) => {
-      const inserted = await tx
+      const [inserted] = await tx
         .insert(schema.invoiceDeliveries)
         .values({
           organizationId: ctx.organization.id,
@@ -162,12 +186,12 @@ export async function POST(
         tx
       );
 
-      return inserted;
+      return { delivery: inserted, previousStatus: inv.status };
     });
 
     return jsonNoStore({
       ok: true,
-      newStatus: inv.status === 'Draft' ? 'Sent' : inv.status,
+      newStatus: previousStatus === 'Draft' ? 'Sent' : previousStatus,
       delivery: {
         id: delivery.id,
         channel: delivery.channel,

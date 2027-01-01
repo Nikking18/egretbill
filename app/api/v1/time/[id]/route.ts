@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
   ApiError,
@@ -13,6 +14,7 @@ import {
 } from '../../../../../lib/server/http';
 import { toMinorUnits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 import {
   parseDurationInput,
@@ -35,6 +37,13 @@ export async function PATCH(req: Request, context: RouteContext) {
     if (!getEntitlements(ctx.effectivePlan).timeTracking) {
       throw new ApiError(403, 'plan_required', 'Time Tracker requires a Pro or Business plan.');
     }
+
+    await enforceRateLimit({
+      key: `time-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -86,7 +95,10 @@ export async function PATCH(req: Request, context: RouteContext) {
 
       let verifiedClientId = existing.clientId;
       if (input.clientId !== undefined) {
-        verifiedClientId = await ctx.scoped.assertClientBelongsToOrg(input.clientId);
+        verifiedClientId = await withOrgScope(
+          ctx.organization.id,
+          tx
+        ).assertClientBelongsToOrg(input.clientId);
       }
 
       const nextRateMu =
@@ -105,7 +117,12 @@ export async function PATCH(req: Request, context: RouteContext) {
           clientId: verifiedClientId,
           updatedAt: new Date(),
         })
-        .where(eq(schema.timeEntries.id, existing.id))
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            eq(schema.timeEntries.id, existing.id)
+          )
+        )
         .returning();
 
       return saved;
@@ -126,6 +143,13 @@ export async function DELETE(req: Request, context: RouteContext) {
     if (!getEntitlements(ctx.effectivePlan).timeTracking) {
       throw new ApiError(403, 'plan_required', 'Time Tracker requires a Pro or Business plan.');
     }
+
+    await enforceRateLimit({
+      key: `time-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -151,7 +175,14 @@ export async function DELETE(req: Request, context: RouteContext) {
         throw new ApiError(409, 'conflict', 'Cannot delete a time entry that has already been billed.');
       }
 
-      await tx.delete(schema.timeEntries).where(eq(schema.timeEntries.id, existing.id));
+      await tx
+        .delete(schema.timeEntries)
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            eq(schema.timeEntries.id, existing.id)
+          )
+        );
 
       await writeAuditLog(
         {

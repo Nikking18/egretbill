@@ -236,11 +236,28 @@ describe('Business Governance, Pricing Copy, /compare Route & Free-Tier Gating F
       );
       expect(crossOrgRes.status).toBe(404);
 
-      // Voided/Cancelled -> 409 already_voided
+      // Seed a real approver user/member in DB so live-member RBAC lookup resolves role === 'approver'
+      await dbHandle.db.insert(schema.user).values({
+        id: 'usr_morgan_approver',
+        name: 'Morgan Approver',
+        email: 'morgan-approver@approve.test',
+        emailVerified: true,
+      });
+      await dbHandle.db.insert(schema.member).values({
+        id: 'mem_morgan_approver',
+        organizationId: orgA.organization.id,
+        userId: 'usr_morgan_approver',
+        role: 'approver',
+      });
       const approverA: OrgContext = {
         ...orgA,
         role: 'approver',
-        user: { ...orgA.user, name: 'Morgan Approver' },
+        user: {
+          ...orgA.user,
+          id: 'usr_morgan_approver',
+          email: 'morgan-approver@approve.test',
+          name: 'Morgan Approver',
+        },
       };
       vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(approverA);
       const voidRes = await INVOICE_APPROVE_POST(
@@ -286,11 +303,18 @@ describe('Business Governance, Pricing Copy, /compare Route & Free-Tier Gating F
       );
       expect(dupRes.status).toBe(409);
 
-      // Accountant (invoice:privileged_state) can approve ready Draft invoice -> 200
+      // Accountant (lacks invoice:approve) is blocked with 403; Approver approves ready Draft invoice -> 200
       vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce({
         ...orgA,
         role: 'accountant',
       });
+      const accountantApproveRes = await INVOICE_APPROVE_POST(
+        jsonReq(`http://localhost:3000/api/v1/invoices/${draftWithItem.id}/approve`, 'POST', {}),
+        { params: Promise.resolve({ id: draftWithItem.id }) }
+      );
+      expect(accountantApproveRes.status).toBe(403);
+
+      vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValueOnce(approverA);
       const draftApproveRes = await INVOICE_APPROVE_POST(
         jsonReq(`http://localhost:3000/api/v1/invoices/${draftWithItem.id}/approve`, 'POST', {}),
         { params: Promise.resolve({ id: draftWithItem.id }) }

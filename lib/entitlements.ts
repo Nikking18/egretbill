@@ -44,6 +44,8 @@ export interface Entitlement {
   estimateAgreements: boolean;
   expenses: boolean;
   timeTracking: boolean;
+  autopilot: boolean;
+  taxPrepExports: boolean;
 }
 
 export const BASIC_TEMPLATES: readonly PdfTemplateStyle[] = ['classic', 'minimal', 'compact'];
@@ -66,6 +68,8 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     estimateAgreements: false,
     expenses: false,
     timeTracking: false,
+    autopilot: false,
+    taxPrepExports: false,
   },
   free: {
     pdfLimit: { count: 10, per: 'month' },
@@ -82,6 +86,8 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     estimateAgreements: false,
     expenses: false,
     timeTracking: false,
+    autopilot: false,
+    taxPrepExports: false,
   },
   pro: {
     pdfLimit: null,
@@ -98,6 +104,8 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     estimateAgreements: true,
     expenses: true,
     timeTracking: true,
+    autopilot: true,
+    taxPrepExports: true,
   },
   business: {
     pdfLimit: null,
@@ -114,6 +122,8 @@ export const ENTITLEMENTS: Record<Plan, Entitlement> = {
     estimateAgreements: true,
     expenses: true,
     timeTracking: true,
+    autopilot: true,
+    taxPrepExports: true,
   },
 };
 

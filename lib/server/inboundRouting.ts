@@ -1,14 +1,20 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
-import { FREE_CLOUD_LIMITS, getEffectivePlan } from '../entitlements';
+import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../entitlements';
+import { hasPermission, isOrgRole } from '../roles';
 import { CURRENCIES } from '../types';
 import { writeAuditLog } from './audit';
 import { extractAndComputeDraft } from './autopilotExtractor';
-import { enqueueAutopilotJob } from './autopilotJobs';
+import { enqueueAutopilotJob, publishQueuedAutopilotJobToQStash } from './autopilotJobs';
 import type { AppDb, DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
-import { sanitizeInboundEmailHtml } from './email';
+import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
+import {
+  extractBareEmail,
+  normalizeSingleRecipientEmail,
+  sanitizeInboundEmailHtml,
+} from './email';
 import { quantityToMilli, toMinorUnits } from './money';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from './schemas';
 import { generatePublicToken } from './serializers';
@@ -55,7 +61,7 @@ function extractAllowlistedConfirmationUrl(
   text: string,
   senderAuthStatus: SenderAuthStatus
 ): string | null {
-  if (senderAuthStatus === 'fail' || !text) {
+  if (senderAuthStatus !== 'pass' || !text) {
     return null;
   }
   const matches = text.match(/https:\/\/[^\s<>"')]+/gi) ?? [];
@@ -83,8 +89,11 @@ export function detectForwardingVerificationEmail(params: {
   subject: string;
   text: string;
   senderAuthStatus?: SenderAuthStatus;
+  targetKind?: InboundAliasKind;
 }): ForwardingVerificationInfo | null {
-  const fromAddress = extractBareEmail(params.from || '');
+  const fromAddress =
+    normalizeSingleRecipientEmail(extractBareEmail(params.from || '')) ?? '';
+  if (!fromAddress) return null;
   const atIdx = fromAddress.lastIndexOf('@');
   if (atIdx <= 0) return null;
   const localPart = fromAddress.slice(0, atIdx);
@@ -108,6 +117,7 @@ export function detectForwardingVerificationEmail(params: {
   ) {
     provider = 'outlook';
   } else if (
+    params.targetKind !== 'ar' &&
     /^(?:no-?reply|noreply|postmaster|mailer-daemon|support|accounts?)$/i.test(localPart) &&
     /\bforwarding\s+(?:confirmation|verification)\b/i.test(subject)
   ) {
@@ -139,6 +149,9 @@ async function recordForwardingVerification(
     now: Date;
   }
 ): Promise<{ duplicate: boolean }> {
+  if (params.info.senderAuthStatus !== 'pass') {
+    return { duplicate: false };
+  }
   const enq = await enqueueAutopilotJob(db, {
     organizationId: params.organizationId,
     jobType: 'inbound_forwarding_verify',
@@ -222,28 +235,58 @@ export interface ParsedInboundRoutingAddress {
   address: string;
 }
 
+let ephemeralDevInboundSecret: string | null = null;
+
+function isStrictInboundRuntime(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL_ENV);
+}
+
 function getInboundRoutingSecret(): string {
   const secret =
     process.env.INBOUND_ROUTING_SECRET?.trim() ||
     process.env.RESEND_WEBHOOK_SECRET?.trim() ||
     process.env.BETTER_AUTH_SECRET?.trim() ||
     process.env.IP_HASH_PEPPER?.trim();
-  if (secret) return secret;
-  if (
-    (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL_ENV)) &&
-    !process.env.VITEST
-  ) {
-    throw new Error(
-      'Inbound routing secret is not configured (set INBOUND_ROUTING_SECRET).'
-    );
+
+  if (isStrictInboundRuntime()) {
+    if (!secret || secret.length < 16) {
+      throw new Error(
+        'Inbound routing secret must be configured with at least 16 characters (set INBOUND_ROUTING_SECRET).'
+      );
+    }
+    return secret;
   }
-  return 'egretbill-dev-inbound';
+
+  if (secret) return secret;
+
+  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+    return 'egretbill-dev-inbound';
+  }
+
+  if (!ephemeralDevInboundSecret) {
+    ephemeralDevInboundSecret = randomBytes(32).toString('hex');
+  }
+  return ephemeralDevInboundSecret;
 }
 
 function getInboundRoutingSecrets(): string[] {
   const primary = getInboundRoutingSecret();
-  const prev = process.env.INBOUND_ROUTING_PREVIOUS_SECRET?.trim();
-  return prev && prev !== primary ? [primary, prev] : [primary];
+  const strict = isStrictInboundRuntime();
+  const seen = new Set<string>([primary]);
+  const singlePrev = process.env.INBOUND_ROUTING_PREVIOUS_SECRET?.trim();
+  if (singlePrev && (!strict || singlePrev.length >= 16)) {
+    seen.add(singlePrev);
+  }
+  const multiPrev = process.env.INBOUND_ROUTING_PREVIOUS_SECRETS;
+  if (multiPrev) {
+    for (const part of multiPrev.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed && (!strict || trimmed.length >= 16)) {
+        seen.add(trimmed);
+      }
+    }
+  }
+  return Array.from(seen);
 }
 
 function getAllowedInboundDomains(): string[] {
@@ -260,11 +303,6 @@ function getAllowedInboundDomains(): string[] {
     }
   }
   return Array.from(domains);
-}
-
-function extractBareEmail(address: string): string {
-  const match = address.match(/<([^>]+)>/);
-  return (match ? match[1] : address).trim().toLowerCase();
 }
 
 export function computeInboundAliasHmac(
@@ -325,6 +363,86 @@ export function parseInboundRoutingAddress(
   return null;
 }
 
+function splitTopLevelComma(raw: string): string[] {
+  const entries: string[] = [];
+  let inQuotes = false;
+  let parenDepth = 0;
+  let start = 0;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      i += 1;
+      continue;
+    }
+    if (inQuotes) {
+      if (ch === '"') inQuotes = false;
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth += 1;
+      continue;
+    }
+    if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+      continue;
+    }
+    if (ch === ',' && parenDepth === 0) {
+      entries.push(raw.slice(start, i));
+      start = i + 1;
+    }
+  }
+  entries.push(raw.slice(start));
+  return entries;
+}
+
+function stripRfc8601CommentsAndQuotes(raw: string): string {
+  let out = '';
+  let inQuotes = false;
+  let parenDepth = 0;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\\' && (inQuotes || parenDepth > 0) && i + 1 < raw.length) {
+      i += 1;
+      continue;
+    }
+    if (inQuotes) {
+      if (ch === '"') {
+        inQuotes = false;
+        out += ' ';
+      }
+      continue;
+    }
+    if (parenDepth > 0) {
+      if (ch === '(') {
+        parenDepth += 1;
+      } else if (ch === ')') {
+        parenDepth -= 1;
+        if (parenDepth === 0) out += ' ';
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+      out += ' ';
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth = 1;
+      out += ' ';
+      continue;
+    }
+    out += ch;
+  }
+
+  return out;
+}
+
 export function extractSenderAuthStatus(
   headers?:
     | Record<string, string | string[] | undefined>
@@ -358,30 +476,69 @@ export function extractSenderAuthStatus(
 
   // Only inspect the final receiving MTA's topmost Authentication-Results entry (RFC 8601)
   // while unfolding RFC 5322 continuation lines (`\r\n ` / `\r\n\t`) so folded headers work
-  // and sender-injected unindented headers cannot upgrade spf=none/neutral to 'pass'.
-  const finalEntry = authResultsValues[0]
+  // and sender-injected unindented or comma-joined headers cannot upgrade spf=none/neutral to 'pass'.
+  const topUnfolded = authResultsValues[0]
     .split(/\r?\n(?![ \t])/)[0]
-    .replace(/\r?\n[ \t]+/g, ' ')
-    .toLowerCase();
-  const hasFail = /\b(?:spf|dkim|dmarc)=(?:fail|softfail|permerror|temperror)\b/.test(finalEntry);
+    .replace(/\r?\n[ \t]+/g, ' ');
+  const topEntry = (splitTopLevelComma(topUnfolded)[0] ?? '').trim();
+  const sanitizedEntry = stripRfc8601CommentsAndQuotes(topEntry).toLowerCase();
+  const clauses = sanitizedEntry.split(';');
+
+  const allowedAuthServIds = (process.env.INBOUND_AUTHSERV_ID ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowedAuthServIds.length > 0) {
+    const authServId = (clauses[0] ?? '').trim().split(/\s+/)[0] ?? '';
+    if (!authServId || !allowedAuthServIds.includes(authServId)) {
+      return 'unknown';
+    }
+  }
+
+  let hasFail = false;
+  let spfPass = false;
+  let dkimPass = false;
+  let dmarcPass = false;
+
+  for (const clause of clauses.slice(1)) {
+    const tokens = clause.trim().split(/\s+/);
+    for (const token of tokens) {
+      const m = /^(spf|dkim|dmarc)=([a-z0-9_-]+)$/.exec(token);
+      if (!m) continue;
+      const method = m[1];
+      const result = m[2];
+      if (
+        result === 'fail' ||
+        result === 'softfail' ||
+        result === 'permerror' ||
+        result === 'temperror'
+      ) {
+        hasFail = true;
+      } else if (result === 'pass') {
+        if (method === 'spf') spfPass = true;
+        else if (method === 'dkim') dkimPass = true;
+        else if (method === 'dmarc') dmarcPass = true;
+      }
+    }
+  }
+
   if (hasFail) return 'fail';
 
-  const spfPass = /\bspf=pass\b/.test(finalEntry);
-  const dkimPass = /\bdkim=pass\b/.test(finalEntry);
-  const dmarcPass = /\bdmarc=pass\b/.test(finalEntry);
-
-  // Fail closed to 'unknown' unless explicit authentication passes are present
-  if ((spfPass || dkimPass) && dmarcPass) {
-    return 'pass';
-  }
-  if (spfPass && dkimPass) {
+  // Fail closed to 'unknown' unless DMARC explicitly passes alongside SPF or DKIM
+  if (dmarcPass && (spfPass || dkimPass)) {
     return 'pass';
   }
   return 'unknown';
 }
 
+const MAX_STRIP_HTML_BYTES = 100 * 1024;
+
 export function stripHtmlToPlainText(rawHtml: string): string {
-  const safeHtml = sanitizeInboundEmailHtml(rawHtml);
+  const boundedHtml =
+    rawHtml.length > MAX_STRIP_HTML_BYTES
+      ? rawHtml.slice(0, MAX_STRIP_HTML_BYTES)
+      : rawHtml;
+  const safeHtml = sanitizeInboundEmailHtml(boundedHtml);
   return safeHtml
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, '\n')
@@ -523,12 +680,16 @@ export async function handleArInboundEmailReply(
     };
   }
 
-  const verification = detectForwardingVerificationEmail({
-    from: params.from || '',
-    subject,
-    text: sanitizedText,
-    senderAuthStatus,
-  });
+  const verification =
+    senderAuthStatus === 'pass'
+      ? detectForwardingVerificationEmail({
+          from: params.from || '',
+          subject,
+          text: sanitizedText,
+          senderAuthStatus,
+          targetKind: 'ar',
+        })
+      : null;
   if (verification) {
     await recordForwardingVerification(db, {
       organizationId: org.id,
@@ -573,19 +734,20 @@ export async function handleArInboundEmailReply(
     );
 
   const subjectUpper = subject.toUpperCase();
-  const matched = openInvoices.filter((inv) => {
+  const clientOpenInvoices = openInvoices.filter((inv) => {
     if (!senderEmail) return false;
     const snapshotEmail = (inv.clientSnapshot?.email || '').trim().toLowerCase();
     const recordEmail = (inv.clientEmail || '').trim().toLowerCase();
-    const senderMatchesInvoiceClient =
-      snapshotEmail === senderEmail || recordEmail === senderEmail;
-    if (!senderMatchesInvoiceClient) return false;
-
-    const numMatch =
-      inv.invoiceNumber.trim().length >= 3 &&
-      subjectUpper.includes(inv.invoiceNumber.trim().toUpperCase());
-    return numMatch || senderMatchesInvoiceClient;
+    return snapshotEmail === senderEmail || recordEmail === senderEmail;
   });
+
+  const numMatchedInvoices = clientOpenInvoices.filter(
+    (inv) =>
+      inv.invoiceNumber.trim().length >= 3 &&
+      subjectUpper.includes(inv.invoiceNumber.trim().toUpperCase())
+  );
+  const matched =
+    numMatchedInvoices.length > 0 ? numMatchedInvoices : clientOpenInvoices;
 
   const canAutoPause = senderAuthStatus === 'pass';
   const primaryInv = matched[0] ?? null;
@@ -623,6 +785,13 @@ export async function handleArInboundEmailReply(
     let thread = existingThreads[0] ?? null;
     if (thread) {
       const keepDisputed = thread.status === 'disputed';
+      const keepClosedUnverified =
+        !canAutoPause && (thread.status === 'resolved' || thread.status === 'ignored');
+      const nextStatus = keepDisputed
+        ? 'disputed'
+        : keepClosedUnverified
+          ? thread.status
+          : 'open';
       const nextPaused = keepDisputed
         ? true
         : canAutoPause
@@ -631,7 +800,7 @@ export async function handleArInboundEmailReply(
       [thread] = await tx
         .update(schema.arInboxThreads)
         .set({
-          status: keepDisputed ? 'disputed' : 'open',
+          status: nextStatus,
           autoRemindersPaused: nextPaused,
           pauseReason: keepDisputed
             ? thread.pauseReason || 'Auto-paused on client email reply'
@@ -833,12 +1002,16 @@ export async function handleBillInboundEmail(
     };
   }
 
-  const verification = detectForwardingVerificationEmail({
-    from: params.from || '',
-    subject,
-    text: sanitizedText,
-    senderAuthStatus,
-  });
+  const verification =
+    senderAuthStatus === 'pass'
+      ? detectForwardingVerificationEmail({
+          from: params.from || '',
+          subject,
+          text: sanitizedText,
+          senderAuthStatus,
+          targetKind: 'bill',
+        })
+      : null;
   if (verification) {
     const recorded = await recordForwardingVerification(db, {
       organizationId: org.id,
@@ -934,64 +1107,102 @@ export async function handleBillInboundEmail(
     )
     .limit(1);
 
-  const [draft] = await db
-    .insert(schema.inboundDrafts)
-    .values({
-      organizationId: org.id,
-      sourceChannel: 'email',
-      sourceEmailId: params.emailId,
-      fromAddress: senderEmail,
+  let preview: Awaited<ReturnType<typeof extractAndComputeDraft>>;
+  try {
+    preview = await extractAndComputeDraft({
+      rawText: sanitizedText || subject,
       subject,
-      senderAuthStatus,
-      rawSanitizedText: sanitizedText,
-      reviewStatus: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
+      fromAddress: senderEmail,
+      fallbackCurrency: profile?.defaultCurrency?.trim() || 'USD',
+      fallbackTaxRate: profile ? profile.defaultTaxRateBps / 100 : 0,
+      allowDeterministicFallback: true,
+    });
+  } catch (extractErr) {
+    // Release the queued ingest lock if extraction fails transiently so retries can proceed
+    await db
+      .delete(schema.autopilotJobs)
+      .where(
+        and(
+          eq(schema.autopilotJobs.id, ingestEnq.job.id),
+          eq(schema.autopilotJobs.status, 'queued')
+        )
+      )
+      .catch(() => {});
+    throw extractErr;
+  }
 
-  const preview = await extractAndComputeDraft({
-    rawText: sanitizedText || subject,
-    subject,
-    fromAddress: senderEmail,
-    fallbackCurrency: profile?.defaultCurrency?.trim() || 'USD',
-    fallbackTaxRate: profile ? profile.defaultTaxRateBps / 100 : 0,
-    allowDeterministicFallback: true,
+  const draft = await db.transaction(async (tx) => {
+    const [insertedDraft] = await tx
+      .insert(schema.inboundDrafts)
+      .values({
+        organizationId: org.id,
+        sourceChannel: 'email',
+        sourceEmailId: params.emailId,
+        fromAddress: senderEmail,
+        subject,
+        senderAuthStatus,
+        rawSanitizedText: sanitizedText,
+        extractedJson: preview.extracted as unknown as Record<string, unknown>,
+        computedPreviewJson: {
+          extractionMode: preview.extractionMode,
+          modelName: preview.modelName,
+          currencyCode: preview.currencyCode,
+          taxRatePercent: preview.taxRatePercent,
+          lineItems: preview.lineItems,
+          subtotalMu: preview.subtotalMu,
+          taxableSubtotalMu: preview.taxableSubtotalMu,
+          taxTotalMu: preview.taxTotalMu,
+          grandTotalMu: preview.grandTotalMu,
+          statedTotalMu: preview.statedTotalMu,
+        },
+        statedVsComputedMismatch: preview.statedVsComputedMismatch,
+        confidenceBps: preview.confidenceBps,
+        reviewStatus: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
+    await tx
+      .update(schema.autopilotJobs)
+      .set({ status: 'completed', completedAt: now, updatedAt: now })
+      .where(eq(schema.autopilotJobs.id, ingestEnq.job.id));
+
+    return insertedDraft;
   });
-
-  await db
-    .update(schema.inboundDrafts)
-    .set({
-      extractedJson: preview.extracted as unknown as Record<string, unknown>,
-      computedPreviewJson: {
-        extractionMode: preview.extractionMode,
-        modelName: preview.modelName,
-        currencyCode: preview.currencyCode,
-        taxRatePercent: preview.taxRatePercent,
-        lineItems: preview.lineItems,
-        subtotalMu: preview.subtotalMu,
-        taxableSubtotalMu: preview.taxableSubtotalMu,
-        taxTotalMu: preview.taxTotalMu,
-        grandTotalMu: preview.grandTotalMu,
-        statedTotalMu: preview.statedTotalMu,
-      },
-      statedVsComputedMismatch: preview.statedVsComputedMismatch,
-      confidenceBps: preview.confidenceBps,
-      updatedAt: now,
-    })
-    .where(eq(schema.inboundDrafts.id, draft.id));
-
-  // Mark ingest job completed once draft is extracted
-  await db
-    .update(schema.autopilotJobs)
-    .set({ status: 'completed', completedAt: now, updatedAt: now })
-    .where(eq(schema.autopilotJobs.id, ingestEnq.job.id));
 
   const [policy] = await db
     .select()
     .from(schema.autopilotPolicies)
     .where(eq(schema.autopilotPolicies.organizationId, org.id))
     .limit(1);
+
+  const [authorizedMember] = senderEmail
+    ? await db
+        .select({
+          memberId: schema.member.id,
+          role: schema.member.role,
+          userId: schema.user.id,
+          emailVerified: schema.user.emailVerified,
+        })
+        .from(schema.member)
+        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+        .where(
+          and(
+            eq(schema.member.organizationId, org.id),
+            sql`lower(${schema.user.email}) = ${senderEmail}`
+          )
+        )
+        .limit(1)
+    : [];
+
+  const senderIsAuthorizedMember = Boolean(
+    authorizedMember &&
+      authorizedMember.emailVerified &&
+      isOrgRole(authorizedMember.role) &&
+      hasPermission(authorizedMember.role, 'invoice:write_draft') &&
+      hasPermission(authorizedMember.role, 'invoice:send')
+  );
 
   const recipientEmail = (preview.extracted.clientEmail || '').trim().toLowerCase();
   const hasValidRecipientEmail =
@@ -1002,17 +1213,19 @@ export async function handleBillInboundEmail(
   let scheduledSendJobId: string | null = null;
   let failedGates: string[] = [];
 
-  if (policy && hasValidRecipientEmail) {
-    const [savedClient] = await db
-      .select({ id: schema.clients.id })
-      .from(schema.clients)
-      .where(
-        and(
-          eq(schema.clients.organizationId, org.id),
-          sql`lower(${schema.clients.email}) = ${recipientEmail}`
-        )
-      )
-      .limit(1);
+  if (policy) {
+    const [savedClient] = hasValidRecipientEmail
+      ? await db
+          .select({ id: schema.clients.id })
+          .from(schema.clients)
+          .where(
+            and(
+              eq(schema.clients.organizationId, org.id),
+              sql`lower(${schema.clients.email}) = ${recipientEmail}`
+            )
+          )
+          .limit(1)
+      : [];
 
     const [autoTodayRow] = await db
       .select({ total: count() })
@@ -1034,6 +1247,9 @@ export async function handleBillInboundEmail(
       .filter(Boolean)
       .join('\n');
 
+    const defaultCurrencyCode =
+      profile?.defaultCurrency?.trim().toUpperCase() || 'USD';
+
     const gate = evaluateAutopilotGates({
       policy,
       moduleName: 'invoice_send',
@@ -1041,6 +1257,7 @@ export async function handleBillInboundEmail(
         ? 'invoice_send_saved_client'
         : 'invoice_send_new_client',
       confidenceBps: preview.confidenceBps,
+      extractionMode: preview.extractionMode,
       statedVsComputedMismatch: preview.statedVsComputedMismatch,
       validEntityFk: preview.lineItems.length > 0 && preview.grandTotalMu > 0,
       draftText: combinedDraftText,
@@ -1048,13 +1265,24 @@ export async function handleBillInboundEmail(
       triggeredByEmail: true,
       senderAuthStatus,
       amountMu: preview.grandTotalMu,
+      currencyCode: preview.currencyCode,
+      defaultCurrencyCode,
       autoActionsToday: Number(autoTodayRow?.total ?? 0),
       emailSendingPaused: org.emailSendingPaused,
       moduleKillEnvVar: 'AUTOPILOT_DISABLE_INBOUND',
     });
-    failedGates = gate.failedGates;
+    failedGates = [...gate.failedGates];
+    if (!senderIsAuthorizedMember) {
+      failedGates.push('sender_not_authorized_org_member');
+    }
+    if (getEffectivePlan(org, now) === 'free') {
+      const freeInvCount = await withOrgScope(org.id, db).countInvoices();
+      if (freeInvCount >= FREE_CLOUD_LIMITS.maxInvoices) {
+        failedGates.push('free_tier_invoice_cap_reached');
+      }
+    }
 
-    if (gate.allowed) {
+    if (gate.allowed && senderIsAuthorizedMember && authorizedMember) {
       const origin = (
         params.appOrigin ||
         process.env.NEXT_PUBLIC_APP_URL ||
@@ -1062,16 +1290,57 @@ export async function handleBillInboundEmail(
       ).replace(/\/+$/, '');
       const todayIso = now.toISOString().slice(0, 10);
 
-      const newInvoice = await db.transaction(async (tx) => {
+      const txOutcome = await db.transaction(async (tx) => {
         const scoped = withOrgScope(org.id, tx);
         const lockedOrg = await scoped.lockOrgForUpdate();
-        const effectivePlan = getEffectivePlan(lockedOrg ?? org, now);
+        if (!lockedOrg || lockedOrg.emailSendingPaused) {
+          return { blockedReason: 'email_sending_paused' as const };
+        }
+        const effectivePlan = getEffectivePlan(lockedOrg, now);
         if (effectivePlan === 'free') {
           const invCount = await scoped.countInvoices();
           if (invCount >= FREE_CLOUD_LIMITS.maxInvoices) {
-            return null;
+            return { blockedReason: 'free_tier_invoice_cap_reached' as const };
           }
         }
+        const entitlements = getEntitlements(effectivePlan);
+        if (!entitlements.email) {
+          return { blockedReason: 'plan_required' as const };
+        }
+
+        const profileEmail = (profile?.email || '').trim().toLowerCase();
+        let replyToVerified =
+          !profileEmail || Boolean(profile?.emailVerified);
+        if (!replyToVerified && profileEmail) {
+          if (authorizedMember.emailVerified && senderEmail === profileEmail) {
+            replyToVerified = true;
+          } else {
+            const [ownerRow] = await tx
+              .select({ email: schema.user.email, emailVerified: schema.user.emailVerified })
+              .from(schema.member)
+              .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+              .where(
+                and(
+                  eq(schema.member.organizationId, org.id),
+                  eq(schema.member.role, 'owner')
+                )
+              )
+              .limit(1);
+            if (ownerRow?.emailVerified && ownerRow.email.trim().toLowerCase() === profileEmail) {
+              replyToVerified = true;
+            }
+          }
+        }
+        if (!replyToVerified) {
+          return { blockedReason: 'reply_to_unverified' as const };
+        }
+
+        const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
+        const sentToday = await countEmailsSentToday(org.id, now, tx);
+        if (sentToday >= dailyLimit) {
+          return { blockedReason: 'daily_send_limit' as const };
+        }
+
         const nextNum = await scoped.computeNextInvoiceNumber();
         const taxRateBps = Math.round(preview.taxRatePercent * 100);
         const taxRatePpm = Math.round(preview.taxRatePercent * 10_000);
@@ -1092,6 +1361,7 @@ export async function handleBillInboundEmail(
           .insert(schema.invoices)
           .values({
             organizationId: org.id,
+            createdByUserId: authorizedMember.userId,
             businessProfileId: profile?.id ?? null,
             clientId: savedClient?.id ?? null,
             invoiceNumber: nextNum,
@@ -1150,69 +1420,89 @@ export async function handleBillInboundEmail(
           );
         }
 
-        return createdInv;
-      });
+        const scheduledFor = new Date(
+          now.getTime() + CANCEL_BEFORE_SEND_DELAY_SECONDS * 1000
+        );
+        const [insertedJob] = await tx
+          .insert(schema.autopilotJobs)
+          .values({
+            organizationId: org.id,
+            jobType: 'delayed_invoice_send',
+            status: 'queued',
+            idempotencyKey: `delayed_send:${createdInv.id}`,
+            payloadJson: {
+              invoiceId: createdInv.id,
+              draftId: draft.id,
+              to: recipientEmail,
+              appOrigin: origin,
+            },
+            scheduledFor,
+            attempts: 0,
+            maxAttempts: 5,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
 
-      if (!newInvoice) {
-        failedGates = [...failedGates, 'free_tier_invoice_cap_reached'];
-      } else {
-        const enq = await enqueueAutopilotJob(db, {
-          organizationId: org.id,
-          jobType: 'delayed_invoice_send',
-          idempotencyKey: `delayed_send:${newInvoice.id}`,
-          payloadJson: {
-            invoiceId: newInvoice.id,
-            draftId: draft.id,
-            to: recipientEmail,
-            appOrigin: origin,
-          },
-          delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
-          workerUrl: `${origin}/api/webhooks/qstash/autopilot-worker`,
-          now,
-        });
-
-        reviewStatus = 'auto_queued';
-        scheduledSendJobId = enq.job.id;
-
-        await db
+        await tx
           .update(schema.inboundDrafts)
           .set({
             reviewStatus: 'auto_queued',
-            createdInvoiceId: newInvoice.id,
-            scheduledSendJobId: enq.job.id,
+            createdInvoiceId: createdInv.id,
+            scheduledSendJobId: insertedJob.id,
             updatedAt: now,
           })
           .where(eq(schema.inboundDrafts.id, draft.id));
 
-        const auditRow = await writeAuditLog({
-          organizationId: org.id,
-          actorType: 'webhook',
-          actorRole: 'system',
-          action: 'autopilot.inbound_bill_auto_queued',
-          entityType: 'autopilot_job',
-          entityId: enq.job.id,
-          diff: {
-            draftId: draft.id,
-            invoiceId: newInvoice.id,
-            grandTotalMu: preview.grandTotalMu,
-            senderAuthStatus,
+        const auditRow = await writeAuditLog(
+          {
+            organizationId: org.id,
+            actorUserId: authorizedMember.userId,
+            actorType: 'webhook',
+            actorRole: authorizedMember.role,
+            action: 'autopilot.inbound_bill_auto_queued',
+            entityType: 'autopilot_job',
+            entityId: insertedJob.id,
+            diff: {
+              draftId: draft.id,
+              invoiceId: createdInv.id,
+              grandTotalMu: preview.grandTotalMu,
+              senderAuthStatus,
+            },
           },
-        });
+          tx
+        );
 
-        await db.insert(schema.agentActions).values({
+        await tx.insert(schema.agentActions).values({
           organizationId: org.id,
           actionType: 'invoice.delayed_send_queued',
           entityType: 'autopilot_job',
-          entityId: enq.job.id,
+          entityId: insertedJob.id,
           trustMode: 'autopilot',
           confidenceBps: preview.confidenceBps,
-          reasoning: 'All 6 Trust Dial gates passed; queued invoice with 10-minute Cancel-Before-Send safety window.',
-          evidenceRefsJson: { draftId: draft.id, invoiceId: newInvoice.id, senderAuthStatus },
-          undoPayloadJson: { jobId: enq.job.id, cancelWindow: true },
+          reasoning:
+            'All 6 Trust Dial gates passed; queued invoice with 10-minute Cancel-Before-Send safety window.',
+          evidenceRefsJson: { draftId: draft.id, invoiceId: createdInv.id, senderAuthStatus },
+          undoPayloadJson: { jobId: insertedJob.id, cancelWindow: true },
           auditLogId: auditRow.id,
           status: 'queued',
           createdAt: now,
         });
+
+        return { blockedReason: null, job: insertedJob };
+      });
+
+      if (txOutcome.blockedReason) {
+        failedGates = [...failedGates, txOutcome.blockedReason];
+      } else {
+        const publishedJob = await publishQueuedAutopilotJobToQStash(db, {
+          job: txOutcome.job,
+          workerUrl: `${origin}/api/webhooks/qstash/autopilot-worker`,
+          delaySeconds: CANCEL_BEFORE_SEND_DELAY_SECONDS,
+          now,
+        });
+        reviewStatus = 'auto_queued';
+        scheduledSendJobId = publishedJob.id;
       }
     }
   }

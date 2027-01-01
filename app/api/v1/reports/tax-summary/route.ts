@@ -4,6 +4,7 @@ import * as schema from '../../../../../lib/server/db/schema';
 import { summarizeExpensesByCurrency } from '../../../../../lib/server/expenses';
 import { handleApiError, jsonNoStore } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 import { buildWorkspaceTaxSummary } from '../../../../../lib/server/taxSummary';
 
@@ -14,6 +15,12 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    await enforceRateLimit({
+      key: `tax-summary:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { searchParams } = new URL(req.url);
     const db = await ensureDbReady();

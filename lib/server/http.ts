@@ -91,16 +91,19 @@ function getTrustedOrigins(req: Request): Set<string> {
 
   const isStrictProd =
     process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true';
+  const isVercelProd = process.env.VERCEL_ENV?.trim().toLowerCase() === 'production';
 
   const candidates = [
     isStrictProd ? null : safeOrigin(req.url),
     safeOrigin(process.env.NEXT_PUBLIC_APP_URL),
     safeOrigin(process.env.BETTER_AUTH_URL),
-    process.env.VERCEL_URL ? safeOrigin(`https://${process.env.VERCEL_URL}`) : null,
+    !isVercelProd && process.env.VERCEL_URL
+      ? safeOrigin(`https://${process.env.VERCEL_URL}`)
+      : null,
     process.env.VERCEL_PROJECT_PRODUCTION_URL
       ? safeOrigin(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
       : null,
-    process.env.VERCEL_BRANCH_URL
+    !isVercelProd && process.env.VERCEL_BRANCH_URL
       ? safeOrigin(`https://${process.env.VERCEL_BRANCH_URL}`)
       : null,
   ];
@@ -331,6 +334,27 @@ export function planLimitError(
   );
 }
 
+export function sanitizeErrorForLog(err: unknown): string {
+  const raw = err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500);
+  const firstBlock = raw.split(/\r?\n\s+at\s+/)[0] ?? raw;
+  return firstBlock
+    .replace(/Failed query:[\s\S]*/i, 'Database query error')
+    .replace(/\b(?:params|parameters)\s*:\s*\[[\s\S]*/i, '')
+    .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^@\s/]+@/g, '$1[redacted]@')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(
+      /\b(api[_-]?key|token|secret|password)\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
+      '$1=[redacted]'
+    )
+    .replace(
+      /(?:[A-Za-z]:\\|\/(?:var|app|home|Users|usr|tmp|etc|opt|srv)\/)[^\s:'"]+/g,
+      '[redacted-path]'
+    )
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .trim()
+    .slice(0, 300);
+}
+
 export function handleApiError(err: unknown): NextResponse {
   if (err instanceof ApiError) {
     const extraHeaders: Record<string, string> = {};
@@ -418,7 +442,7 @@ export function handleApiError(err: unknown): NextResponse {
     );
   }
 
-  console.error('[api] unexpected error:', err);
+  console.error('[api] unexpected error:', sanitizeErrorForLog(err));
   return jsonNoStore(
     {
       error: 'server_error',

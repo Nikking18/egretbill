@@ -43,9 +43,12 @@ export async function consumeFreeMonthlyQuota(
 
   // 1. Best-effort 15-min retry grace for exact re-downloads
   const retryKey = freeRetryKey(organizationId, month, contentHash);
+  const qStore = getQuotaStore();
   try {
-    const alreadyGrace = await getQuotaStore().peek(retryKey);
-    if (alreadyGrace >= 1) {
+    const isRetry = qStore.touchIfExists
+      ? await qStore.touchIfExists(retryKey, RETRY_GRACE_SECONDS)
+      : (await qStore.peek(retryKey)) >= 1;
+    if (isRetry) {
       const used = await peekFreeMonthlyUsed(organizationId, now);
       return {
         allowed: true,
@@ -88,13 +91,17 @@ export async function consumeFreeMonthlyQuota(
 
   // 3. Record 15-min retry grace best-effort (never fail export if Redis errors)
   try {
-    await getQuotaStore().consume(
-      retryKey,
-      `${retryKey}:g`,
-      1,
-      RETRY_GRACE_SECONDS,
-      RETRY_GRACE_SECONDS
-    );
+    if (qStore.markGrace) {
+      await qStore.markGrace(retryKey, RETRY_GRACE_SECONDS);
+    } else {
+      await qStore.consume(
+        retryKey,
+        `${retryKey}:g`,
+        1,
+        RETRY_GRACE_SECONDS,
+        RETRY_GRACE_SECONDS
+      );
+    }
   } catch {
     /* ignore */
   }
@@ -116,6 +123,22 @@ export async function refundFreeMonthlyQuota(
 ): Promise<void> {
   const month = utcMonth(now);
   const db = getDb();
+  const retryKey = freeRetryKey(organizationId, month, contentHash);
+  const qStore = getQuotaStore();
+
+  try {
+    if (qStore.refundGraceIfUnshared) {
+      const shouldRefund = await qStore.refundGraceIfUnshared(retryKey);
+      if (!shouldRefund) {
+        return;
+      }
+    } else {
+      await qStore.refund(retryKey, `${retryKey}:g`);
+    }
+  } catch {
+    /* ignore */
+  }
+
   try {
     await db
       .update(usageMonthly)
@@ -131,12 +154,6 @@ export async function refundFreeMonthlyQuota(
       );
   } catch (err) {
     console.error('[monthly-quota] refund failed:', err);
-  }
-  try {
-    const retryKey = freeRetryKey(organizationId, month, contentHash);
-    await getQuotaStore().refund(retryKey, `${retryKey}:g`);
-  } catch {
-    /* ignore */
   }
 }
 

@@ -15,6 +15,7 @@ import {
 import { isTemplateAllowed } from '../lib/entitlements';
 import { GUEST_PLAN_INFO, RepoError, type WorkspaceMode, type WorkspacePlanInfo } from '../lib/repo/types';
 import { useTranslation } from '../lib/i18n/LanguageContext';
+import { sanitizeSafeUrl } from '../lib/safeUrl';
 import { TaxRatesManager } from './TaxRatesManager';
 import {
   Building2,
@@ -36,6 +37,37 @@ import {
 
 const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const SAFE_RASTER_DATA_URI_RE =
+  /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/i;
+
+function hasValidRasterLogoMagic(bytes: Uint8Array): boolean {
+  if (bytes.length < 12) return false;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  const isPng =
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a;
+  if (isPng) return true;
+  // JPEG: FF D8 FF
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (isJpeg) return true;
+  // WebP: RIFF....WEBP
+  const isWebp =
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50;
+  return isWebp;
+}
 
 const ACCENT_SWATCHES = [
   { hex: '#111827', label: 'Slate' },
@@ -179,6 +211,17 @@ export function BusinessSettings({
       return;
     }
 
+    try {
+      const headerBytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      if (!hasValidRasterLogoMagic(headerBytes)) {
+        setLogoError('Please upload a valid PNG, JPG, or WebP logo image.');
+        return;
+      }
+    } catch {
+      setLogoError('Could not inspect the selected image file.');
+      return;
+    }
+
     if (mode === 'cloud' && onUploadLogo) {
       setIsUploadingLogo(true);
       try {
@@ -206,7 +249,12 @@ export function BusinessSettings({
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      const base64 = event.target?.result as string;
+      const rawResult = event.target?.result;
+      const base64 = typeof rawResult === 'string' ? rawResult.trim().replace(/\s+/g, '') : '';
+      if (!SAFE_RASTER_DATA_URI_RE.test(base64) || base64.length > 2_900_000) {
+        setLogoError('Please upload a valid PNG, JPG, or WebP logo image.');
+        return;
+      }
       setFormData((prev) => ({ ...prev, logoBase64: base64, logoUrl: null }));
     };
     reader.onerror = () => {
@@ -281,16 +329,13 @@ export function BusinessSettings({
 
     const trimmedReviewUrl = reviewLinkUrl.trim();
     if (mode === 'cloud' && canEditOrgSettings && trimmedReviewUrl) {
-      let isValidHttps = false;
-      try {
-        isValidHttps = new URL(trimmedReviewUrl).protocol === 'https:';
-      } catch {
-        isValidHttps = false;
-      }
-      if (!isValidHttps) {
+      const safeReviewUrl = sanitizeSafeUrl(trimmedReviewUrl, ['https:'], {
+        rejectPrivateHosts: true,
+      });
+      if (!safeReviewUrl) {
         setNotification({
           type: 'error',
-          message: 'Client Review Link must be a valid https:// URL.',
+          message: 'Client Review Link must be a valid public https:// URL.',
         });
         return;
       }

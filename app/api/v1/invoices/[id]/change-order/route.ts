@@ -33,6 +33,13 @@ export async function POST(
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Change orders require a Pro or Business plan.'
+      );
+    }
     await enforceRateLimit({
       key: `change-order:${ctx.organization.id}`,
       limit: 30,

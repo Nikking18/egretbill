@@ -37,11 +37,11 @@ export async function GET(req: Request) {
 
     const page = parsePositiveInt(searchParams.get('page'), 1, 1, 10_000);
     const limit = parsePositiveInt(searchParams.get('limit'), 25, 1, 100);
-    const actorTypeParam = (searchParams.get('actorType') || '').trim().toLowerCase();
-    const organizationId = (searchParams.get('organizationId') || '').trim();
-    const entityType = (searchParams.get('entityType') || '').trim();
-    const action = (searchParams.get('action') || '').trim();
-    const q = (searchParams.get('q') || '').trim();
+    const actorTypeParam = (searchParams.get('actorType') || '').trim().toLowerCase().slice(0, 120);
+    const organizationId = (searchParams.get('organizationId') || '').trim().slice(0, 120);
+    const entityType = (searchParams.get('entityType') || '').trim().slice(0, 120);
+    const action = (searchParams.get('action') || '').trim().slice(0, 120);
+    const q = (searchParams.get('q') || '').trim().slice(0, 200);
 
     const whereClauses: SQL[] = [];
 

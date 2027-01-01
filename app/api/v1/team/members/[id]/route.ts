@@ -24,6 +24,7 @@ import {
   MAX_FREE_OBSERVER_SEATS,
   PAID_SEAT_ROLES,
 } from '../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -41,6 +42,12 @@ export async function PATCH(
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'team:manage');
+    await enforceRateLimit({
+      key: `team-member-mut:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const { role: nextRole } = await parseJsonBody(req, UpdateMemberRoleSchema, 4_000);
@@ -215,7 +222,12 @@ export async function PATCH(
       const [row] = await tx
         .update(schema.member)
         .set({ role: nextRole })
-        .where(eq(schema.member.id, target.id))
+        .where(
+          and(
+            eq(schema.member.organizationId, ctx.organization.id),
+            eq(schema.member.id, target.id)
+          )
+        )
         .returning();
 
       await writeAuditLog(
@@ -258,36 +270,46 @@ export async function DELETE(
   try {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
+    await enforceRateLimit({
+      key: `team-member-mut:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
     const { id } = await context.params;
     const db = getDb();
 
-    const [target] = await db
-      .select()
-      .from(schema.member)
-      .where(
-        and(
-          eq(schema.member.id, id),
-          eq(schema.member.organizationId, ctx.organization.id)
+    const deletedId = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      await scoped.lockOrgForUpdate();
+
+      const [target] = await tx
+        .select()
+        .from(schema.member)
+        .where(
+          and(
+            eq(schema.member.id, id),
+            eq(schema.member.organizationId, ctx.organization.id)
+          )
         )
-      )
-      .limit(1);
+        .for('update')
+        .limit(1);
 
-    if (!target) {
-      throw new ApiError(404, 'not_found', 'Team member not found.');
-    }
-    if (target.role === 'owner') {
-      throw new ApiError(403, 'forbidden', 'The workspace owner cannot be removed.');
-    }
-
-    const isSelfLeave = target.userId === ctx.user.id;
-    if (!isSelfLeave) {
-      assertPermission(ctx, 'team:manage');
-      if (target.role === 'admin') {
-        assertPermission(ctx, 'team:manage_admin');
+      if (!target) {
+        throw new ApiError(404, 'not_found', 'Team member not found.');
       }
-    }
+      if (target.role === 'owner') {
+        throw new ApiError(403, 'forbidden', 'The workspace owner cannot be removed.');
+      }
 
-    await db.transaction(async (tx) => {
+      const isSelfLeave = target.userId === ctx.user.id;
+      if (!isSelfLeave) {
+        assertPermission(ctx, 'team:manage');
+        if (target.role === 'admin') {
+          assertPermission(ctx, 'team:manage_admin');
+        }
+      }
+
       if (canRoleApproveInvoices(target.role)) {
         const draftRows = await tx
           .select({
@@ -335,7 +357,14 @@ export async function DELETE(
         }
       }
 
-      await tx.delete(schema.member).where(eq(schema.member.id, target.id));
+      await tx
+        .delete(schema.member)
+        .where(
+          and(
+            eq(schema.member.organizationId, ctx.organization.id),
+            eq(schema.member.id, target.id)
+          )
+        );
       // Clear active org pointer on both user (Clerk) and session (Better Auth)
       await tx
         .update(schema.user)
@@ -369,9 +398,10 @@ export async function DELETE(
         },
         tx
       );
+      return target.id;
     });
 
-    return jsonNoStore({ ok: true, id: target.id });
+    return jsonNoStore({ ok: true, id: deletedId });
   } catch (err) {
     return handleApiError(err);
   }

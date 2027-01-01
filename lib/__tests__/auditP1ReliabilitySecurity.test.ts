@@ -1435,12 +1435,12 @@ describe('Milestone M1 — P1 Reliability, Security, Cron, Billing & DB Migratio
       const agingBody = await agingRes.json();
       expect(agingBody.byCurrency.USD.paidLast30DaysMu).toBe(2000);
 
-      // Statements post-downgrade filter on Free org: keeps sentAt != null or Paid, excludes unsent !sentAt && status !== 'Paid'
+      // Statements post-downgrade filter on Free org: keeps sentAt != null invoices, excludes unsent invoices even if Paid
       const bundle = await loadPublicStatementByToken(stmtToken);
       expect(bundle).not.toBeNull();
       expect(bundle!.openInvoices.map((i) => i.invoiceNumber)).toEqual(['INV-SENT-OLD', 'INV-TAX-1']);
       expect(bundle!.openInvoices.map((i) => i.invoiceNumber)).not.toContain(invUnsentStatusSent.invoiceNumber);
-      expect(bundle!.paidInvoices.map((i) => i.invoiceNumber)).toEqual(['INV-PAID-HIST']);
+      expect(bundle!.paidInvoices.map((i) => i.invoiceNumber)).toEqual([]);
       expect(bundle!.openBalanceByCurrency.USD.balanceDueMu).toBe(5000);
     });
   });

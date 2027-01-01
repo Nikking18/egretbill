@@ -17,6 +17,9 @@ export interface QuotaStore {
   consume(countKey: string, idemKey: string, limit: number, ttlSeconds: number, idemTtlSeconds: number): Promise<[number, number, number]>;
   refund(countKey: string, idemKey: string): Promise<void>;
   peek(countKey: string): Promise<number>;
+  touchIfExists?(idemKey: string, ttlSeconds: number): Promise<boolean>;
+  markGrace?(idemKey: string, ttlSeconds: number): Promise<void>;
+  refundGraceIfUnshared?(idemKey: string): Promise<boolean>;
 }
 
 /** Re-downloading the exact same invoice within this window doesn't use up another credit. */
@@ -24,11 +27,19 @@ export const RETRY_GRACE_SECONDS = 15 * 60;
 
 /**
  * Single atomic Lua script, so two tabs clicking at the same millisecond can't both slip past the limit.
+ * Marks retry-grace keys as 'shared' when reused so a failing concurrent render cannot delete the key
+ * or refund a credit that another render already served.
  * KEYS[1] = daily counter, KEYS[2] = retry-grace key
  * ARGV[1] = limit, ARGV[2] = counter TTL, ARGV[3] = grace TTL
  */
 const CONSUME_LUA = `
 if redis.call('EXISTS', KEYS[2]) == 1 then
+  local ttl = redis.call('TTL', KEYS[2])
+  if ttl > 0 then
+    redis.call('SET', KEYS[2], 'shared', 'EX', ttl)
+  else
+    redis.call('SET', KEYS[2], 'shared', 'EX', tonumber(ARGV[3]))
+  end
   local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
   return {1, cur, 1}
 end
@@ -47,11 +58,40 @@ return {1, nextCount, 0}
 `;
 
 const REFUND_LUA = `
+if redis.call('GET', KEYS[2]) == 'shared' then
+  return 0
+end
 redis.call('DEL', KEYS[2])
 local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
 if cur > 0 then
   redis.call('DECR', KEYS[1])
 end
+return 1
+`;
+
+const TOUCH_IF_EXISTS_LUA = `
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  local ttl = redis.call('TTL', KEYS[1])
+  if ttl > 0 then
+    redis.call('SET', KEYS[1], 'shared', 'EX', ttl)
+  else
+    redis.call('SET', KEYS[1], 'shared', 'EX', tonumber(ARGV[1]))
+  end
+  return 1
+end
+return 0
+`;
+
+const MARK_GRACE_LUA = `
+redis.call('SET', KEYS[1], '1', 'EX', tonumber(ARGV[1]), 'NX')
+return 1
+`;
+
+const REFUND_GRACE_IF_UNSHARED_LUA = `
+if redis.call('GET', KEYS[1]) == 'shared' then
+  return 0
+end
+redis.call('DEL', KEYS[1])
 return 1
 `;
 
@@ -71,6 +111,20 @@ class UpstashQuotaStore implements QuotaStore {
     const v = await this.redis.get<number | string>(countKey);
     return Number(v ?? 0);
   }
+
+  async touchIfExists(idemKey: string, ttlSeconds: number): Promise<boolean> {
+    const res = await this.redis.eval(TOUCH_IF_EXISTS_LUA, [idemKey], [String(ttlSeconds)]);
+    return Number(res) === 1;
+  }
+
+  async markGrace(idemKey: string, ttlSeconds: number): Promise<void> {
+    await this.redis.eval(MARK_GRACE_LUA, [idemKey], [String(ttlSeconds)]);
+  }
+
+  async refundGraceIfUnshared(idemKey: string): Promise<boolean> {
+    const res = await this.redis.eval(REFUND_GRACE_IF_UNSHARED_LUA, [idemKey], []);
+    return Number(res) === 1;
+  }
 }
 
 const MAX_MEMORY_QUOTA_ENTRIES = 10_000;
@@ -78,7 +132,7 @@ const MAX_MEMORY_QUOTA_ENTRIES = 10_000;
 /** In-memory fallback for local development (and best-effort if Upstash isn't configured yet). */
 export class MemoryQuotaStore implements QuotaStore {
   private counts = new Map<string, { value: number; expiresAt: number }>();
-  private idem = new Map<string, number>();
+  private idem = new Map<string, { expiresAt: number; shared: boolean }>();
 
   constructor(private now: () => number = () => Date.now()) {}
 
@@ -87,32 +141,22 @@ export class MemoryQuotaStore implements QuotaStore {
       for (const [k, v] of this.counts) {
         if (v.expiresAt <= nowMs) this.counts.delete(k);
       }
-      while (this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-        const oldestKey = this.counts.keys().next().value;
-        if (oldestKey === undefined) break;
-        this.counts.delete(oldestKey);
-      }
     }
     if (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-      for (const [k, exp] of this.idem) {
-        if (exp <= nowMs) this.idem.delete(k);
-      }
-      while (this.idem.size >= MAX_MEMORY_QUOTA_ENTRIES) {
-        const oldestKey = this.idem.keys().next().value;
-        if (oldestKey === undefined) break;
-        this.idem.delete(oldestKey);
+      for (const [k, v] of this.idem) {
+        if (v.expiresAt <= nowMs) this.idem.delete(k);
       }
     }
   }
 
-  private alive(map: Map<string, number>, key: string): boolean {
-    const exp = map.get(key);
-    if (exp === undefined) return false;
-    if (exp <= this.now()) {
-      map.delete(key);
-      return false;
+  private getAliveIdem(key: string, nowMs: number): { expiresAt: number; shared: boolean } | null {
+    const entry = this.idem.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt <= nowMs) {
+      this.idem.delete(key);
+      return null;
     }
-    return true;
+    return entry;
   }
 
   private count(key: string): number {
@@ -129,16 +173,29 @@ export class MemoryQuotaStore implements QuotaStore {
     const nowMs = this.now();
     this.pruneIfLarge(nowMs);
     const current = this.count(countKey);
-    if (this.alive(this.idem, idemKey)) return [1, current, 1];
+    const aliveIdem = this.getAliveIdem(idemKey, nowMs);
+    if (aliveIdem) {
+      aliveIdem.shared = true;
+      return [1, current, 1];
+    }
     if (current >= limit) return [0, current, 0];
+    if (!this.counts.has(countKey) && this.counts.size >= MAX_MEMORY_QUOTA_ENTRIES) {
+      return [0, limit, 0];
+    }
     const existing = this.counts.get(countKey);
     const expiresAt = existing && existing.expiresAt > nowMs ? existing.expiresAt : nowMs + ttl * 1000;
     this.counts.set(countKey, { value: current + 1, expiresAt });
-    this.idem.set(idemKey, nowMs + idemTtl * 1000);
+    if (this.idem.has(idemKey) || this.idem.size < MAX_MEMORY_QUOTA_ENTRIES) {
+      this.idem.set(idemKey, { expiresAt: nowMs + idemTtl * 1000, shared: false });
+    }
     return [1, current + 1, 0];
   }
 
   async refund(countKey: string, idemKey: string): Promise<void> {
+    const aliveIdem = this.getAliveIdem(idemKey, this.now());
+    if (aliveIdem?.shared) {
+      return;
+    }
     this.idem.delete(idemKey);
     const entry = this.counts.get(countKey);
     if (entry && entry.value > 0) entry.value -= 1;
@@ -146,6 +203,31 @@ export class MemoryQuotaStore implements QuotaStore {
 
   async peek(countKey: string): Promise<number> {
     return this.count(countKey);
+  }
+
+  async touchIfExists(idemKey: string): Promise<boolean> {
+    const aliveIdem = this.getAliveIdem(idemKey, this.now());
+    if (!aliveIdem) return false;
+    aliveIdem.shared = true;
+    return true;
+  }
+
+  async markGrace(idemKey: string, ttlSeconds: number): Promise<void> {
+    const nowMs = this.now();
+    this.pruneIfLarge(nowMs);
+    if (this.getAliveIdem(idemKey, nowMs)) return;
+    if (this.idem.has(idemKey) || this.idem.size < MAX_MEMORY_QUOTA_ENTRIES) {
+      this.idem.set(idemKey, { expiresAt: nowMs + ttlSeconds * 1000, shared: false });
+    }
+  }
+
+  async refundGraceIfUnshared(idemKey: string): Promise<boolean> {
+    const aliveIdem = this.getAliveIdem(idemKey, this.now());
+    if (aliveIdem?.shared) {
+      return false;
+    }
+    this.idem.delete(idemKey);
+    return true;
   }
 
   clear(): void {

@@ -12,6 +12,7 @@ import {
   getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
@@ -197,13 +198,19 @@ export async function POST(req: Request, context: RouteContext) {
         const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
           .trim()
           .toUpperCase();
+        const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          ctx.organization.id,
+          inv
+        );
         if (
           requiresDualApproval(
             dualPolicy,
             inv.grandTotalMu,
             inv.issuerSnapshot?.documentType,
             currencyCode,
-            defaultCurrencyCode
+            defaultCurrencyCode,
+            sourceQuoteGrandTotalMu
           )
         ) {
           const [latestApprovals, lastEditorUserId] = await Promise.all([
@@ -217,6 +224,7 @@ export async function POST(req: Request, context: RouteContext) {
             lineItems: record.lineItems,
             latestApproval: latestApprovals.get(validId),
             lastEditorUserId,
+            sourceQuoteGrandTotalMu,
           });
           if (!approvalCheck.ok) {
             throw new ApiError(

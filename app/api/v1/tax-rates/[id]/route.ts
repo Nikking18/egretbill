@@ -12,6 +12,7 @@ import {
   parseUuidParam,
 } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 import {
   TaxRateUpdateSchema,
@@ -58,6 +59,13 @@ export async function PUT(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'tax_rate:write');
+
+    await enforceRateLimit({
+      key: `tax-rates-write:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -188,6 +196,13 @@ export async function DELETE(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'tax_rate:write');
+
+    await enforceRateLimit({
+      key: `tax-rates-write:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);

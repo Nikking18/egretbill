@@ -586,7 +586,7 @@ describe('QA Sweep M5 Shard B Regressions (V06-V10, D-V18, D-V19)', () => {
         'USD',
         'JPY'
       )
-    ).toBe(false);
+    ).toBe(true);
     expect(
       requiresDualApproval(
         { enabled: true, thresholdMu: 1_000_000, requireDifferentApprover: true, currencyCode: 'KWD' },

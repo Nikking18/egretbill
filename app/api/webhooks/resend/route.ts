@@ -8,6 +8,7 @@ import {
 import {
   forwardInboundSupportEmail,
   getResendClient,
+  hasInboundRoutingPrefixRecipient,
   withResendTimeout,
 } from '../../../../lib/server/email';
 import {
@@ -16,7 +17,13 @@ import {
   parseInboundRoutingAddress,
   type InboundBillAttachmentMeta,
 } from '../../../../lib/server/inboundRouting';
-import { handleApiError, jsonNoStore, resolveAppOrigin } from '../../../../lib/server/http';
+import {
+  ApiError,
+  handleApiError,
+  jsonNoStore,
+  readRequestTextWithLimit,
+  resolveAppOrigin,
+} from '../../../../lib/server/http';
 import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 import {
   claimWebhookEvent,
@@ -25,11 +32,14 @@ import {
   hashWebhookFallbackId,
   isStaleEventTimestamp,
   parseSvixTimestamp,
+  sanitizeErrorForLog,
 } from '../../../../lib/server/webhooks';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+const MAX_RESEND_WEBHOOK_BYTES = 262_144;
 
 const DELIVERY_STATUS_RANK: Record<string, number> = {
   sent: 1,
@@ -102,8 +112,15 @@ export async function POST(req: Request) {
 
   let rawBody: string;
   try {
-    rawBody = await req.text();
-  } catch {
+    rawBody = await readRequestTextWithLimit(
+      req,
+      MAX_RESEND_WEBHOOK_BYTES,
+      'Webhook payload is too large.'
+    );
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return handleApiError(err);
+    }
     return jsonNoStore({ error: 'invalid_body' }, 400);
   }
 
@@ -141,7 +158,11 @@ export async function POST(req: Request) {
 
   let payload: ResendWebhookPayload;
   try {
-    payload = JSON.parse(rawBody) as ResendWebhookPayload;
+    const rawParsed = JSON.parse(rawBody) as unknown;
+    if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+      return jsonNoStore({ error: 'invalid_json' }, 400);
+    }
+    payload = rawParsed as ResendWebhookPayload;
   } catch {
     return jsonNoStore({ error: 'invalid_json' }, 400);
   }
@@ -229,7 +250,7 @@ export async function POST(req: Request) {
         );
         return jsonNoStore({ received: true, routed: 'ar_auto_pause', ...handled });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = sanitizeErrorForLog(err);
         console.error('[resend-inbound][ar] processing failed:', msg);
         await finalizeWebhookEvent(
           claim.event.id,
@@ -298,7 +319,7 @@ export async function POST(req: Request) {
         );
         return jsonNoStore({ received: true, routed: 'bill_inbound', ...handled });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = sanitizeErrorForLog(err);
         console.error('[resend-inbound][bill] processing failed:', msg);
         await finalizeWebhookEvent(
           claim.event.id,
@@ -308,6 +329,15 @@ export async function POST(req: Request) {
         );
         return jsonNoStore({ error: 'bill_inbound_failed' }, 500);
       }
+    }
+
+    if (hasInboundRoutingPrefixRecipient(recipients)) {
+      await finalizeWebhookEvent(claim.event.id, 'processed', { processedAt: now }, db);
+      return jsonNoStore({
+        received: true,
+        forwarded: false,
+        reason: 'ignored_invalid_inbound_routing',
+      });
     }
 
     try {
@@ -320,7 +350,7 @@ export async function POST(req: Request) {
       await finalizeWebhookEvent(claim.event.id, 'processed', { processedAt: now }, db);
       return jsonNoStore({ received: true, ...result });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeErrorForLog(err);
       console.error('[resend-inbound] forward failed:', msg);
       await finalizeWebhookEvent(
         claim.event.id,
@@ -462,7 +492,7 @@ export async function POST(req: Request) {
       ignoredOutOfOrder: outcome.ignoredOutOfOrder,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = sanitizeErrorForLog(err);
     console.error('[resend-webhook] processing failed:', msg);
     await finalizeWebhookEvent(
       claim.event.id,

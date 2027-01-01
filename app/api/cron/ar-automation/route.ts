@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { runArAutomation } from '../../../../lib/server/arAutomation';
 import { handleApiError, jsonNoStore } from '../../../../lib/server/http';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,13 @@ async function handleCronRequest(req: Request) {
         503
       );
     }
+
+    await enforceRateLimit({
+      key: `cron:ar:${ipRateLimitIdentifier(req)}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const token = extractBearerToken(req.headers.get('authorization'));
     if (!token || !timingSafeEqual(digest(token), digest(secret))) {

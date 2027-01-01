@@ -149,7 +149,28 @@ export function resolveTaxYearRange(
   };
 }
 
-function isIssuedOpenInvoice(inv: typeof schema.invoices.$inferSelect): boolean {
+type StatementInvoiceRow = Pick<
+  typeof schema.invoices.$inferSelect,
+  | 'id'
+  | 'invoiceNumber'
+  | 'publicToken'
+  | 'status'
+  | 'issueDate'
+  | 'dueDate'
+  | 'currencyCode'
+  | 'currencySymbol'
+  | 'grandTotalMu'
+  | 'amountPaidMu'
+  | 'balanceDueMu'
+  | 'paymentLink'
+  | 'sentAt'
+  | 'voidedAt'
+  | 'issuerSnapshot'
+  | 'estimateApprovedAt'
+  | 'estimateApprovedBy'
+>;
+
+function isIssuedOpenInvoice(inv: StatementInvoiceRow): boolean {
   if (
     inv.voidedAt ||
     inv.status === 'Cancelled' ||
@@ -174,7 +195,7 @@ function isIssuedOpenInvoice(inv: typeof schema.invoices.$inferSelect): boolean 
   );
 }
 
-function isPublicPaidOrReceipt(inv: typeof schema.invoices.$inferSelect): boolean {
+function isPublicPaidOrReceipt(inv: StatementInvoiceRow): boolean {
   if (inv.voidedAt || inv.status === 'Cancelled' || inv.status === 'Draft') {
     return false;
   }
@@ -189,7 +210,7 @@ function isPublicPaidOrReceipt(inv: typeof schema.invoices.$inferSelect): boolea
   return false;
 }
 
-function isPublicIssuedEstimate(inv: typeof schema.invoices.$inferSelect): boolean {
+function isPublicIssuedEstimate(inv: StatementInvoiceRow): boolean {
   if (inv.voidedAt || inv.status === 'Cancelled' || inv.status === 'Draft') {
     return false;
   }
@@ -232,7 +253,25 @@ export async function buildClientStatementData(
   const range = resolveTaxYearRange(opts?.taxYear, opts?.regime);
 
   const allClientInvRows = await db
-    .select()
+    .select({
+      id: schema.invoices.id,
+      invoiceNumber: schema.invoices.invoiceNumber,
+      publicToken: schema.invoices.publicToken,
+      status: schema.invoices.status,
+      issueDate: schema.invoices.issueDate,
+      dueDate: schema.invoices.dueDate,
+      currencyCode: schema.invoices.currencyCode,
+      currencySymbol: schema.invoices.currencySymbol,
+      grandTotalMu: schema.invoices.grandTotalMu,
+      amountPaidMu: schema.invoices.amountPaidMu,
+      balanceDueMu: schema.invoices.balanceDueMu,
+      paymentLink: schema.invoices.paymentLink,
+      sentAt: schema.invoices.sentAt,
+      voidedAt: schema.invoices.voidedAt,
+      issuerSnapshot: schema.invoices.issuerSnapshot,
+      estimateApprovedAt: schema.invoices.estimateApprovedAt,
+      estimateApprovedBy: schema.invoices.estimateApprovedBy,
+    })
     .from(schema.invoices)
     .where(
       and(
@@ -240,7 +279,8 @@ export async function buildClientStatementData(
         eq(schema.invoices.clientId, clientId)
       )
     )
-    .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt));
+    .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt))
+    .limit(5_000);
 
   const invRows = range
     ? allClientInvRows.filter(
@@ -268,6 +308,7 @@ export async function buildClientStatementData(
             )
           )
           .orderBy(asc(schema.payments.paidAt))
+          .limit(5_000)
       : [];
 
   const rangeStartDate = range ? new Date(`${range.startIso}T00:00:00.000Z`) : null;
@@ -296,7 +337,8 @@ export async function buildClientStatementData(
         creditConditions
       )
     )
-    .orderBy(asc(schema.creditNotes.createdAt));
+    .orderBy(asc(schema.creditNotes.createdAt))
+    .limit(5_000);
 
   const allBillableInvIds = new Set<string>();
   for (const inv of allClientInvRows) {
@@ -366,12 +408,14 @@ export async function buildClientStatementData(
     publicPaymentsByInv.set(p.invoiceId, arr);
   }
 
-  const appendOpenInvoice = (inv: typeof schema.invoices.$inferSelect) => {
+  const appendOpenInvoice = (inv: StatementInvoiceRow) => {
     const docType = inv.issuerSnapshot?.documentType ?? 'invoice';
     const cc = inv.currencyCode.trim().toUpperCase() || 'USD';
     const sym = resolveCurrencySymbol(cc, inv.currencySymbol);
     const safeLink =
-      sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:']) || '';
+      sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:'], {
+        rejectPrivateHosts: true,
+      }) || '';
     const hasLateFee = Boolean(
       inv.issuerSnapshot?.lateFeeAppliedAt && !inv.issuerSnapshot?.lateFeeWaivedAt
     );
@@ -659,7 +703,7 @@ export async function loadPublicStatementByToken(
 
   const isFreePlan = effectivePlan === 'free';
   const keepForFreeDowngrade = (item: { sentAt?: string | null; status: string }) =>
-    item.status !== 'Draft' && (item.sentAt != null || item.status === 'Paid');
+    item.status !== 'Draft' && item.sentAt != null;
 
   const openInvoices = isFreePlan
     ? statementData.openInvoices.filter(keepForFreeDowngrade)
@@ -670,6 +714,15 @@ export async function loadPublicStatementByToken(
   const estimates = isFreePlan
     ? statementData.estimates.filter(keepForFreeDowngrade)
     : statementData.estimates;
+
+  if (
+    isFreePlan &&
+    openInvoices.length === 0 &&
+    allPaidInvoices.length === 0 &&
+    estimates.length === 0
+  ) {
+    return null;
+  }
 
   const yearSet = new Set<number>();
   for (const item of allPaidInvoices) {

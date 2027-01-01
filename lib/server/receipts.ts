@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { formatCurrency } from '../calculations';
 import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { renderPaymentReceiptPdf } from '../pdf/ReceiptDocument';
+import { sanitizeErrorForLog } from './arAutomation';
 import { getDb, type AppDb } from './db';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
@@ -358,10 +359,9 @@ export async function dispatchPaymentReceiptEmail(
       payment,
     };
   } catch (emailErr) {
-    const msg = emailErr instanceof Error ? emailErr.message : String(emailErr);
     await db
       .update(schema.notifications)
-      .set({ status: 'failed', lastError: msg.slice(0, 400) })
+      .set({ status: 'failed', lastError: sanitizeErrorForLog(emailErr) })
       .where(eq(schema.notifications.id, claimedNotif.id))
       .catch(() => {});
 

@@ -9,6 +9,7 @@ import {
   withResendTimeout,
 } from './email';
 import { fromMinorUnits } from './money';
+import { sanitizeSafeUrl } from './schemas';
 import {
   buildWorkspaceTaxSummary,
   getIrs1099NecThresholdUsd,
@@ -204,7 +205,10 @@ export async function sendWeeklyCashDigestEmail(params: {
     `Weekly Cash Digest — ${safeBiz} (${params.digest.isoWeekKey})`,
     220
   );
-  const dashboardUrl = params.dashboardUrl || 'https://www.egretbill.com/autopilot';
+  const dashboardUrl =
+    sanitizeSafeUrl(params.dashboardUrl, ['https:', 'http:'], {
+      rejectPrivateHosts: true,
+    }) || 'https://www.egretbill.com/autopilot';
 
   const collectedStr =
     Object.entries(params.digest.collectedLast7dByCurrency)

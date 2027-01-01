@@ -58,18 +58,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const cookieHeader = req.headers.get('cookie') || '';
-    const hasSessionCookie =
-      cookieHeader.includes('__session=') ||
-      cookieHeader.includes('fig.session_token=');
-    if (!hasSessionCookie) {
-      await enforceRateLimit({
-        key: `pdf:pre:${ipRateLimitIdentifier(req)}`,
-        limit: 120,
-        windowSeconds: 60,
-        req,
-      });
-    }
+    await enforceRateLimit({
+      key: `pdf:pre:${ipRateLimitIdentifier(req)}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const ctx = await getOptionalOrgContext(req);
     let guestIp: string | null = null;
@@ -115,17 +109,6 @@ export async function POST(req: Request) {
     const invoice = parsed.invoice as Invoice;
     const profile = parsed.profile as BusinessProfile;
 
-    if (invoice.estimateSignatureType === 'drawn' && invoice.estimateSignatureData) {
-      invoice.estimateSignatureData = await validateAndSanitizeDrawnSignature(
-        invoice.estimateSignatureData
-      );
-    }
-
-    const contentHash = invoiceContentHash({
-      invoice,
-      profile: { ...profile, logoBase64: '' },
-    });
-
     // Branch 1: Anonymous Guest (Stage 1 path — zero Postgres wake)
     if (!ctx) {
       const ip = guestIp!;
@@ -141,6 +124,17 @@ export async function POST(req: Request) {
           403
         );
       }
+
+      if (invoice.estimateSignatureType === 'drawn' && invoice.estimateSignatureData) {
+        invoice.estimateSignatureData = await validateAndSanitizeDrawnSignature(
+          invoice.estimateSignatureData
+        );
+      }
+
+      const contentHash = invoiceContentHash({
+        invoice,
+        profile: { ...profile, logoBase64: '' },
+      });
 
       const quota = await consumeGuestQuota(ipHash, contentHash);
       const quotaHeaders: Record<string, string> = {
@@ -202,8 +196,18 @@ export async function POST(req: Request) {
       req,
     });
 
+    if (invoice.estimateSignatureType === 'drawn' && invoice.estimateSignatureData) {
+      invoice.estimateSignatureData = await validateAndSanitizeDrawnSignature(
+        invoice.estimateSignatureData
+      );
+    }
+
     // Branch 2: Signed-in Free Workspace (10 PDFs/month, watermark-free, no custom logo on export)
     if (ctx.effectivePlan === 'free') {
+      const contentHash = invoiceContentHash({
+        invoice,
+        profile: { ...profile, logoBase64: '' },
+      });
       const quota = await consumeFreeMonthlyQuota(ctx.organization.id, contentHash);
       const quotaHeaders: Record<string, string> = {
         'X-Plan': 'free',

@@ -47,12 +47,17 @@ describe('Cloudflare Turnstile Siteverify', () => {
     expect(await verifyTurnstile(undefined)).toBe(false);
   });
 
-  it('still allows Vercel preview when TURNSTILE_SECRET_KEY is unset without strict flag', async () => {
+  it('fails closed on Vercel preview when TURNSTILE_SECRET_KEY is unset unless TURNSTILE_ALLOW_UNCONFIGURED=true', async () => {
     delete process.env.TURNSTILE_SECRET_KEY;
     process.env.VERCEL_ENV = 'preview';
     delete process.env.TURNSTILE_STRICT;
     delete process.env.TURNSTILE_REQUIRED;
+    delete process.env.TURNSTILE_ALLOW_UNCONFIGURED;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
 
+    expect(await verifyTurnstile(undefined)).toBe(false);
+
+    process.env.TURNSTILE_ALLOW_UNCONFIGURED = 'true';
     expect(await verifyTurnstile(undefined)).toBe(true);
   });
 

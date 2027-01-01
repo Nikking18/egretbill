@@ -245,10 +245,10 @@ describe('QA Sweep M5 Shard C Regression Tests (V11-V15 + D-V19)', () => {
     expect(neutralizeCsvFormula('Normal Client, LLC')).toBe('Normal Client, LLC');
 
     dbHandle = await createTestDb();
-    // Free plan org must still access exports/pack cleanly
+    // Pro plan org exports/pack cleanly
     const org = await seedWorkspace(dbHandle.db, {
       email: 'v12-pack@test.local',
-      plan: 'free',
+      plan: 'pro',
       defaultCurrency: 'CAD',
       defaultCurrencySymbol: 'CA$',
     });

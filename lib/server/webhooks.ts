@@ -17,13 +17,28 @@ const STALE_RECEIVED_LEASE_MS = 5 * 60_000;
 
 function sanitizeWebhookError(raw: string): string {
   return raw
+    .replace(/Failed query:[\s\S]*/i, 'Database query error')
+    .replace(/\b(?:params|parameters)\s*:\s*\[[\s\S]*/i, '')
     .replace(/([a-z][a-z0-9+.-]*:\/\/)([^/@\s:]+):([^/@\s]+)@/gi, '$1[REDACTED]:[REDACTED]@')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
-    .replace(/\b(api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
-    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[email]')
+    .replace(
+      /\b(api[_-]?key|token|secret|password)\s*[:=]\s*['"]?[^\s,;'"&]+['"]?/gi,
+      '$1=[REDACTED]'
+    )
+    .replace(
+      /(?:[A-Za-z]:\\|\/(?:var|app|home|Users|usr|tmp|etc|opt|srv)\/)[^\s:'"]+/g,
+      '[redacted-path]'
+    )
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email]')
     .replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ')
     .trim()
     .slice(0, 400);
+}
+
+export function sanitizeErrorForLog(err: unknown): string {
+  const raw = err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500);
+  const firstBlock = raw.split(/\r?\n\s+at\s+/)[0] ?? raw;
+  return sanitizeWebhookError(firstBlock).slice(0, 300);
 }
 
 /**

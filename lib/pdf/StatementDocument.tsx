@@ -9,6 +9,8 @@ import type { BusinessProfile } from '../types';
 import { PDF_FONT_SANS, PDF_FONT_SERIF } from './fonts';
 import { Watermark } from './Watermark';
 
+export const MAX_STATEMENT_PDF_INVOICES = 200;
+
 export interface StatementDocumentProps {
   profile: BusinessProfile;
   client: PublicStatementClient;
@@ -181,6 +183,8 @@ export function StatementDocument({
     a.currencyCode.localeCompare(b.currencyCode)
   );
   const generatedDate = generatedAtIso.slice(0, 10);
+  const displayedOpenInvoices = openInvoices.slice(0, MAX_STATEMENT_PDF_INVOICES);
+  const omittedInvoiceCount = Math.max(0, openInvoices.length - displayedOpenInvoices.length);
 
   return (
     <Document
@@ -302,7 +306,7 @@ export function StatementDocument({
                 </Text>
               </View>
             ) : (
-              openInvoices.map((inv) => (
+              displayedOpenInvoices.map((inv) => (
                 <View key={inv.id} style={s.tr} wrap={false}>
                   <Text style={[s.td, s.colNum, { fontWeight: 700 }]}>
                     {inv.invoiceNumber}
@@ -327,6 +331,12 @@ export function StatementDocument({
               ))
             )}
           </View>
+          {omittedInvoiceCount > 0 ? (
+            <Text style={[s.small, { marginTop: -6, marginBottom: 12 }]}>
+              Showing the first {MAX_STATEMENT_PDF_INVOICES} of {openInvoices.length} open invoices ({omittedInvoiceCount}{' '}
+              {omittedInvoiceCount === 1 ? 'invoice' : 'invoices'} omitted from this PDF summary).
+            </Text>
+          ) : null}
         </View>
 
         {watermark ? <Watermark /> : null}

@@ -794,11 +794,23 @@ describe('Wave 1 PR 3: Hybrid AI, Trust Dial, QStash 10m Cancel, Digest, 1-Tap L
     expect(held.reviewStatus).toBe('pending');
     expect(held.failedGates).toContain('gate_3_deterministic_checks_failed');
 
-    // SPF+DKIM+DMARC pass -> ALL 6 gates pass -> auto_queued with 10m cancel window!
+    // External non-member sender even with SPF+DKIM+DMARC pass -> held in Co-Pilot queue
+    const externalHeld = await handleBillInboundEmail(dbHandle.db, {
+      routing,
+      emailId: 'em_bill_external_pass',
+      from: 'ops@vendor.test',
+      subject: 'Draft invoice',
+      text: '2 hrs advisory @ $100',
+      headers: { 'Authentication-Results': 'mx.resend.dev; spf=pass; dkim=pass; dmarc=pass' },
+    });
+    expect(externalHeld.reviewStatus).toBe('pending');
+    expect(externalHeld.failedGates).toContain('sender_not_authorized_org_member');
+
+    // Authorized org member + SPF+DKIM+DMARC pass -> ALL 6 gates pass -> auto_queued with 10m cancel window!
     const queued = await handleBillInboundEmail(dbHandle.db, {
       routing,
       emailId: 'em_bill_auto',
-      from: 'ops@vendor.test',
+      from: ctx.user.email,
       subject: 'Draft invoice',
       text: '2 hrs advisory @ $100',
       headers: { 'Authentication-Results': 'mx.resend.dev; spf=pass; dkim=pass; dmarc=pass' },

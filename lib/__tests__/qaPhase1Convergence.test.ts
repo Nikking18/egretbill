@@ -559,6 +559,17 @@ describe('Phase 1 QA Convergence Regressions', () => {
     expect(draft3bRes.status).toBe(201);
     const { invoice: draft3b } = (await draft3bRes.json()) as { invoice: { id: string } };
 
+    // Promote Admin B back from viewer before testing approver post-approval PUT edit
+    activeCtx = ownerCtx;
+    expect(
+      (
+        await TEAM_MEMBER_PATCH(
+          jsonReq(`http://localhost:3000/api/v1/team/members/${adminBMember.id}`, 'PATCH', { role: 'admin' }),
+          { params: Promise.resolve({ id: adminBMember.id }) }
+        )
+      ).status
+    ).toBe(200);
+
     activeCtx = adminB;
     expect(
       (

@@ -12,6 +12,7 @@ import {
   getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
@@ -72,6 +73,13 @@ export async function POST(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:privileged_state');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
     await enforceRateLimit({
       key: `reconcile-apply:${ctx.organization.id}`,
       limit: 30,
@@ -130,16 +138,29 @@ export async function POST(req: Request) {
           const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
             .trim()
             .toUpperCase();
-          const daInvoiceIds = uniqueInvoiceIds.filter((invId) => {
+          const sourceQuoteTotalByInvId = new Map<string, number | null>();
+          const daInvoiceIds: string[] = [];
+          for (const invId of uniqueInvoiceIds) {
             const inv = invoiceMap.get(invId)!;
-            return requiresDualApproval(
-              dualPolicy,
-              inv.grandTotalMu,
-              inv.issuerSnapshot?.documentType,
-              inv.currencyCode,
-              defaultCurrencyCode
+            const sqTotal = await resolveSourceQuoteGrandTotalMu(
+              tx,
+              ctx.organization.id,
+              inv
             );
-          });
+            sourceQuoteTotalByInvId.set(invId, sqTotal);
+            if (
+              requiresDualApproval(
+                dualPolicy,
+                inv.grandTotalMu,
+                inv.issuerSnapshot?.documentType,
+                inv.currencyCode,
+                defaultCurrencyCode,
+                sqTotal
+              )
+            ) {
+              daInvoiceIds.push(invId);
+            }
+          }
           if (daInvoiceIds.length > 0) {
             const [latestApprovals, lineItemRows] = await Promise.all([
               getLatestInvoiceApprovals(tx, ctx.organization.id, daInvoiceIds),
@@ -178,6 +199,7 @@ export async function POST(req: Request) {
                 lineItems: linesByInvoice.get(invId) ?? [],
                 latestApproval: latestApprovals.get(invId),
                 lastEditorUserId,
+                sourceQuoteGrandTotalMu: sourceQuoteTotalByInvId.get(invId) ?? null,
               });
               if (!approvalCheck.ok) {
                 throw new ApiError(

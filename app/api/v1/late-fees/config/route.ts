@@ -20,6 +20,7 @@ import {
 } from '../../../../../lib/server/lateFees';
 import { currencyMinorDigits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -75,6 +76,13 @@ export async function PUT(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'profile:write');
+
+    await enforceRateLimit({
+      key: `late-fees-config:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const effectivePlan = getEffectivePlan(ctx.organization);
     if (!getEntitlements(effectivePlan).autoLateFees) {

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { and, eq, gt } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { ensureDbReady, getDb } from '../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import { hashVerificationToken } from '../../../../../lib/server/delivery';
 import { sendReplyToVerificationEmail } from '../../../../../lib/server/email';
@@ -33,74 +34,93 @@ export async function POST(req: Request) {
       req,
     });
 
-    const profile = await ctx.scoped.getDefaultProfile();
-    if (!profile) {
-      throw new ApiError(
-        400,
-        'validation_error',
-        'Save your business profile before verifying email.'
-      );
-    }
-
-    const rawEmail = profile.email || '';
-    const targetEmail = rawEmail.trim().toLowerCase();
-    if (
-      !targetEmail ||
-      CONTROL_CHARS_RE.test(rawEmail) ||
-      targetEmail.length > 254 ||
-      !SINGLE_EMAIL_RE.test(targetEmail)
-    ) {
-      throw new ApiError(
-        400,
-        'validation_error',
-        'Please save a valid single business email in Business Settings before verifying it.'
-      );
-    }
-
     const db = getDb();
     const now = new Date();
-
-    // Auto-verify immediately if it matches the authenticated user's verified login email
-    if (ctx.user.emailVerified && targetEmail === ctx.user.email.trim().toLowerCase()) {
-      await db
-        .update(schema.businessProfiles)
-        .set({
-          emailVerified: true,
-          emailVerifyTokenHash: null,
-          emailVerifyPending: null,
-          emailVerifyExpiresAt: null,
-          updatedAt: now,
-        })
-        .where(eq(schema.businessProfiles.id, profile.id));
-
-      return jsonNoStore({ verified: true, email: targetEmail, autoVerified: true });
-    }
-
     const rawToken = randomBytes(24).toString('base64url');
     const tokenHash = hashVerificationToken(rawToken);
     const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
-    await db
-      .update(schema.businessProfiles)
-      .set({
-        emailVerifyTokenHash: tokenHash,
-        emailVerifyPending: targetEmail,
-        emailVerifyExpiresAt: expiresAt,
-        updatedAt: now,
-      })
-      .where(eq(schema.businessProfiles.id, profile.id));
+    const outcome = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      await scoped.lockOrgForUpdate();
+      const profile = await scoped.getDefaultProfile();
+      if (!profile) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Save your business profile before verifying email.'
+        );
+      }
+
+      const rawEmail = profile.email || '';
+      const targetEmail = rawEmail.trim().toLowerCase();
+      if (
+        !targetEmail ||
+        CONTROL_CHARS_RE.test(rawEmail) ||
+        targetEmail.length > 254 ||
+        !SINGLE_EMAIL_RE.test(targetEmail)
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Please save a valid single business email in Business Settings before verifying it.'
+        );
+      }
+
+      // Auto-verify immediately if it matches the authenticated user's verified login email
+      if (ctx.user.emailVerified && targetEmail === ctx.user.email.trim().toLowerCase()) {
+        await tx
+          .update(schema.businessProfiles)
+          .set({
+            emailVerified: true,
+            emailVerifyTokenHash: null,
+            emailVerifyPending: null,
+            emailVerifyExpiresAt: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(schema.businessProfiles.organizationId, ctx.organization.id),
+              eq(schema.businessProfiles.id, profile.id)
+            )
+          );
+
+        return { autoVerified: true as const, targetEmail, businessName: profile.name || ctx.organization.name };
+      }
+
+      await tx
+        .update(schema.businessProfiles)
+        .set({
+          emailVerifyTokenHash: tokenHash,
+          emailVerifyPending: targetEmail,
+          emailVerifyExpiresAt: expiresAt,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(schema.businessProfiles.organizationId, ctx.organization.id),
+            eq(schema.businessProfiles.id, profile.id)
+          )
+        );
+
+      return { autoVerified: false as const, targetEmail, businessName: profile.name || ctx.organization.name };
+    });
+
+    if (outcome.autoVerified) {
+      return jsonNoStore({ verified: true, email: outcome.targetEmail, autoVerified: true });
+    }
 
     const verifyUrl = `${resolveAppOrigin(req)}/api/v1/profile/verify-email?token=${encodeURIComponent(rawToken)}`;
     await sendReplyToVerificationEmail({
-      email: targetEmail,
-      businessName: profile.name || ctx.organization.name,
+      email: outcome.targetEmail,
+      businessName: outcome.businessName,
       verifyUrl,
     });
 
     return jsonNoStore({
       verified: false,
       sent: true,
-      email: targetEmail,
+      email: outcome.targetEmail,
     });
   } catch (err) {
     return handleApiError(err);
@@ -161,6 +181,7 @@ export async function GET(req: Request) {
     })
     .where(
       and(
+        eq(schema.businessProfiles.organizationId, profile.organizationId),
         eq(schema.businessProfiles.id, profile.id),
         eq(schema.businessProfiles.emailVerifyTokenHash, tokenHash),
         gt(schema.businessProfiles.emailVerifyExpiresAt, now)

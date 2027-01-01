@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEntitlements } from '../../../../lib/entitlements';
 import { getDb } from '../../../../lib/server/db';
+import { withOrgScope } from '../../../../lib/server/db/orgScope';
 import * as schema from '../../../../lib/server/db/schema';
 import {
   ApiError,
@@ -33,6 +34,12 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'workspace:read');
+    await enforceRateLimit({
+      key: `logo-get:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 300,
+      req,
+    });
     const profile = await ctx.scoped.getDefaultProfile();
 
     if (!profile?.logoStorageKey) {
@@ -116,35 +123,39 @@ export async function POST(req: Request) {
     const db = getDb();
     let previousKey: string | null = null;
     try {
-      const existing = await ctx.scoped.getDefaultProfile();
-      previousKey = existing?.logoStorageKey ?? null;
+      previousKey = await db.transaction(async (tx) => {
+        const scoped = withOrgScope(ctx.organization.id, tx);
+        await scoped.lockOrgForUpdate();
+        const existing = await scoped.getDefaultProfile();
 
-      if (existing) {
-        await db
-          .update(schema.businessProfiles)
-          .set({
+        if (existing) {
+          await tx
+            .update(schema.businessProfiles)
+            .set({
+              logoStorageKey: newKey,
+              logoContentType: 'image/png',
+              logoUpdatedAt: now,
+              updatedAt: now,
+            })
+            .where(
+              scoped.whereOrg(
+                schema.businessProfiles,
+                eq(schema.businessProfiles.id, existing.id)
+              )
+            );
+        } else {
+          await tx.insert(schema.businessProfiles).values({
+            organizationId: ctx.organization.id,
+            email: ctx.user.email,
+            ownerName: ctx.user.name,
             logoStorageKey: newKey,
             logoContentType: 'image/png',
             logoUpdatedAt: now,
-            updatedAt: now,
-          })
-          .where(
-            ctx.scoped.whereOrg(
-              schema.businessProfiles,
-              eq(schema.businessProfiles.id, existing.id)
-            )
-          );
-      } else {
-        await db.insert(schema.businessProfiles).values({
-          organizationId: ctx.organization.id,
-          email: ctx.user.email,
-          ownerName: ctx.user.name,
-          logoStorageKey: newKey,
-          logoContentType: 'image/png',
-          logoUpdatedAt: now,
-          isDefault: true,
-        });
-      }
+            isDefault: true,
+          });
+        }
+        return existing?.logoStorageKey ?? null;
+      });
     } catch (dbErr) {
       await storage.delete(newKey).catch((delErr) => {
         console.error('[logo] rollback delete failed:', delErr);
@@ -180,11 +191,13 @@ export async function DELETE(req: Request) {
     });
 
     const db = getDb();
-    const existing = await ctx.scoped.getDefaultProfile();
-    const previousKey = existing?.logoStorageKey ?? null;
+    const previousKey = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      await scoped.lockOrgForUpdate();
+      const existing = await scoped.getDefaultProfile();
+      if (!existing) return null;
 
-    if (existing) {
-      await db
+      await tx
         .update(schema.businessProfiles)
         .set({
           logoStorageKey: null,
@@ -193,12 +206,13 @@ export async function DELETE(req: Request) {
           updatedAt: new Date(),
         })
         .where(
-          ctx.scoped.whereOrg(
+          scoped.whereOrg(
             schema.businessProfiles,
             eq(schema.businessProfiles.id, existing.id)
           )
         );
-    }
+      return existing.logoStorageKey ?? null;
+    });
 
     if (previousKey) {
       await getObjectStorage()

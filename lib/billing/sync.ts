@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { writeAuditLog } from '../server/audit';
 import { getDb, type DbOrTx } from '../server/db';
 import * as schema from '../server/db/schema';
@@ -20,28 +20,47 @@ const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
 function parseDetachedSubscriptionMetadata(metadataText: string | null | undefined): {
   detachedSubId: string | null;
+  detachedSubIds: Set<string>;
   detachedAt: Date | null;
 } {
   if (!metadataText || !metadataText.trim()) {
-    return { detachedSubId: null, detachedAt: null };
+    return { detachedSubId: null, detachedSubIds: new Set(), detachedAt: null };
   }
   try {
     const parsed = JSON.parse(metadataText) as Record<string, unknown> | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { detachedSubId: null, detachedAt: null };
+      return { detachedSubId: null, detachedSubIds: new Set(), detachedAt: null };
     }
+    const detachedSubIds = new Set<string>();
     const detachedSubId =
       typeof parsed.detachedSubId === 'string' && parsed.detachedSubId.trim()
         ? parsed.detachedSubId.trim()
         : null;
+    if (detachedSubId) {
+      detachedSubIds.add(detachedSubId);
+    }
+    if (Array.isArray(parsed.detachedSubIds)) {
+      for (const item of parsed.detachedSubIds) {
+        if (typeof item === 'string' && item.trim()) {
+          detachedSubIds.add(item.trim());
+        }
+      }
+    }
     const rawDetachedAt =
       typeof parsed.detachedAt === 'string' ? new Date(parsed.detachedAt) : null;
     const detachedAt =
       rawDetachedAt && !Number.isNaN(rawDetachedAt.getTime()) ? rawDetachedAt : null;
-    return { detachedSubId, detachedAt };
+    return { detachedSubId, detachedSubIds, detachedAt };
   } catch {
-    return { detachedSubId: null, detachedAt: null };
+    return { detachedSubId: null, detachedSubIds: new Set(), detachedAt: null };
   }
+}
+
+function isDetachedSubscriptionId(
+  detached: ReturnType<typeof parseDetachedSubscriptionMetadata>,
+  subId: string | null | undefined
+): boolean {
+  return Boolean(subId && detached.detachedSubIds.has(subId));
 }
 
 async function resolveTargetOrg(
@@ -82,6 +101,149 @@ async function resolveTargetOrg(
   return null;
 }
 
+async function getLastSubOrPaymentTimestamp(
+  params: {
+    provider: string;
+    excludeEventId: string;
+    organizationId: string;
+    subscriptionId?: string | null;
+  },
+  tx: DbOrTx
+): Promise<Date | null> {
+  const subFilter = params.subscriptionId
+    ? { summaryKey: 'subscriptionId', summaryValue: params.subscriptionId }
+    : {};
+  const [lastSubTs, lastPayTs, lastOrgSubTs] = await Promise.all([
+    getLastProcessedEventTimestamp(
+      {
+        provider: params.provider,
+        excludeEventId: params.excludeEventId,
+        organizationId: params.organizationId,
+        eventTypePrefix: 'subscription.',
+        ...subFilter,
+      },
+      tx
+    ),
+    getLastProcessedEventTimestamp(
+      {
+        provider: params.provider,
+        excludeEventId: params.excludeEventId,
+        organizationId: params.organizationId,
+        eventTypePrefix: 'payment.',
+        ...subFilter,
+      },
+      tx
+    ),
+    params.subscriptionId
+      ? getLastProcessedEventTimestamp(
+          {
+            provider: params.provider,
+            excludeEventId: params.excludeEventId,
+            organizationId: params.organizationId,
+            eventTypePrefix: 'subscription.',
+          },
+          tx
+        )
+      : Promise.resolve(null),
+  ]);
+
+  let latest: Date | null = null;
+  for (const ts of [lastSubTs, lastPayTs, lastOrgSubTs]) {
+    if (ts && (!latest || ts.getTime() > latest.getTime())) {
+      latest = ts;
+    }
+  }
+  return latest;
+}
+
+async function isOrgEligibleForTrialGrant(
+  executor: DbOrTx,
+  org: typeof schema.organization.$inferSelect,
+  snapshot: NormalizedSubscriptionSnapshot
+): Promise<boolean> {
+  const ownerMembers = await executor
+    .select({
+      userId: schema.member.userId,
+      trialClaimedAt: schema.user.trialClaimedAt,
+    })
+    .from(schema.member)
+    .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+    .where(
+      and(
+        eq(schema.member.organizationId, org.id),
+        eq(schema.member.role, 'owner')
+      )
+    );
+
+  const userIdSet = new Set<string>();
+  if (snapshot.trialUserId) {
+    userIdSet.add(snapshot.trialUserId);
+  }
+  for (const owner of ownerMembers) {
+    userIdSet.add(owner.userId);
+  }
+  const userIds = Array.from(userIdSet);
+
+  const claimFilters = [];
+  if (userIds.length > 0) {
+    claimFilters.push(inArray(schema.trialClaims.userId, userIds));
+  }
+  if (snapshot.trialIpHash) {
+    claimFilters.push(eq(schema.trialClaims.ipHash, snapshot.trialIpHash));
+  }
+
+  let hasOwnOrgClaim = false;
+  if (claimFilters.length > 0) {
+    const claims = await executor
+      .select({
+        userId: schema.trialClaims.userId,
+        ipHash: schema.trialClaims.ipHash,
+        organizationId: schema.trialClaims.organizationId,
+      })
+      .from(schema.trialClaims)
+      .where(claimFilters.length === 1 ? claimFilters[0] : or(...claimFilters));
+
+    for (const claim of claims) {
+      if (claim.organizationId === org.id) {
+        hasOwnOrgClaim = true;
+      } else {
+        return false;
+      }
+    }
+  }
+
+  if (!hasOwnOrgClaim && ownerMembers.some((owner) => owner.trialClaimedAt !== null)) {
+    return false;
+  }
+
+  if (userIds.length > 0) {
+    const [otherTrialingOrg] = await executor
+      .select({ id: schema.organization.id })
+      .from(schema.member)
+      .innerJoin(
+        schema.organization,
+        eq(schema.member.organizationId, schema.organization.id)
+      )
+      .where(
+        and(
+          inArray(schema.member.userId, userIds),
+          eq(schema.member.role, 'owner'),
+          ne(schema.organization.id, org.id),
+          eq(schema.organization.subscriptionStatus, 'trialing'),
+          ne(schema.organization.plan, 'free'),
+          isNotNull(schema.organization.trialEndsAt)
+        )
+      )
+      .limit(1);
+
+    if (otherTrialingOrg) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export async function applySubscriptionSnapshot(
   executor: DbOrTx,
   org: typeof schema.organization.$inferSelect,
@@ -96,15 +258,10 @@ export async function applySubscriptionSnapshot(
   const isCanceled = snapshot.subscriptionStatus === 'canceled' || snapshot.plan === 'free';
   const incomingSubId = snapshot.sourceSubscriptionId ?? snapshot.subscriptionId;
   const detached = parseDetachedSubscriptionMetadata(org.metadata);
-  if (
-    (isCanceled || snapshot.subscriptionStatus === 'past_due') &&
-    detached.detachedSubId &&
-    incomingSubId === detached.detachedSubId &&
-    !org.billingSubscriptionId
-  ) {
+  if (isDetachedSubscriptionId(detached, incomingSubId)) {
     console.warn('[billing-sync] Ignoring webhook for admin-detached subscription', {
       organizationId: org.id,
-      detachedSubscriptionId: detached.detachedSubId,
+      detachedSubscriptionId: incomingSubId,
       incomingStatus: snapshot.subscriptionStatus,
     });
     return org;
@@ -123,6 +280,16 @@ export async function applySubscriptionSnapshot(
       incomingStatus: snapshot.subscriptionStatus,
     });
     return org;
+  }
+  if (!isCanceled && snapshot.subscriptionStatus === 'trialing') {
+    const eligibleForTrial = await isOrgEligibleForTrialGrant(executor, org, snapshot);
+    if (!eligibleForTrial) {
+      console.warn('[billing-sync] Blocked duplicate trial grant for ineligible org/user/IP', {
+        organizationId: org.id,
+        incomingSubscriptionId: incomingSubId,
+      });
+      return org;
+    }
   }
   const nextPlan: 'free' | 'pro' | 'business' = isCanceled ? 'free' : snapshot.plan;
   const nextStatus: 'active' | 'trialing' | 'past_due' | 'canceled' = isCanceled
@@ -308,15 +475,13 @@ export async function processBillingEvent(
 
     if (event.kind === 'subscription_sync') {
       const subId = event.snapshot.sourceSubscriptionId ?? event.snapshot.subscriptionId;
-      if (event.eventTimestamp && subId) {
-        const lastProcessedTs = await getLastProcessedEventTimestamp(
+      if (event.eventTimestamp) {
+        const lastProcessedTs = await getLastSubOrPaymentTimestamp(
           {
             provider: event.provider,
             excludeEventId: claim.event.id,
             organizationId: lockedOrg.id,
-            eventTypePrefix: 'subscription.',
-            summaryKey: 'subscriptionId',
-            summaryValue: subId,
+            subscriptionId: subId,
           },
           tx
         );
@@ -332,15 +497,7 @@ export async function processBillingEvent(
           event.snapshot.plan === 'free' ||
           event.snapshot.subscriptionStatus === 'past_due';
 
-        if (
-          !lockedOrg.billingSubscriptionId &&
-          detached.detachedSubId &&
-          incomingSubId === detached.detachedSubId &&
-          (isNonActive ||
-            !event.eventTimestamp ||
-            (detached.detachedAt &&
-              event.eventTimestamp.getTime() <= detached.detachedAt.getTime()))
-        ) {
+        if (isDetachedSubscriptionId(detached, incomingSubId)) {
           isStale = true;
         } else if (
           isNonActive &&
@@ -376,10 +533,11 @@ export async function processBillingEvent(
       }
     } else if (event.kind === 'payment_failed') {
       if (
-        !lockedOrg.billingSubscriptionId &&
-        detached.detachedSubId &&
-        event.subscriptionId === detached.detachedSubId
+        !lockedOrg.billingSubscriptionId ||
+        lockedOrg.plan === 'free'
       ) {
+        isStale = true;
+      } else if (isDetachedSubscriptionId(detached, event.subscriptionId)) {
         isStale = true;
       } else if (
         lockedOrg.billingSubscriptionId &&
@@ -392,19 +550,17 @@ export async function processBillingEvent(
           incomingSubscriptionId: event.subscriptionId,
         });
         isStale = true;
-      } else if (event.eventTimestamp && event.subscriptionId) {
-        const lastPaymentTs = await getLastProcessedEventTimestamp(
+      } else if (event.eventTimestamp) {
+        const lastTs = await getLastSubOrPaymentTimestamp(
           {
             provider: event.provider,
             excludeEventId: claim.event.id,
             organizationId: lockedOrg.id,
-            eventTypePrefix: 'payment.',
-            summaryKey: 'subscriptionId',
-            summaryValue: event.subscriptionId,
+            subscriptionId: event.subscriptionId,
           },
           tx
         );
-        if (isStaleEventTimestamp(event.eventTimestamp, lastPaymentTs)) {
+        if (isStaleEventTimestamp(event.eventTimestamp, lastTs)) {
           isStale = true;
         }
       }
@@ -425,10 +581,11 @@ export async function processBillingEvent(
       }
     } else if (event.kind === 'payment_succeeded') {
       if (
-        !lockedOrg.billingSubscriptionId &&
-        detached.detachedSubId &&
-        event.subscriptionId === detached.detachedSubId
+        !lockedOrg.billingSubscriptionId ||
+        lockedOrg.plan === 'free'
       ) {
+        isStale = true;
+      } else if (isDetachedSubscriptionId(detached, event.subscriptionId)) {
         isStale = true;
       } else if (
         lockedOrg.billingSubscriptionId &&
@@ -441,19 +598,17 @@ export async function processBillingEvent(
           incomingSubscriptionId: event.subscriptionId,
         });
         isStale = true;
-      } else if (event.eventTimestamp && event.subscriptionId) {
-        const lastPaymentTs = await getLastProcessedEventTimestamp(
+      } else if (event.eventTimestamp) {
+        const lastTs = await getLastSubOrPaymentTimestamp(
           {
             provider: event.provider,
             excludeEventId: claim.event.id,
             organizationId: lockedOrg.id,
-            eventTypePrefix: 'payment.',
-            summaryKey: 'subscriptionId',
-            summaryValue: event.subscriptionId,
+            subscriptionId: event.subscriptionId,
           },
           tx
         );
-        if (isStaleEventTimestamp(event.eventTimestamp, lastPaymentTs)) {
+        if (isStaleEventTimestamp(event.eventTimestamp, lastTs)) {
           isStale = true;
         }
       }
@@ -533,11 +688,7 @@ export async function syncOrgFromCheckoutSession(
 
     const incomingSubId = snapshot.sourceSubscriptionId ?? snapshot.subscriptionId;
     const detached = parseDetachedSubscriptionMetadata(lockedOrg.metadata);
-    if (
-      !lockedOrg.billingSubscriptionId &&
-      detached.detachedSubId &&
-      incomingSubId === detached.detachedSubId
-    ) {
+    if (isDetachedSubscriptionId(detached, incomingSubId)) {
       return lockedOrg;
     }
 

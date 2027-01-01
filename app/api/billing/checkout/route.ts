@@ -30,7 +30,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const TRIAL_PENDING_PROVIDER = 'trial_pending';
-const TRIAL_RESERVATION_TTL_MS = 15 * 60_000;
+const TRIAL_RESERVATION_TTL_MS = 24 * 60 * 60_000;
 
 function advisoryLockKeysForTag(tag: string): [number, number] {
   const digest = createHash('sha256').update(tag).digest();

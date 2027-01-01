@@ -98,6 +98,14 @@ export async function POST(req: Request) {
 
       const spec = getSaveOfferSpec(lockedOrg.billingInterval);
 
+      if (lockedOrg.saveOfferClaimedAt || lockedOrg.saveOfferCode) {
+        throw new ApiError(
+          409,
+          'save_offer_already_claimed',
+          'This workspace has already claimed the retention discount.'
+        );
+      }
+
       const [existingClaim] = await tx
         .select({
           id: schema.billingSaveOffers.id,
@@ -251,6 +259,14 @@ export async function POST(req: Request) {
           error: phase3Err instanceof Error ? phase3Err.message : String(phase3Err),
         }
       );
+      await db
+        .update(schema.billingSaveOffers)
+        .set({
+          code: spec.code,
+          claimedAt: finalizedAt,
+        })
+        .where(eq(schema.billingSaveOffers.id, reservation.id))
+        .catch(() => {});
       await db
         .update(schema.organization)
         .set({

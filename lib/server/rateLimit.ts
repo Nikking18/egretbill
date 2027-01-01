@@ -56,11 +56,6 @@ export class MemoryRateLimitStore implements RateLimitStore {
         this.buckets.delete(k);
       }
     }
-    while (this.buckets.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
-      const oldestKey = this.buckets.keys().next().value;
-      if (oldestKey === undefined) break;
-      this.buckets.delete(oldestKey);
-    }
   }
 
   async increment(
@@ -68,21 +63,24 @@ export class MemoryRateLimitStore implements RateLimitStore {
     windowSeconds: number
   ): Promise<{ count: number; retryAfterSeconds: number }> {
     const nowMs = this.now();
-    this.pruneIfLarge(nowMs);
-
     const existing = this.buckets.get(key);
-    if (!existing || existing.expiresAt <= nowMs) {
-      const expiresAt = nowMs + windowSeconds * 1000;
-      this.buckets.set(key, { count: 1, expiresAt });
-      return { count: 1, retryAfterSeconds: windowSeconds };
+    if (existing && existing.expiresAt > nowMs) {
+      existing.count += 1;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((existing.expiresAt - nowMs) / 1000)
+      );
+      return { count: existing.count, retryAfterSeconds };
     }
 
-    existing.count += 1;
-    const retryAfterSeconds = Math.max(
-      1,
-      Math.ceil((existing.expiresAt - nowMs) / 1000)
-    );
-    return { count: existing.count, retryAfterSeconds };
+    this.pruneIfLarge(nowMs);
+    if (!this.buckets.has(key) && this.buckets.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
+      return { count: Number.MAX_SAFE_INTEGER, retryAfterSeconds: windowSeconds };
+    }
+
+    const expiresAt = nowMs + windowSeconds * 1000;
+    this.buckets.set(key, { count: 1, expiresAt });
+    return { count: 1, retryAfterSeconds: windowSeconds };
   }
 
   clear() {

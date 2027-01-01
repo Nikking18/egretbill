@@ -12,6 +12,7 @@ import {
   readRequestTextWithLimit,
 } from '../../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -32,6 +33,19 @@ export async function POST(
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
+    await enforceRateLimit({
+      key: `autopilot-inbox-resolve:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
     const { id } = await context.params;
     const threadId = parseUuidParam(id);
     const rawBody = await readRequestTextWithLimit(
@@ -88,7 +102,12 @@ export async function POST(
             : {}),
           updatedAt: now,
         })
-        .where(eq(schema.arInboxThreads.id, thread.id))
+        .where(
+          and(
+            eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+            eq(schema.arInboxThreads.id, thread.id)
+          )
+        )
         .returning();
 
       if (input.resumeReminders) {

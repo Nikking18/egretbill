@@ -101,6 +101,13 @@ export async function DELETE(
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'team:manage');
 
+    await enforceRateLimit({
+      key: `team-invitations:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
+
     const { id } = await context.params;
     const db = getDb();
 

@@ -10,13 +10,36 @@ import { sendMagicLinkEmail } from './server/email';
 
 export const SESSION_COOKIE_PREFIX = 'fig';
 
+let ephemeralDevAuthSecret: string | null = null;
+
 function resolveBaseUrl(): string {
+  const isVercelProd = process.env.VERCEL_ENV?.trim().toLowerCase() === 'production';
+  const vercelHost = isVercelProd
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+    : process.env.VERCEL_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL;
   return (
     process.env.BETTER_AUTH_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    (process.env.VERCEL_URL
-      ? `https://${process.env.VERCEL_URL}`
-      : 'http://localhost:3000')
+    (vercelHost ? `https://${vercelHost}` : 'http://localhost:3000')
+  );
+}
+
+function resolveBetterAuthSecret(): string {
+  const configured = process.env.BETTER_AUTH_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+    return 'test-only-better-auth-secret-change-me-32chars';
+  }
+  if (process.env.NODE_ENV === 'development' && !process.env.VERCEL_ENV) {
+    if (!ephemeralDevAuthSecret) {
+      ephemeralDevAuthSecret = randomBytes(32).toString('hex');
+    }
+    return ephemeralDevAuthSecret;
+  }
+  throw new Error(
+    'BETTER_AUTH_SECRET must be set to a random secret of at least 16 characters.'
   );
 }
 
@@ -94,8 +117,12 @@ export async function ensurePersonalWorkspace(u: {
 function buildAuth(db: AppDb) {
   const baseURL = resolveBaseUrl();
   const trustedOrigins = [baseURL];
-  if (process.env.VERCEL_URL) {
+  const isVercelProd = process.env.VERCEL_ENV?.trim().toLowerCase() === 'production';
+  if (!isVercelProd && process.env.VERCEL_URL) {
     trustedOrigins.push(`https://${process.env.VERCEL_URL}`);
+  }
+  if (!isVercelProd && process.env.VERCEL_BRANCH_URL) {
+    trustedOrigins.push(`https://${process.env.VERCEL_BRANCH_URL}`);
   }
   if (process.env.NODE_ENV !== 'production') {
     trustedOrigins.push('http://localhost:3000', 'http://127.0.0.1:3000');
@@ -108,11 +135,7 @@ function buildAuth(db: AppDb) {
 
   return betterAuth({
     baseURL,
-    secret:
-      process.env.BETTER_AUTH_SECRET ||
-      (process.env.NODE_ENV === 'production'
-        ? undefined
-        : 'dev-only-better-auth-secret-change-me-32chars'),
+    secret: resolveBetterAuthSecret(),
     trustedOrigins,
     database: drizzleAdapter(db, {
       provider: 'pg',

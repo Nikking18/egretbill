@@ -338,7 +338,8 @@ export async function waiveLateFeeOnInvoice(
   organizationId: string,
   invoiceId: string,
   actorUserId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  actorRole: string = 'member'
 ): Promise<LateFeeWaiveResult> {
   return db.transaction(async (tx) => {
     const [inv] = await tx
@@ -354,7 +355,7 @@ export async function waiveLateFeeOnInvoice(
       .limit(1);
 
     if (!inv) return { waived: false, reason: 'not_found' };
-    if (inv.voidedAt) return { waived: false, reason: 'voided' };
+    if (inv.voidedAt || inv.status === 'Cancelled') return { waived: false, reason: 'voided' };
 
     const snap = inv.issuerSnapshot;
     if (!snap?.lateFeeAppliedAt) return { waived: false, reason: 'not_applied' };
@@ -447,7 +448,7 @@ export async function waiveLateFeeOnInvoice(
         organizationId,
         actorUserId,
         actorType: 'user',
-        actorRole: 'member',
+        actorRole,
         action: 'invoice.late_fee_waived',
         entityType: 'invoice',
         entityId: invoiceId,

@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 
 function nonEmptyHeader(headers: Headers, name: string): string {
@@ -26,7 +26,12 @@ export function clientIp(headers: Headers): string {
   let candidate = '';
   if (vercelHeader) {
     candidate = vercelHeader.split(',')[0]?.trim() ?? '';
-  } else if (realIpHeader && (isVercelEdge || process.env.NODE_ENV !== 'production' || Boolean(process.env.TRUSTED_PROXY_HOPS))) {
+  } else if (
+    realIpHeader &&
+    (isVercelEdge ||
+      process.env.TRUST_X_REAL_IP === 'true' ||
+      process.env.NODE_ENV !== 'production')
+  ) {
     candidate = realIpHeader.split(',')[0]?.trim() ?? '';
   } else if (forwardedHeader) {
     const hops = forwardedHeader
@@ -80,8 +85,22 @@ function expandIPv6(ip: string): string[] | null {
  * - IPv6 collapsed to its /64 network, because devices rotate the last 64 bits for privacy
  */
 export function normalizeIp(ip: string): string {
-  const trimmed = ip.trim().replace(/^\[|\]$/g, '');
+  let trimmed = ip.trim();
   if (!trimmed) return '0.0.0.0';
+
+  if (trimmed.startsWith('[')) {
+    const closeIdx = trimmed.indexOf(']');
+    if (closeIdx === -1) return '0.0.0.0';
+    const suffix = trimmed.slice(closeIdx + 1);
+    if (suffix && !/^:\d{1,5}$/.test(suffix)) return '0.0.0.0';
+    trimmed = trimmed.slice(1, closeIdx);
+  } else {
+    const v4WithPort = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/.exec(trimmed);
+    if (v4WithPort) {
+      if (Number(v4WithPort[2]) > 65535) return '0.0.0.0';
+      trimmed = v4WithPort[1];
+    }
+  }
 
   if (isIP(trimmed) === 4) return trimmed;
 
@@ -114,28 +133,27 @@ export function nextUtcMidnightIso(now: Date = new Date()): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
 }
 
-const DEV_PEPPER = 'dev-only-ip-pepper-do-not-use-in-production';
-let warnedMissingPepper = false;
+const TEST_PEPPER = 'test-only-ip-pepper-do-not-use-in-production';
+let ephemeralDevPepper: string | null = null;
 
 function pepper(): string {
   const p = process.env.IP_HASH_PEPPER?.trim();
   if (p && p.length >= 16) return p;
 
-  const isStrict =
-    process.env.VERCEL_ENV === 'production' ||
-    process.env.IP_HASH_STRICT === 'true' ||
-    (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true');
-  if (isStrict) {
-    throw new Error(
-      'IP_HASH_PEPPER must be set to a random secret of at least 16 characters in production.'
-    );
+  const forceStrict = process.env.IP_HASH_STRICT === 'true';
+  if (!forceStrict && process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+    return TEST_PEPPER;
+  }
+  if (!forceStrict && process.env.NODE_ENV === 'development' && !process.env.VERCEL_ENV) {
+    if (!ephemeralDevPepper) {
+      ephemeralDevPepper = randomBytes(32).toString('hex');
+    }
+    return ephemeralDevPepper;
   }
 
-  if (process.env.NODE_ENV === 'production' && !warnedMissingPepper) {
-    warnedMissingPepper = true;
-    console.error('[quota] IP_HASH_PEPPER is not set. Set a 32+ character random secret in production.');
-  }
-  return DEV_PEPPER;
+  throw new Error(
+    'IP_HASH_PEPPER must be set to a random secret of at least 16 characters.'
+  );
 }
 
 /**

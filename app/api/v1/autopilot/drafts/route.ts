@@ -5,6 +5,7 @@ import { extractAndComputeDraft } from '../../../../../lib/server/autopilotExtra
 import { getDb } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
+  ApiError,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -28,6 +29,19 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
+    await enforceRateLimit({
+      key: `autopilot-drafts-get:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
     const db = getDb();
 
     const rows = await db
@@ -48,6 +62,13 @@ export async function POST(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
     await enforceRateLimit({
       key: `autopilot-draft:${ctx.organization.id}`,
       limit: 30,

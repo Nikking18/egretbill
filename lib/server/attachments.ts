@@ -24,7 +24,10 @@ export interface SniffedAttachment {
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
-const EMBEDDED_MARKUP_RE = /<(?:script|svg|!doctype\s+html)(?=[\s>/])/i;
+const EMBEDDED_MARKUP_RE =
+  /<(?:script|svg|!doctype\s+html|html|body|iframe|object|embed|meta)(?=[\s>/])/i;
+const STRICT_LITERAL_MARKUP_RE =
+  /<(?:script|!doctype\s+html|html|body|iframe|object|embed|meta)(?=[\s>/])|<svg(?:\s+[^>]*(?:onload|onerror|on\w+\s*=|xmlns\s*=|href\s*=)|\/[^\s>]*=)/i;
 
 const ALWAYS_BLOCKED_PDF_NAMES = new Set([
   'JavaScript',
@@ -37,6 +40,23 @@ const ALWAYS_BLOCKED_PDF_NAMES = new Set([
   'EmbeddedFile',
   'GoToR',
   'GoToE',
+  'Named',
+  'Rendition',
+  'Screen',
+  'Movie',
+  'Sound',
+  '3D',
+  'U3D',
+  'PRC',
+  'GoTo3DView',
+  'MediaClip',
+  'AcroForm',
+  'Widget',
+  'ResetForm',
+  'Hide',
+  'SetOCGState',
+  'Filespec',
+  'EF',
 ]);
 const ALLOWED_OPEN_ACTION_FIT_NAMES = new Set([
   'XYZ',
@@ -73,22 +93,50 @@ const NON_RESOURCE_KEYS = new Set([
   'Resources',
   'ExtGState',
 ]);
-const BINARY_RESOURCE_SUBTYPES = new Set([
-  'Image',
-  'Type1C',
-  'CIDFontType0C',
-  'OpenType',
+const ACTION_WIDGET_ANNOT_KEYS = new Set([
+  'S',
+  'Next',
+  'URI',
+  'A',
+  'Rect',
+  'F',
+  'T',
+  'V',
 ]);
-const NON_FLATE_BINARY_FILTERS = new Set([
+const AA_VALUE_TRIGGER_AND_ACTION_KEYS = new Set([
+  'O',
+  'E',
+  'X',
+  'D',
+  'U',
+  'Fo',
+  'Bl',
+  'PO',
+  'PC',
+  'PV',
+  'PI',
+  'K',
+  'F',
+  'V',
+  'C',
+  'W',
+  'S',
+  'Next',
+  'URI',
+  'A',
+]);
+const VALID_IMAGE_FILTERS = new Set([
+  'FlateDecode',
   'DCTDecode',
   'JPXDecode',
   'JBIG2Decode',
   'CCITTFaxDecode',
-  'LZWDecode',
-  'RunLengthDecode',
 ]);
+const VALID_FONT_FILTERS = new Set(['FlateDecode']);
 const MAX_PDF_DECOMPRESSED_STREAM_BYTES = 10 * 1024 * 1024;
 const MAX_PDF_DECOMPRESSED_TOTAL_BYTES = 32 * 1024 * 1024;
+const MAX_DICT_DEPTH = 64;
+const MAX_PDF_STREAMS = 2_000;
 
 function isPdfWhitespace(b: number): boolean {
   return (
@@ -133,26 +181,117 @@ function decodePdfName(rawName: string): string {
   return decoded.replace(/\0/g, '');
 }
 
-function skipPdfLiteralString(buf: Buffer, startIdx: number): number {
+function readPdfLiteralString(
+  buf: Buffer,
+  startIdx: number
+): { text: string; nextIdx: number } {
   let i = startIdx + 1;
   let depth = 1;
+  const bytes: number[] = [];
   while (i < buf.length && depth > 0) {
     const b = buf[i];
     if (b === 0x5c) {
-      i += 2;
+      i += 1;
+      if (i >= buf.length) break;
+      const esc = buf[i];
+      if (esc === 0x6e) {
+        bytes.push(0x0a);
+        i += 1;
+      } else if (esc === 0x72) {
+        bytes.push(0x0d);
+        i += 1;
+      } else if (esc === 0x74) {
+        bytes.push(0x09);
+        i += 1;
+      } else if (esc === 0x62) {
+        bytes.push(0x08);
+        i += 1;
+      } else if (esc === 0x66) {
+        bytes.push(0x0c);
+        i += 1;
+      } else if (esc === 0x0d) {
+        i += 1;
+        if (i < buf.length && buf[i] === 0x0a) i += 1;
+      } else if (esc === 0x0a) {
+        i += 1;
+      } else if (esc >= 0x30 && esc <= 0x37) {
+        let oct = esc - 0x30;
+        i += 1;
+        for (let k = 0; k < 2 && i < buf.length; k += 1) {
+          const d = buf[i];
+          if (d >= 0x30 && d <= 0x37) {
+            oct = (oct << 3) + (d - 0x30);
+            i += 1;
+          } else {
+            break;
+          }
+        }
+        bytes.push(oct & 0xff);
+      } else {
+        bytes.push(esc);
+        i += 1;
+      }
       continue;
     }
     if (b === 0x28) {
       depth += 1;
-    } else if (b === 0x29) {
-      depth -= 1;
+      bytes.push(b);
+      i += 1;
+      continue;
     }
+    if (b === 0x29) {
+      depth -= 1;
+      if (depth > 0) {
+        bytes.push(b);
+      }
+      i += 1;
+      continue;
+    }
+    bytes.push(b);
     i += 1;
   }
   if (depth > 0) {
     throw new ApiError(400, 'validation_error', 'Invalid or malformed PDF file.');
   }
-  return i;
+  return {
+    text: Buffer.from(bytes).toString('latin1'),
+    nextIdx: i,
+  };
+}
+
+function validatePdfUriTarget(rawUri: string): void {
+  if (/[\x00-\x1f\x7f]/.test(rawUri)) {
+    throw new ApiError(
+      400,
+      'validation_error',
+      'PDF contains unsupported active content or embedded scripts.'
+    );
+  }
+  const trimmed = rawUri.trim();
+  if (!trimmed || trimmed.startsWith('\\\\')) {
+    throw new ApiError(
+      400,
+      'validation_error',
+      'PDF contains unsupported active content or embedded scripts.'
+    );
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return;
+      }
+    } catch {
+      // fall through
+    }
+  } else if (/^mailto:/i.test(trimmed) && trimmed.length > 7) {
+    return;
+  }
+  throw new ApiError(
+    400,
+    'validation_error',
+    'PDF contains unsupported active content or embedded scripts.'
+  );
 }
 
 function trySkipPdfHexString(buf: Buffer, startIdx: number): number {
@@ -320,27 +459,55 @@ interface PdfDictFrame {
   tentativeInt1: number | null;
   tentativeInt2: number | null;
   arrayDepth: number;
+  arrayTentativeInt1: number | null;
+  arrayTentativeInt2: number | null;
+  arrayTokensSinceInt: number;
   isFlate: boolean;
-  isBinaryResourceStream: boolean;
+  isImageSubtype: boolean;
   isXmlMetadata: boolean;
   isObjStm: boolean;
+  filters: string[];
+  hasUnsupportedFilter: boolean;
+  hasIndirectFilter: boolean;
+  hasAaKey: boolean;
+  hasActionOrWidgetKey: boolean;
+  inAaValueSubtree: boolean;
+  isInlineAaIndirectResources: boolean;
   directLength: number | null;
+}
+
+interface PdfSharedScanState {
+  resourcesDictObjNums: Set<number>;
+  resourceSubdictObjNums: Set<number>;
+  pendingIndirectResourceSubdictPairs: Array<[number, number]>;
+  fontStreamObjNums: Set<number>;
+  typedNonResourceObjs: Set<number>;
+  nonResourceRefObjNums: Set<number>;
+  aaCandidateObjNums: Set<number>;
+  aaValueObjNums: Set<number>;
+  objsWithAaTriggerKeys: Set<number>;
+  inlineAaIndirectResourcesCandidates: Set<number>;
 }
 
 interface PdfStreamMeta {
   isFlate: boolean;
-  isBinaryResourceStream: boolean;
+  isImageSubtype: boolean;
   isXmlMetadata: boolean;
   isObjStm: boolean;
+  filters: string[];
+  hasUnsupportedFilter: boolean;
+  hasIndirectFilter: boolean;
   directLength: number | null;
 }
 
-function isBinaryFontHeader(buf: Buffer): boolean {
-  if (buf.byteLength < 4) return false;
-  // TrueType (\x00\x01\x00\x00), Apple TrueType ('true'), OpenType ('OTTO'), TrueType Collection ('ttcf'), WOFF ('wOFF')
-  if (buf[0] === 0x00 && buf[1] === 0x01 && buf[2] === 0x00 && buf[3] === 0x00) return true;
-  const tag = buf.subarray(0, 4).toString('ascii');
-  return tag === 'true' || tag === 'OTTO' || tag === 'ttcf' || tag === 'wOFF';
+function isValidImageFilter(meta: PdfStreamMeta): boolean {
+  if (meta.hasIndirectFilter || meta.hasUnsupportedFilter) return false;
+  return meta.filters.every((f) => VALID_IMAGE_FILTERS.has(f));
+}
+
+function isValidFontFilter(meta: PdfStreamMeta): boolean {
+  if (meta.hasIndirectFilter || meta.hasUnsupportedFilter) return false;
+  return meta.filters.every((f) => VALID_FONT_FILTERS.has(f));
 }
 
 function findPdfEndstream(
@@ -348,25 +515,6 @@ function findPdfEndstream(
   streamStart: number,
   directLength: number | null
 ): { streamEnd: number; nextIdx: number } {
-  if (directLength !== null && directLength >= 0) {
-    const expectedEnd = streamStart + directLength;
-    if (expectedEnd <= buf.length) {
-      let k = expectedEnd;
-      while (k < buf.length && (buf[k] === 0x20 || buf[k] === 0x09)) k += 1;
-      if (buf[k] === 0x0d) k += 1;
-      if (buf[k] === 0x0a) k += 1;
-      while (k < buf.length && (buf[k] === 0x20 || buf[k] === 0x09)) k += 1;
-      if (
-        buf.subarray(k, k + 9).toString('ascii') === 'endstream' &&
-        (k + 9 >= buf.length ||
-          isPdfWhitespace(buf[k + 9]) ||
-          isPdfDelimiter(buf[k + 9]))
-      ) {
-        return { streamEnd: expectedEnd, nextIdx: k + 9 };
-      }
-    }
-  }
-
   let searchFrom = streamStart;
   while (searchFrom < buf.length) {
     const idx = buf.indexOf('endstream', searchFrom, 'ascii');
@@ -391,6 +539,13 @@ function findPdfEndstream(
       } else if (streamEnd > streamStart && buf[streamEnd - 1] === 0x0d) {
         streamEnd -= 1;
       }
+
+      if (directLength !== null) {
+        if (directLength < 0 || streamStart + directLength > idx) {
+          throw new ApiError(400, 'validation_error', 'Invalid or malformed PDF file.');
+        }
+      }
+
       return { streamEnd, nextIdx: afterIdx };
     }
     searchFrom = idx + 9;
@@ -404,7 +559,9 @@ function scanPdfTokens(
   options: {
     isStreamPayload: boolean;
     totalDecompressedRef: { bytes: number };
+    streamCountRef: { count: number };
     depth: number;
+    shared?: PdfSharedScanState;
   }
 ): void {
   const latin1 = buf.toString('latin1');
@@ -414,10 +571,30 @@ function scanPdfTokens(
   let topInt1: number | null = null;
   let topInt2: number | null = null;
 
-  const resourceDictObjNums = new Set<number>();
-  const fontStreamObjNums = new Set<number>();
-  const typedNonResourceObjs = new Set<number>();
-  const aaCandidateObjNums = new Set<number>();
+  const shared: PdfSharedScanState = options.shared ?? {
+    resourcesDictObjNums: new Set<number>(),
+    resourceSubdictObjNums: new Set<number>(),
+    pendingIndirectResourceSubdictPairs: [],
+    fontStreamObjNums: new Set<number>(),
+    typedNonResourceObjs: new Set<number>(),
+    nonResourceRefObjNums: new Set<number>(),
+    aaCandidateObjNums: new Set<number>(),
+    aaValueObjNums: new Set<number>(),
+    objsWithAaTriggerKeys: new Set<number>(),
+    inlineAaIndirectResourcesCandidates: new Set<number>(),
+  };
+  const {
+    resourcesDictObjNums,
+    resourceSubdictObjNums,
+    pendingIndirectResourceSubdictPairs,
+    fontStreamObjNums,
+    typedNonResourceObjs,
+    nonResourceRefObjNums,
+    aaCandidateObjNums,
+    aaValueObjNums,
+    objsWithAaTriggerKeys,
+    inlineAaIndirectResourcesCandidates,
+  } = shared;
   const binaryStreamRanges: Array<[number, number]> = [];
   const deferredStreams: Array<{
     objNum: number | null;
@@ -464,12 +641,32 @@ function scanPdfTokens(
     // PDF literal string (...)
     if (b === 0x28) {
       const frame = dictStack[dictStack.length - 1];
-      if (frame && frame.arrayDepth === 0 && frame.pendingKey !== null) {
-        finalizePendingValue(frame);
+      if (frame) {
+        if (frame.arrayDepth === 0 && frame.pendingKey !== null) {
+          if (frame.pendingKey === 'Filter') {
+            frame.hasUnsupportedFilter = true;
+          }
+          finalizePendingValue(frame);
+        } else if (frame.arrayDepth > 0) {
+          frame.arrayTentativeInt1 = null;
+          frame.arrayTentativeInt2 = null;
+          frame.arrayTokensSinceInt = 0;
+          if (frame.pendingKey === 'Filter') {
+            frame.hasUnsupportedFilter = true;
+          }
+        }
       }
       topInt1 = null;
       topInt2 = null;
-      i = skipPdfLiteralString(buf, i);
+      const lit = readPdfLiteralString(buf, i);
+      if (STRICT_LITERAL_MARKUP_RE.test(lit.text)) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Unsupported or unsafe file content detected in PDF.'
+        );
+      }
+      i = lit.nextIdx;
       continue;
     }
 
@@ -482,12 +679,28 @@ function scanPdfTokens(
     // Dictionary open << or hex string <...> or raw markup <script>/<svg>/<!doctype
     if (b === 0x3c) {
       if (i + 1 < buf.length && buf[i + 1] === 0x3c) {
+        if (dictStack.length >= MAX_DICT_DEPTH) {
+          throw new ApiError(400, 'validation_error', 'Invalid or malformed PDF file.');
+        }
         const parent = dictStack[dictStack.length - 1];
         let parentKey: string | null = null;
+        let inAaValueSubtree = false;
         if (parent) {
           parentKey = parent.pendingKey;
+          inAaValueSubtree =
+            parent.inAaValueSubtree || parent.pendingKey === 'AA';
           if (parent.arrayDepth === 0 && parent.pendingKey !== null) {
+            if (parent.pendingKey === 'Filter') {
+              parent.hasUnsupportedFilter = true;
+            }
             finalizePendingValue(parent);
+          } else if (parent.arrayDepth > 0) {
+            parent.arrayTentativeInt1 = null;
+            parent.arrayTentativeInt2 = null;
+            parent.arrayTokensSinceInt = 0;
+            if (parent.pendingKey === 'Filter') {
+              parent.hasUnsupportedFilter = true;
+            }
           }
         }
         dictStack.push({
@@ -497,10 +710,20 @@ function scanPdfTokens(
           tentativeInt1: null,
           tentativeInt2: null,
           arrayDepth: 0,
+          arrayTentativeInt1: null,
+          arrayTentativeInt2: null,
+          arrayTokensSinceInt: 0,
           isFlate: false,
-          isBinaryResourceStream: false,
+          isImageSubtype: false,
           isXmlMetadata: false,
           isObjStm: false,
+          filters: [],
+          hasUnsupportedFilter: false,
+          hasIndirectFilter: false,
+          hasAaKey: false,
+          hasActionOrWidgetKey: false,
+          inAaValueSubtree,
+          isInlineAaIndirectResources: false,
           directLength: null,
         });
         topInt1 = null;
@@ -512,8 +735,20 @@ function scanPdfTokens(
       const hexEnd = trySkipPdfHexString(buf, i);
       if (hexEnd !== -1) {
         const frame = dictStack[dictStack.length - 1];
-        if (frame && frame.arrayDepth === 0 && frame.pendingKey !== null) {
-          finalizePendingValue(frame);
+        if (frame) {
+          if (frame.arrayDepth === 0 && frame.pendingKey !== null) {
+            if (frame.pendingKey === 'Filter') {
+              frame.hasUnsupportedFilter = true;
+            }
+            finalizePendingValue(frame);
+          } else if (frame.arrayDepth > 0) {
+            frame.arrayTentativeInt1 = null;
+            frame.arrayTentativeInt2 = null;
+            frame.arrayTokensSinceInt = 0;
+            if (frame.pendingKey === 'Filter') {
+              frame.hasUnsupportedFilter = true;
+            }
+          }
         }
         topInt1 = null;
         topInt2 = null;
@@ -540,12 +775,32 @@ function scanPdfTokens(
           if (popped.pendingKey !== null) {
             finalizePendingValue(popped);
           }
+          if (popped.hasAaKey && popped.hasActionOrWidgetKey) {
+            throw new ApiError(
+              400,
+              'validation_error',
+              'PDF contains unsupported active content or embedded scripts.'
+            );
+          }
+          if (popped.parentKey === 'AA' && popped.hasActionOrWidgetKey) {
+            throw new ApiError(
+              400,
+              'validation_error',
+              'PDF contains unsupported active content or embedded scripts.'
+            );
+          }
+          if (popped.isInlineAaIndirectResources && currentObjNum !== null) {
+            inlineAaIndirectResourcesCandidates.add(currentObjNum);
+          }
           if (dictStack.length === 0) {
             lastClosedTopDict = {
               isFlate: popped.isFlate,
-              isBinaryResourceStream: popped.isBinaryResourceStream,
+              isImageSubtype: popped.isImageSubtype,
               isXmlMetadata: popped.isXmlMetadata,
               isObjStm: popped.isObjStm,
+              filters: popped.filters,
+              hasUnsupportedFilter: popped.hasUnsupportedFilter,
+              hasIndirectFilter: popped.hasIndirectFilter,
               directLength: popped.directLength,
             };
           }
@@ -565,6 +820,12 @@ function scanPdfTokens(
           finalizePendingValue(frame);
         }
         frame.arrayDepth += 1;
+        frame.arrayTentativeInt1 = null;
+        frame.arrayTentativeInt2 = null;
+        frame.arrayTokensSinceInt = 0;
+        if (frame.arrayDepth > 1 && frame.pendingKey === 'Filter') {
+          frame.hasUnsupportedFilter = true;
+        }
       }
       topInt1 = null;
       topInt2 = null;
@@ -576,6 +837,9 @@ function scanPdfTokens(
       const frame = dictStack[dictStack.length - 1];
       if (frame && frame.arrayDepth > 0) {
         frame.arrayDepth -= 1;
+        frame.arrayTentativeInt1 = null;
+        frame.arrayTentativeInt2 = null;
+        frame.arrayTokensSinceInt = 0;
         if (frame.arrayDepth === 0) {
           finalizePendingValue(frame);
         }
@@ -625,23 +889,67 @@ function scanPdfTokens(
       }
 
       const frame = dictStack[dictStack.length - 1];
+      if (name === 'URI' && !(frame && frame.arrayDepth === 0 && frame.pendingKey === 'S')) {
+        const afterUri = skipWhitespaceAndComments(buf, latin1, j);
+        if (afterUri < buf.length && buf[afterUri] === 0x28) {
+          const lit = readPdfLiteralString(buf, afterUri);
+          validatePdfUriTarget(lit.text);
+        } else if (
+          afterUri < buf.length &&
+          buf[afterUri] === 0x3c &&
+          afterUri + 1 < buf.length &&
+          buf[afterUri + 1] === 0x3c
+        ) {
+          // /URI << /Base (...) >> in Catalog is allowed
+        } else {
+          throw new ApiError(
+            400,
+            'validation_error',
+            'PDF contains unsupported active content or embedded scripts.'
+          );
+        }
+      }
+
       if (name === 'AA' && frame) {
-        const inResourceDict =
-          frame.parentKey !== null && RESOURCE_DICT_KEYS.has(frame.parentKey);
-        if (!inResourceDict) {
-          if (
-            !options.isStreamPayload &&
-            dictStack.length === 1 &&
-            currentObjNum !== null
-          ) {
-            aaCandidateObjNums.add(currentObjNum);
-          } else {
-            throw new ApiError(
-              400,
-              'validation_error',
-              'PDF contains unsupported active content or embedded scripts.'
-            );
-          }
+        if (frame.arrayDepth > 0 || frame.pendingKey !== null) {
+          throw new ApiError(
+            400,
+            'validation_error',
+            'PDF contains unsupported active content or embedded scripts.'
+          );
+        }
+        const parentFrame =
+          dictStack.length >= 2 ? dictStack[dictStack.length - 2] : undefined;
+        const inDirectResourcesSubdict =
+          frame.parentKey !== null &&
+          RESOURCE_DICT_KEYS.has(frame.parentKey) &&
+          parentFrame?.parentKey === 'Resources';
+        const inIndirectResourcesSubdict =
+          !options.isStreamPayload &&
+          dictStack.length === 2 &&
+          frame.parentKey !== null &&
+          RESOURCE_DICT_KEYS.has(frame.parentKey) &&
+          parentFrame?.parentKey === null &&
+          currentObjNum !== null;
+
+        if (inDirectResourcesSubdict) {
+          frame.hasAaKey = true;
+        } else if (inIndirectResourcesSubdict) {
+          frame.hasAaKey = true;
+          frame.isInlineAaIndirectResources = true;
+        } else if (
+          !options.isStreamPayload &&
+          dictStack.length === 1 &&
+          currentObjNum !== null
+        ) {
+          frame.hasAaKey = true;
+          aaCandidateObjNums.add(currentObjNum);
+        } else {
+          throw new ApiError(
+            400,
+            'validation_error',
+            'PDF contains unsupported active content or embedded scripts.'
+          );
         }
       }
 
@@ -653,8 +961,28 @@ function scanPdfTokens(
           if (frame.pendingKey === null) {
             frame.pendingKey = name;
             frame.tokensSinceKey = 0;
-            if (name === 'Length1' || name === 'Length2' || name === 'Length3') {
-              frame.isBinaryResourceStream = true;
+            if (
+              frame.inAaValueSubtree &&
+              AA_VALUE_TRIGGER_AND_ACTION_KEYS.has(name)
+            ) {
+              throw new ApiError(
+                400,
+                'validation_error',
+                'PDF contains unsupported active content or embedded scripts.'
+              );
+            }
+            if (
+              !options.isStreamPayload &&
+              currentObjNum !== null &&
+              AA_VALUE_TRIGGER_AND_ACTION_KEYS.has(name)
+            ) {
+              objsWithAaTriggerKeys.add(currentObjNum);
+            }
+            if (ACTION_WIDGET_ANNOT_KEYS.has(name)) {
+              frame.hasActionOrWidgetKey = true;
+              if (dictStack.length === 1 && currentObjNum !== null) {
+                typedNonResourceObjs.add(currentObjNum);
+              }
             }
             if (
               dictStack.length === 1 &&
@@ -674,25 +1002,33 @@ function scanPdfTokens(
                 frame.isObjStm = true;
               }
             } else if (frame.pendingKey === 'Subtype') {
-              if (BINARY_RESOURCE_SUBTYPES.has(name)) {
-                frame.isBinaryResourceStream = true;
+              if (name === 'Image') {
+                frame.isImageSubtype = true;
               } else if (name === 'XML') {
                 frame.isXmlMetadata = true;
+              } else if (name === 'Widget') {
+                frame.hasActionOrWidgetKey = true;
+                if (dictStack.length === 1 && currentObjNum !== null) {
+                  typedNonResourceObjs.add(currentObjNum);
+                }
               }
             } else if (frame.pendingKey === 'Filter') {
+              frame.filters.push(name);
               if (name === 'FlateDecode') {
                 frame.isFlate = true;
-              } else if (NON_FLATE_BINARY_FILTERS.has(name)) {
-                frame.isBinaryResourceStream = true;
               }
             }
             finalizePendingValue(frame);
           }
-        } else if (frame.pendingKey === 'Filter') {
-          if (name === 'FlateDecode') {
-            frame.isFlate = true;
-          } else if (NON_FLATE_BINARY_FILTERS.has(name)) {
-            frame.isBinaryResourceStream = true;
+        } else {
+          frame.arrayTentativeInt1 = null;
+          frame.arrayTentativeInt2 = null;
+          frame.arrayTokensSinceInt = 0;
+          if (frame.pendingKey === 'Filter') {
+            frame.filters.push(name);
+            if (name === 'FlateDecode') {
+              frame.isFlate = true;
+            }
           }
         }
       }
@@ -707,6 +1043,14 @@ function scanPdfTokens(
       i += 1;
     }
     const tok = latin1.slice(tokStart, i);
+
+    if (
+      !options.isStreamPayload &&
+      dictStack.length > 0 &&
+      (tok === 'obj' || tok === 'endobj' || tok === 'stream')
+    ) {
+      throw new ApiError(400, 'validation_error', 'Invalid or malformed PDF file.');
+    }
 
     if (!options.isStreamPayload && dictStack.length === 0) {
       if (/^\d+$/.test(tok)) {
@@ -725,6 +1069,15 @@ function scanPdfTokens(
       } else if (tok === 'stream' && lastClosedTopDict !== null) {
         topInt1 = null;
         topInt2 = null;
+        options.streamCountRef.count += 1;
+        if (options.streamCountRef.count > MAX_PDF_STREAMS) {
+          throw new ApiError(
+            400,
+            'validation_error',
+            'PDF exceeds maximum stream count.'
+          );
+        }
+
         let streamStart = i;
         if (streamStart < buf.length && buf[streamStart] === 0x0d) {
           streamStart += 1;
@@ -743,7 +1096,12 @@ function scanPdfTokens(
         const meta = lastClosedTopDict;
         lastClosedTopDict = null;
 
-        if (meta.isBinaryResourceStream) {
+        if (
+          !meta.isObjStm &&
+          !meta.isXmlMetadata &&
+          meta.isImageSubtype &&
+          isValidImageFilter(meta)
+        ) {
           binaryStreamRanges.push([streamStart, streamEnd]);
         } else {
           deferredStreams.push({
@@ -772,30 +1130,125 @@ function scanPdfTokens(
             frame.tentativeInt2 = val;
             frame.tokensSinceKey = 2;
           } else {
+            if (frame.pendingKey === 'Filter') {
+              frame.hasUnsupportedFilter = true;
+            }
             finalizePendingValue(frame);
           }
         } else if (tok === 'R' && frame.tokensSinceKey === 2 && frame.tentativeInt1 !== null) {
-          if (RESOURCE_DICT_KEYS.has(frame.pendingKey)) {
-            resourceDictObjNums.add(frame.tentativeInt1);
+          if (frame.pendingKey === 'Filter') {
+            frame.hasIndirectFilter = true;
+          } else if (frame.pendingKey === 'Resources') {
+            resourcesDictObjNums.add(frame.tentativeInt1);
+          } else if (RESOURCE_DICT_KEYS.has(frame.pendingKey)) {
+            if (frame.parentKey === 'Resources') {
+              resourceSubdictObjNums.add(frame.tentativeInt1);
+            } else if (
+              !options.isStreamPayload &&
+              dictStack.length === 1 &&
+              currentObjNum !== null
+            ) {
+              pendingIndirectResourceSubdictPairs.push([
+                currentObjNum,
+                frame.tentativeInt1,
+              ]);
+            } else {
+              nonResourceRefObjNums.add(frame.tentativeInt1);
+            }
           } else if (FONT_STREAM_REF_KEYS.has(frame.pendingKey)) {
             fontStreamObjNums.add(frame.tentativeInt1);
+            nonResourceRefObjNums.add(frame.tentativeInt1);
+          } else if (frame.pendingKey === 'AA') {
+            aaValueObjNums.add(frame.tentativeInt1);
+            nonResourceRefObjNums.add(frame.tentativeInt1);
+          } else {
+            nonResourceRefObjNums.add(frame.tentativeInt1);
           }
           finalizePendingValue(frame);
         } else {
+          if (frame.pendingKey === 'Filter') {
+            frame.hasUnsupportedFilter = true;
+          }
           finalizePendingValue(frame);
+        }
+      } else if (frame && frame.arrayDepth > 0) {
+        if (/^\d+$/.test(tok)) {
+          const val = Number.parseInt(tok, 10);
+          if (frame.arrayTokensSinceInt === 0) {
+            frame.arrayTentativeInt1 = val;
+            frame.arrayTokensSinceInt = 1;
+          } else if (frame.arrayTokensSinceInt === 1) {
+            frame.arrayTentativeInt2 = val;
+            frame.arrayTokensSinceInt = 2;
+          } else {
+            frame.arrayTentativeInt1 = null;
+            frame.arrayTentativeInt2 = null;
+            frame.arrayTokensSinceInt = 0;
+          }
+          if (frame.pendingKey === 'Filter') {
+            frame.hasUnsupportedFilter = true;
+          }
+        } else if (
+          tok === 'R' &&
+          frame.arrayTokensSinceInt === 2 &&
+          frame.arrayTentativeInt1 !== null
+        ) {
+          if (frame.pendingKey === 'Filter') {
+            frame.hasIndirectFilter = true;
+          } else if (frame.pendingKey && FONT_STREAM_REF_KEYS.has(frame.pendingKey)) {
+            fontStreamObjNums.add(frame.arrayTentativeInt1);
+            nonResourceRefObjNums.add(frame.arrayTentativeInt1);
+          } else {
+            nonResourceRefObjNums.add(frame.arrayTentativeInt1);
+          }
+          frame.arrayTentativeInt1 = null;
+          frame.arrayTentativeInt2 = null;
+          frame.arrayTokensSinceInt = 0;
+        } else {
+          frame.arrayTentativeInt1 = null;
+          frame.arrayTentativeInt2 = null;
+          frame.arrayTokensSinceInt = 0;
+          if (frame.pendingKey === 'Filter') {
+            frame.hasUnsupportedFilter = true;
+          }
         }
       }
     }
   }
 
-  for (const s of deferredStreams) {
-    const isFontStream =
-      !s.meta.isObjStm &&
-      s.objNum !== null &&
-      fontStreamObjNums.has(s.objNum);
-    if (isFontStream) {
-      binaryStreamRanges.push([s.streamStart, s.streamEnd]);
-      continue;
+  if (!options.isStreamPayload && dictStack.length > 0) {
+    throw new ApiError(400, 'validation_error', 'Invalid or malformed PDF file.');
+  }
+
+  const processDeferredStream = (s: {
+    objNum: number | null;
+    streamStart: number;
+    streamEnd: number;
+    meta: PdfStreamMeta;
+  }) => {
+    if (s.meta.isObjStm) {
+      if (
+        s.meta.hasIndirectFilter ||
+        s.meta.hasUnsupportedFilter ||
+        s.meta.filters.length > 1 ||
+        (s.meta.filters.length === 1 && s.meta.filters[0] !== 'FlateDecode')
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'PDF contains unsupported compressed object stream filter.'
+        );
+      }
+    } else {
+      const isValidatedFontStream =
+        !s.meta.isXmlMetadata &&
+        s.objNum !== null &&
+        fontStreamObjNums.has(s.objNum) &&
+        isValidFontFilter(s.meta);
+      if (isValidatedFontStream) {
+        binaryStreamRanges.push([s.streamStart, s.streamEnd]);
+        return;
+      }
     }
 
     const streamSlice = buf.subarray(s.streamStart, s.streamEnd);
@@ -807,8 +1260,15 @@ function scanPdfTokens(
       );
     }
 
-    let payloadToInspect: Buffer | null = null;
+    let payloadToInspect: Buffer;
     if (s.meta.isFlate) {
+      if (s.meta.hasIndirectFilter || s.meta.hasUnsupportedFilter || s.meta.filters.length > 1) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'PDF contains unsupported compressed stream filter.'
+        );
+      }
       const remaining =
         MAX_PDF_DECOMPRESSED_TOTAL_BYTES - options.totalDecompressedRef.bytes;
       const limit = Math.min(MAX_PDF_DECOMPRESSED_STREAM_BYTES, remaining);
@@ -831,42 +1291,55 @@ function scanPdfTokens(
             'PDF compressed stream exceeds safety limit.'
           );
         }
-        payloadToInspect = null;
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Invalid or corrupted compressed stream in PDF.'
+        );
       }
     } else {
       payloadToInspect = streamSlice;
     }
 
-    if (payloadToInspect) {
-      if (!s.meta.isObjStm && isBinaryFontHeader(payloadToInspect)) {
-        binaryStreamRanges.push([s.streamStart, s.streamEnd]);
-        continue;
+    if (s.meta.isXmlMetadata) {
+      if (
+        EMBEDDED_MARKUP_RE.test(payloadToInspect.toString('latin1')) ||
+        payloadToInspect.includes(ZIP_MAGIC)
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Unsupported or unsafe file content detected in PDF.'
+        );
       }
-      if (s.meta.isXmlMetadata) {
-        if (
-          EMBEDDED_MARKUP_RE.test(payloadToInspect.toString('latin1')) ||
-          payloadToInspect.includes(ZIP_MAGIC)
-        ) {
-          throw new ApiError(
-            400,
-            'validation_error',
-            'Unsupported or unsafe file content detected in PDF.'
-          );
-        }
-      } else if (options.depth < 2) {
-        if (payloadToInspect.includes(ZIP_MAGIC)) {
-          throw new ApiError(
-            400,
-            'validation_error',
-            'Unsupported or unsafe file content detected in PDF.'
-          );
-        }
-        scanPdfTokens(payloadToInspect, {
-          isStreamPayload: true,
-          totalDecompressedRef: options.totalDecompressedRef,
-          depth: options.depth + 1,
-        });
+    } else if (options.depth < 2) {
+      if (payloadToInspect.includes(ZIP_MAGIC)) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'Unsupported or unsafe file content detected in PDF.'
+        );
       }
+      scanPdfTokens(payloadToInspect, {
+        isStreamPayload: true,
+        totalDecompressedRef: options.totalDecompressedRef,
+        streamCountRef: options.streamCountRef,
+        depth: options.depth + 1,
+        shared,
+      });
+    }
+  };
+
+  // Process ObjStm first so any /FontFile* refs inside object streams are collected
+  // before evaluating font streams in the outer PDF.
+  for (const s of deferredStreams) {
+    if (s.meta.isObjStm) {
+      processDeferredStream(s);
+    }
+  }
+  for (const s of deferredStreams) {
+    if (!s.meta.isObjStm) {
+      processDeferredStream(s);
     }
   }
 
@@ -885,15 +1358,55 @@ function scanPdfTokens(
       }
       zipPos = buf.indexOf(ZIP_MAGIC, zipPos + 4);
     }
-  }
 
-  for (const objNum of aaCandidateObjNums) {
-    if (!resourceDictObjNums.has(objNum) || typedNonResourceObjs.has(objNum)) {
-      throw new ApiError(
-        400,
-        'validation_error',
-        'PDF contains unsupported active content or embedded scripts.'
-      );
+    for (const [resObj, subObj] of pendingIndirectResourceSubdictPairs) {
+      if (
+        resourcesDictObjNums.has(resObj) &&
+        !nonResourceRefObjNums.has(resObj) &&
+        !typedNonResourceObjs.has(resObj)
+      ) {
+        resourceSubdictObjNums.add(subObj);
+      } else {
+        nonResourceRefObjNums.add(subObj);
+      }
+    }
+
+    for (const objNum of inlineAaIndirectResourcesCandidates) {
+      if (
+        !resourcesDictObjNums.has(objNum) ||
+        nonResourceRefObjNums.has(objNum) ||
+        typedNonResourceObjs.has(objNum)
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'PDF contains unsupported active content or embedded scripts.'
+        );
+      }
+    }
+
+    for (const objNum of aaCandidateObjNums) {
+      if (
+        !resourceSubdictObjNums.has(objNum) ||
+        nonResourceRefObjNums.has(objNum) ||
+        typedNonResourceObjs.has(objNum)
+      ) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'PDF contains unsupported active content or embedded scripts.'
+        );
+      }
+    }
+
+    for (const objNum of aaValueObjNums) {
+      if (objsWithAaTriggerKeys.has(objNum)) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          'PDF contains unsupported active content or embedded scripts.'
+        );
+      }
     }
   }
 }
@@ -910,9 +1423,22 @@ function validatePdfBuffer(buf: Buffer): void {
     );
   }
 
+  const lastEofIdx = buf.lastIndexOf('%%EOF', undefined, 'ascii');
+  if (lastEofIdx !== -1) {
+    const postEofTail = buf.subarray(lastEofIdx + 5).toString('latin1');
+    if (EMBEDDED_MARKUP_RE.test(postEofTail)) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Unsupported or unsafe file content detected in PDF.'
+      );
+    }
+  }
+
   scanPdfTokens(buf, {
     isStreamPayload: false,
     totalDecompressedRef: { bytes: 0 },
+    streamCountRef: { count: 0 },
     depth: 0,
   });
 }

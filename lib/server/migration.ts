@@ -76,7 +76,9 @@ function sanitizeMigrationPaymentLink(raw: string | undefined): {
   const trimmed = raw.trim();
   if (!trimmed) return { value: '', invalid: false };
   if (trimmed.length > 500) return { value: undefined, invalid: true };
-  const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:', 'upi:']);
+  const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:', 'upi:'], {
+    rejectPrivateHosts: true,
+  });
   if (safe === null) return { value: undefined, invalid: true };
   return { value: safe, invalid: false };
 }
@@ -866,10 +868,25 @@ export async function runMigrationImport(
 
         const grandTotalMu = toMinorUnits(totals.grandTotal, currencyCode);
         const netPayableMu = computeNetPayableMu(grandTotalMu, withholdingRateBps);
-        const amountPaidMu =
-          inv.status === 'Paid'
+        const rawStatus = inv.status ?? 'Draft';
+        const rawAmountPaidMu =
+          rawStatus === 'Paid'
             ? netPayableMu
-            : toMinorUnits(inv.amountPaid ?? 0, currencyCode);
+            : Math.max(0, toMinorUnits(inv.amountPaid ?? 0, currencyCode));
+        const amountPaidMu = Math.min(netPayableMu, rawAmountPaidMu);
+        const normalizedStatus: typeof schema.invoices.$inferSelect.status =
+          rawStatus === 'Cancelled'
+            ? 'Cancelled'
+            : netPayableMu > 0 && amountPaidMu >= netPayableMu
+              ? 'Paid'
+              : rawStatus === 'Paid' && netPayableMu > 0 && amountPaidMu < netPayableMu
+                ? 'Sent'
+                : rawStatus;
+        const isCancelled = normalizedStatus === 'Cancelled';
+        const balanceDueMu =
+          isCancelled || normalizedStatus === 'Paid'
+            ? 0
+            : Math.max(0, netPayableMu - amountPaidMu);
 
         const [insertedInv] = await tx
           .insert(schema.invoices)
@@ -881,7 +898,13 @@ export async function runMigrationImport(
             externalLocalId: extId,
             invoiceNumber: finalNumber,
             publicToken: generatePublicToken(),
-            status: inv.status ?? 'Draft',
+            status: normalizedStatus,
+            ...(isCancelled
+              ? {
+                  voidedAt: safeTimestamp(inv.updatedAt, now),
+                  voidReason: 'Imported as Cancelled',
+                }
+              : {}),
             issueDate,
             dueDate,
             paymentTerms: inv.paymentTerms ?? 'Net 15 Days',
@@ -923,7 +946,7 @@ export async function runMigrationImport(
             taxTotalMu: toMinorUnits(totals.taxTotal, currencyCode),
             grandTotalMu,
             amountPaidMu,
-            balanceDueMu: toMinorUnits(totals.balanceDue, currencyCode),
+            balanceDueMu,
             notes: inv.notes ?? '',
             paymentInstructions: inv.paymentInstructions ?? '',
             paymentLink: sanitizeMigrationPaymentLink(inv.paymentLink).value ?? '',

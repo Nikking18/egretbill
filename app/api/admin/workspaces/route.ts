@@ -45,8 +45,8 @@ export async function GET(req: Request) {
     });
     const db = await ensureDbReady();
     const { searchParams } = new URL(req.url);
-    const q = (searchParams.get('q') || '').trim().toLowerCase();
-    const filter = (searchParams.get('filter') || 'all').trim().toLowerCase();
+    const q = (searchParams.get('q') || '').trim().toLowerCase().slice(0, 200);
+    const filter = (searchParams.get('filter') || 'all').trim().toLowerCase().slice(0, 120);
     const page = parsePositiveInt(searchParams.get('page'), 1, 1, 10_000);
     const limit = parsePositiveInt(searchParams.get('limit'), 50, 1, 250);
     const now = new Date();

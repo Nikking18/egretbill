@@ -14,6 +14,7 @@ import { INVOICE_LABELS } from '../i18n/translations';
 import { formatSafeDateTime } from '../invoiceDefaults';
 import { getSanitizedClientName, formatUnitLabel } from '../utils';
 import { PDF_FONT_SANS, PDF_FONT_SERIF, pdfFontFamily } from './fonts';
+import { sanitizeSafeUrl } from '../safeUrl';
 import { Watermark } from './Watermark';
 
 interface Theme {
@@ -132,16 +133,10 @@ export function InvoiceDocument({
   const clientName = getSanitizedClientName(invoice.clientName);
   const logo = showLogo && isEmbeddableImage(profile.logoBase64) ? profile.logoBase64 : null;
   const paid = Math.max(0, netPayable - totals.balanceDue);
-  const safePayLink = (() => {
-    const raw = (invoice.paymentLink || '').trim();
-    if (!raw) return null;
-    try {
-      const u = new URL(raw);
-      return u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'upi:' ? raw : null;
-    } catch {
-      return null;
-    }
-  })();
+  const safePayLink =
+    sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    }) || null;
 
   const isClassic = templateStyle === 'classic';
   const isModern = templateStyle === 'modern';

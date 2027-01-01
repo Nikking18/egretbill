@@ -16,6 +16,7 @@ import {
 } from './types';
 import { calculateInvoiceTotals, localToday, parseLocalDate, toLocalISODate } from './calculations';
 import type { ImportBackupInput } from './repo/types';
+import { sanitizeSafeUrl } from './safeUrl';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VALID_DOCUMENT_TYPES = new Set<DocumentType>(ALL_DOCUMENT_TYPES);
@@ -287,29 +288,11 @@ function sanitizeClientSafeUrl(
   if (typeof raw !== 'string') return { value: '', stripped: false };
   const trimmed = raw.trim();
   if (!trimmed) return { value: '', stripped: false };
-  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return { value: '', stripped: true };
-
-  let candidate = trimmed;
-  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate);
-  if (!hasScheme) {
-    if (allowedProtocols.includes('https:') && !candidate.startsWith('//') && candidate.includes('.')) {
-      candidate = `https://${candidate}`;
-    } else {
-      return { value: '', stripped: true };
-    }
-  }
-  try {
-    const parsed = new URL(candidate);
-    if (!allowedProtocols.includes(parsed.protocol)) {
-      return { value: '', stripped: true };
-    }
-    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.hostname) {
-      return { value: '', stripped: true };
-    }
-    return { value: parsed.toString().slice(0, 500), stripped: false };
-  } catch {
+  const safe = sanitizeSafeUrl(trimmed, allowedProtocols, { rejectPrivateHosts: true });
+  if (safe === null) {
     return { value: '', stripped: true };
   }
+  return { value: safe.slice(0, 500), stripped: false };
 }
 
 const SAFE_RASTER_LOGO_DATA_URI_RE =
@@ -321,7 +304,7 @@ function sanitizeBackupLogoDataUri(raw: unknown): { value: string; stripped: boo
   if (typeof raw !== 'string') return { value: '', stripped: false };
   const trimmed = raw.trim();
   if (!trimmed) return { value: '', stripped: false };
-  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return { value: '', stripped: true };
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(trimmed)) return { value: '', stripped: true };
   const compact = trimmed.replace(/\s+/g, '');
   if (compact.length > MAX_BACKUP_LOGO_DATA_URI_CHARS) {
     return { value: '', stripped: true };
@@ -337,7 +320,7 @@ function sanitizeBackupLogoUrl(raw: unknown): { value: string | null; stripped: 
   if (typeof raw !== 'string') return { value: null, stripped: true };
   const trimmed = raw.trim();
   if (!trimmed) return { value: null, stripped: false };
-  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return { value: null, stripped: true };
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(trimmed)) return { value: null, stripped: true };
   if (SAFE_RELATIVE_LOGO_URL_RE.test(trimmed) && trimmed.length <= 500) {
     return { value: trimmed, stripped: false };
   }
@@ -345,20 +328,14 @@ function sanitizeBackupLogoUrl(raw: unknown): { value: string | null; stripped: 
     const dataCheck = sanitizeBackupLogoDataUri(trimmed);
     return { value: dataCheck.value || null, stripped: dataCheck.stripped };
   }
-  try {
-    const parsed = new URL(trimmed);
-    if (
-      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-      Boolean(parsed.hostname) &&
-      !parsed.username &&
-      !parsed.password
-    ) {
-      return { value: parsed.toString().slice(0, 500), stripped: false };
-    }
-    return { value: null, stripped: true };
-  } catch {
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     return { value: null, stripped: true };
   }
+  const safe = sanitizeSafeUrl(trimmed, ['https:', 'http:'], { rejectPrivateHosts: true });
+  if (safe === null) {
+    return { value: null, stripped: true };
+  }
+  return { value: safe.slice(0, 500), stripped: false };
 }
 
 function isFiniteNonNeg(val: unknown): val is number {

@@ -5,6 +5,7 @@ import { writeAuditLog } from '../../../../../lib/server/audit';
 import { getDb } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
+  ApiError,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -14,8 +15,9 @@ import {
   buildOrgInboundAddress,
   ensureOrgInboundSlug,
 } from '../../../../../lib/server/inboundRouting';
-import { assertPermission } from '../../../../../lib/server/permissions';
+import { assertPermission, hasPermission } from '../../../../../lib/server/permissions';
 import { isQStashConfigured } from '../../../../../lib/server/qstash';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -66,6 +68,20 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
+    await enforceRateLimit({
+      key: `autopilot-policy-get:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
+    const canWriteDraft = hasPermission(ctx.role, 'invoice:write_draft');
     const db = getDb();
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const [policy, slug, draftCountRows, arReplyCountRows, verificationRows] =
@@ -85,60 +101,64 @@ export async function GET(req: Request) {
           .select({ total: count() })
           .from(schema.arInboxThreads)
           .where(eq(schema.arInboxThreads.organizationId, ctx.organization.id)),
-        db
-          .select({
-            id: schema.agentActions.id,
-            evidenceRefsJson: schema.agentActions.evidenceRefsJson,
-            createdAt: schema.agentActions.createdAt,
-          })
-          .from(schema.agentActions)
-          .where(
-            and(
-              eq(schema.agentActions.organizationId, ctx.organization.id),
-              eq(
-                schema.agentActions.actionType,
-                'inbound.forwarding_verification_received'
-              ),
-              gte(schema.agentActions.createdAt, sevenDaysAgo)
-            )
-          )
-          .orderBy(desc(schema.agentActions.createdAt))
-          .limit(3),
+        canWriteDraft
+          ? db
+              .select({
+                id: schema.agentActions.id,
+                evidenceRefsJson: schema.agentActions.evidenceRefsJson,
+                createdAt: schema.agentActions.createdAt,
+              })
+              .from(schema.agentActions)
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(
+                    schema.agentActions.actionType,
+                    'inbound.forwarding_verification_received'
+                  ),
+                  gte(schema.agentActions.createdAt, sevenDaysAgo)
+                )
+              )
+              .orderBy(desc(schema.agentActions.createdAt))
+              .limit(3)
+          : Promise.resolve([]),
       ]);
     const llm = getLLMExtractionProvider();
-    const recentVerifications = verificationRows.map((row) => {
-      const ref = (row.evidenceRefsJson ?? {}) as Record<string, unknown>;
-      const provider =
-        ref.provider === 'gmail' || ref.provider === 'outlook' ? ref.provider : 'other';
-      const targetKind = ref.targetKind === 'ar' ? 'ar' : 'bill';
-      const senderAuthStatus =
-        ref.senderAuthStatus === 'pass' || ref.senderAuthStatus === 'fail'
-          ? ref.senderAuthStatus
-          : 'unknown';
-      return {
-        id: row.id,
-        provider,
-        targetKind,
-        confirmationCode:
-          typeof ref.confirmationCode === 'string' && ref.confirmationCode.length > 0
-            ? ref.confirmationCode
-            : null,
-        confirmationUrl:
-          typeof ref.confirmationUrl === 'string' && ref.confirmationUrl.length > 0
-            ? ref.confirmationUrl
-            : null,
-        senderAuthStatus,
-        receivedAt:
-          typeof ref.receivedAt === 'string' && ref.receivedAt.length > 0
-            ? ref.receivedAt
-            : row.createdAt.toISOString(),
-      };
-    });
+    const recentVerifications = canWriteDraft
+      ? verificationRows.map((row) => {
+          const ref = (row.evidenceRefsJson ?? {}) as Record<string, unknown>;
+          const provider =
+            ref.provider === 'gmail' || ref.provider === 'outlook' ? ref.provider : 'other';
+          const targetKind = ref.targetKind === 'ar' ? 'ar' : 'bill';
+          const senderAuthStatus =
+            ref.senderAuthStatus === 'pass' || ref.senderAuthStatus === 'fail'
+              ? ref.senderAuthStatus
+              : 'unknown';
+          return {
+            id: row.id,
+            provider,
+            targetKind,
+            confirmationCode:
+              typeof ref.confirmationCode === 'string' && ref.confirmationCode.length > 0
+                ? ref.confirmationCode
+                : null,
+            confirmationUrl:
+              typeof ref.confirmationUrl === 'string' && ref.confirmationUrl.length > 0
+                ? ref.confirmationUrl
+                : null,
+            senderAuthStatus,
+            receivedAt:
+              typeof ref.receivedAt === 'string' && ref.receivedAt.length > 0
+                ? ref.receivedAt
+                : row.createdAt.toISOString(),
+          };
+        })
+      : [];
 
     return jsonNoStore({
       policy,
       inboundAddresses: {
-        bill: buildOrgInboundAddress('bill', slug),
+        bill: canWriteDraft ? buildOrgInboundAddress('bill', slug) : null,
         ar: buildOrgInboundAddress('ar', slug),
       },
       forwardingStatus: {
@@ -164,6 +184,19 @@ export async function PATCH(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'profile:write');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
+    await enforceRateLimit({
+      key: `autopilot-policy-patch:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
     const input = await parseJsonBody(req, UpdatePolicySchema, 8_000);
     const db = getDb();
     const existing = await getOrCreatePolicy(ctx.organization.id);

@@ -13,10 +13,17 @@ import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
 import {
   checkDualApprovalForSend,
+  getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
 } from './dualApproval';
-import { getResendClient, withResendTimeout } from './email';
+import {
+  assertSingleRecipientEmail,
+  getResendClient,
+  normalizeSingleRecipientEmail,
+  sanitizeEmailHeaderValue,
+  withResendTimeout,
+} from './email';
 import { buildOrgInboundAddress } from './inboundRouting';
 import { applyLateFeeToInvoice } from './lateFees';
 import { loadOrgLogoDataUri } from './logo';
@@ -311,7 +318,7 @@ async function sendOwnerRecurringFailureAlert(params: {
     )
     .limit(1);
 
-  const recipient = ownerMember?.email?.trim().toLowerCase() || '';
+  const recipient = normalizeSingleRecipientEmail(ownerMember?.email?.trim().toLowerCase()) || '';
   const [alertNotif] = await db
     .insert(schema.notifications)
     .values({
@@ -333,7 +340,8 @@ async function sendOwnerRecurringFailureAlert(params: {
   if (!alertNotif) return;
 
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey || !recipient || !recipient.includes('@') || org.emailSendingPaused) {
+  const safeRecipient = normalizeSingleRecipientEmail(recipient);
+  if (!apiKey || !safeRecipient || org.emailSendingPaused) {
     return;
   }
 
@@ -342,14 +350,18 @@ async function sendOwnerRecurringFailureAlert(params: {
     const fromDomain = process.env.RESEND_EMAIL_DOMAIN?.trim() || 'mail.egretbill.com';
     const from =
       process.env.RESEND_FROM_EMAIL?.trim() || `EgretBill <notifications@${fromDomain}>`;
+    const safeTo = assertSingleRecipientEmail(safeRecipient, 'recurring.failure_alert');
     const label = invoiceNumber
       ? `recurring schedule (${invoiceNumber})`
       : `recurring schedule ${scheduleId}`;
+    const safeSubject =
+      sanitizeEmailHeaderValue(`Action needed: ${label} failed`, 200) ||
+      'Action needed: recurring schedule failed';
     await withResendTimeout(
       resend.emails.send({
         from,
-        to: recipient,
-        subject: `Action needed: ${label} failed`,
+        to: safeTo,
+        subject: safeSubject,
         text: `Your ${label} failed to run: ${reason}\n\nOpen your workspace dashboard to review and resolve the issue.`,
       }),
       'recurring.failure_alert'
@@ -733,7 +745,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         .set({
           status: 'failed',
           attempts: attemptCount,
-          lastError: buildErrorMessage(err),
+          lastError: sanitizeErrorForLog(err),
         })
         .where(eq(schema.notifications.id, activeNotif.id));
       emptyResult.reminders.failed += 1;
@@ -1262,6 +1274,35 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           );
         }
 
+        const sourceLastEditorUserId = await getLatestInvoiceEditorUserId(
+          tx,
+          org.id,
+          sched.sourceInvoiceId
+        );
+        const effectiveLastEditorUserId =
+          sourceLastEditorUserId ?? sched.createdByUserId ?? source.invoice.createdByUserId ?? null;
+
+        await writeAuditLog(
+          {
+            organizationId: org.id,
+            actorUserId: effectiveLastEditorUserId,
+            actorType: 'system',
+            actorRole: 'system',
+            action: 'invoice.created',
+            entityType: 'invoice',
+            entityId: clonedInvoice.id,
+            diff: {
+              recurringScheduleId: sched.id,
+              sourceInvoiceId: sched.sourceInvoiceId,
+              invoiceNumber: clonedInvoice.invoiceNumber,
+              ...(effectiveLastEditorUserId
+                ? { attributedLastEditorUserId: effectiveLastEditorUserId }
+                : {}),
+            },
+          },
+          tx
+        );
+
         await writeAuditLog(
           {
             organizationId: org.id,
@@ -1479,7 +1520,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
             .set({
               status: 'failed',
               attempts: params.attemptCount,
-              lastError: buildErrorMessage(err),
+              lastError: cleanErr,
             })
             .where(eq(schema.notifications.id, params.notifId));
           await db
@@ -1818,7 +1859,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         .set({
           status: 'failed',
           attempts: reclaimed.attempts,
-          lastError: buildErrorMessage(err),
+          lastError: cleanErr,
         })
         .where(eq(schema.notifications.id, reclaimed.id));
       if (scheduleId) {
@@ -1902,13 +1943,19 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
           and(
             eq(schema.autopilotPolicies.weeklyDigestEnabled, true),
             eq(schema.autopilotPolicies.weeklyDigestDay, todayDow),
-            eq(schema.organization.emailSendingPaused, false)
+            eq(schema.organization.emailSendingPaused, false),
+            paidEffectivePlanCondition
           )
         )
         .limit(50);
 
       for (const row of digestPolicies) {
         const org = row.org;
+        const effectivePlan = getEffectivePlan(org, now);
+        const entitlements = getEntitlements(effectivePlan);
+        if (!entitlements.email || !entitlements.autopilot) {
+          continue;
+        }
         emptyResult.weeklyDigests.evaluated += 1;
 
         const dailyLimit = getDailyEmailLimit(org.createdAt, now);
@@ -1973,7 +2020,7 @@ export async function runArAutomation(now: Date = new Date()): Promise<ArAutomat
         } catch (digestErr) {
           await db
             .update(schema.notifications)
-            .set({ status: 'failed', lastError: buildErrorMessage(digestErr) })
+            .set({ status: 'failed', lastError: sanitizeErrorForLog(digestErr) })
             .where(eq(schema.notifications.id, notif.id));
           emptyResult.weeklyDigests.failed += 1;
         }

@@ -6,9 +6,11 @@ import {
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
+  ApiError,
   handleApiError,
   isUuid,
   jsonNoStore,
+  readRequestTextWithLimit,
   resolveAppOrigin,
 } from '../../../../../lib/server/http';
 import {
@@ -19,6 +21,8 @@ import { enforceRateLimit, ipRateLimitIdentifier } from '../../../../../lib/serv
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const MAX_QSTASH_WEBHOOK_BYTES = 16_384;
 
 export async function POST(req: Request) {
   try {
@@ -34,8 +38,15 @@ export async function POST(req: Request) {
 
   let rawBody: string;
   try {
-    rawBody = await req.text();
-  } catch {
+    rawBody = await readRequestTextWithLimit(
+      req,
+      MAX_QSTASH_WEBHOOK_BYTES,
+      'Webhook payload is too large.'
+    );
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return handleApiError(err);
+    }
     return jsonNoStore({ error: 'invalid_body' }, 400);
   }
 
@@ -66,9 +77,13 @@ export async function POST(req: Request) {
     return jsonNoStore({ skipped: true, reason: 'kill_switch' }, 200);
   }
 
-  let parsed: { jobId?: string; organizationId?: string };
+  let parsed: { jobId?: unknown; organizationId?: unknown };
   try {
-    parsed = JSON.parse(rawBody) as { jobId?: string; organizationId?: string };
+    const rawParsed = JSON.parse(rawBody) as unknown;
+    if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+      return jsonNoStore({ error: 'invalid_json' }, 400);
+    }
+    parsed = rawParsed as { jobId?: unknown; organizationId?: unknown };
   } catch {
     return jsonNoStore({ error: 'invalid_json' }, 400);
   }
@@ -81,13 +96,19 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: 'invalid_job_id' }, 400);
   }
 
+  const organizationId =
+    typeof parsed.organizationId === 'string' ? parsed.organizationId.trim() : '';
+  if (!organizationId || organizationId.length > 128) {
+    return jsonNoStore({ error: 'missing_organization_id' }, 400);
+  }
+
   try {
     const db = await ensureDbReady();
     const now = new Date();
     const leaseUntil = new Date(now.getTime() + AUTOPILOT_JOB_LEASE_MS);
     const eligibleAt = new Date(now.getTime() + 5_000);
 
-    // Atomically claim the specific job only if due/queued or lease expired
+    // Atomically claim the specific job only if due/queued or lease expired and org matches
     const [claimed] = await db
       .update(schema.autopilotJobs)
       .set({
@@ -99,6 +120,7 @@ export async function POST(req: Request) {
       .where(
         and(
           eq(schema.autopilotJobs.id, jobId),
+          eq(schema.autopilotJobs.organizationId, organizationId),
           or(
             and(
               eq(schema.autopilotJobs.status, 'queued'),

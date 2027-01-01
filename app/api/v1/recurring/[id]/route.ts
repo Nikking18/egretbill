@@ -16,6 +16,7 @@ import {
 } from '../../../../../lib/server/http';
 import { fromMinorUnits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -58,6 +59,13 @@ export async function PATCH(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:privileged_state');
+
+    await enforceRateLimit({
+      key: `recurring-write:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -251,6 +259,13 @@ export async function DELETE(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:privileged_state');
+
+    await enforceRateLimit({
+      key: `recurring-write:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);

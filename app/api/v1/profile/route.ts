@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { DEFAULT_BUSINESS_PROFILE } from '../../../../lib/storage';
 import { writeAuditLog } from '../../../../lib/server/audit';
 import { getDb } from '../../../../lib/server/db';
+import { withOrgScope } from '../../../../lib/server/db/orgScope';
 import * as schema from '../../../../lib/server/db/schema';
 import {
   ApiError,
@@ -14,6 +15,7 @@ import { percentToBps } from '../../../../lib/server/money';
 import { ProfileUpdateSchema } from '../../../../lib/server/schemas';
 import { resolveCurrencySymbol, serializeProfile } from '../../../../lib/server/serializers';
 import { assertPermission } from '../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../lib/server/session';
 import { getObjectStorage } from '../../../../lib/server/storage';
 
@@ -36,33 +38,21 @@ export async function PUT(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'profile:write');
+    await enforceRateLimit({
+      key: `profile-write:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 300,
+      req,
+    });
 
     const input = await parseJsonBody(req, ProfileUpdateSchema, 256_000);
     const db = getDb();
-    const existing = await ctx.scoped.getDefaultProfile();
     const now = new Date();
 
     const DEFAULT_ACCENT_COLOR = '#111827';
     const DEFAULT_INVOICE_PREFIX = 'INV-';
     const requestedAccent = (input.brandAccentColor || DEFAULT_ACCENT_COLOR).toLowerCase();
     const requestedPrefix = input.invoiceNumberPrefix || DEFAULT_INVOICE_PREFIX;
-    const existingAccent = (existing?.brandAccentColor || DEFAULT_ACCENT_COLOR).toLowerCase();
-    const existingPrefix = existing?.invoiceNumberPrefix || DEFAULT_INVOICE_PREFIX;
-
-    // Grandfather existing Free custom prefixes/colors; block NEW Free edits only.
-    if (ctx.effectivePlan === 'free') {
-      const isNewAccentEdit =
-        requestedAccent !== DEFAULT_ACCENT_COLOR && requestedAccent !== existingAccent;
-      const isNewPrefixEdit =
-        requestedPrefix !== DEFAULT_INVOICE_PREFIX && requestedPrefix !== existingPrefix;
-      if (isNewAccentEdit || isNewPrefixEdit) {
-        throw new ApiError(
-          403,
-          'plan_required',
-          'Custom brand accent colors and invoice number prefixes are included in Pro and Business plans.'
-        );
-      }
-    }
 
     const currencyCode = input.defaultCurrency;
     const currencySymbol = resolveCurrencySymbol(
@@ -72,19 +62,39 @@ export async function PUT(req: Request) {
     );
     const taxRateBps = percentToBps(input.defaultTaxRate);
 
-    let previousLogoToDelete: string | null = null;
-    if (input.clearLogo && existing?.logoStorageKey) {
-      previousLogoToDelete = existing.logoStorageKey;
-    }
-
-    const emailChanged =
-      existing &&
-      existing.email.trim().toLowerCase() !== input.email.trim().toLowerCase();
     const matchesSignedInEmail =
       Boolean(ctx.user.emailVerified) &&
       input.email.trim().toLowerCase() === ctx.user.email.trim().toLowerCase();
 
-    const savedRow = await db.transaction(async (tx) => {
+    const { savedRow, previousLogoToDelete } = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      await scoped.lockOrgForUpdate();
+      const existing = await scoped.getDefaultProfile();
+
+      const existingAccent = (existing?.brandAccentColor || DEFAULT_ACCENT_COLOR).toLowerCase();
+      const existingPrefix = existing?.invoiceNumberPrefix || DEFAULT_INVOICE_PREFIX;
+
+      // Grandfather existing Free custom prefixes/colors; block NEW Free edits only.
+      if (ctx.effectivePlan === 'free') {
+        const isNewAccentEdit =
+          requestedAccent !== DEFAULT_ACCENT_COLOR && requestedAccent !== existingAccent;
+        const isNewPrefixEdit =
+          requestedPrefix !== DEFAULT_INVOICE_PREFIX && requestedPrefix !== existingPrefix;
+        if (isNewAccentEdit || isNewPrefixEdit) {
+          throw new ApiError(
+            403,
+            'plan_required',
+            'Custom brand accent colors and invoice number prefixes are included in Pro and Business plans.'
+          );
+        }
+      }
+
+      const prevLogo =
+        input.clearLogo && existing?.logoStorageKey ? existing.logoStorageKey : null;
+      const emailChanged =
+        existing &&
+        existing.email.trim().toLowerCase() !== input.email.trim().toLowerCase();
+
       let row: typeof schema.businessProfiles.$inferSelect;
       if (existing) {
         const [updated] = await tx
@@ -128,7 +138,7 @@ export async function PUT(req: Request) {
             updatedAt: now,
           })
           .where(
-            ctx.scoped.whereOrg(
+            scoped.whereOrg(
               schema.businessProfiles,
               eq(schema.businessProfiles.id, existing.id)
             )
@@ -185,7 +195,7 @@ export async function PUT(req: Request) {
         tx
       );
 
-      return row;
+      return { savedRow: row, previousLogoToDelete: prevLogo };
     });
 
     // External object-storage cleanup runs AFTER commit so tx rollback never orphans a logo.
@@ -206,10 +216,14 @@ export async function DELETE(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'profile:write');
+    await enforceRateLimit({
+      key: `profile-write:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 300,
+      req,
+    });
 
     const db = getDb();
-    const existing = await ctx.scoped.getDefaultProfile();
-    const previousLogoKey = existing?.logoStorageKey ?? null;
     const now = new Date();
     const def = DEFAULT_BUSINESS_PROFILE;
 
@@ -242,14 +256,19 @@ export async function DELETE(req: Request) {
       updatedAt: now,
     };
 
-    const savedRow = await db.transaction(async (tx) => {
+    const { savedRow, previousLogoKey } = await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      await scoped.lockOrgForUpdate();
+      const existing = await scoped.getDefaultProfile();
+      const prevKey = existing?.logoStorageKey ?? null;
+
       let row: typeof schema.businessProfiles.$inferSelect;
       if (existing) {
         const [updated] = await tx
           .update(schema.businessProfiles)
           .set(resetValues)
           .where(
-            ctx.scoped.whereOrg(
+            scoped.whereOrg(
               schema.businessProfiles,
               eq(schema.businessProfiles.id, existing.id)
             )
@@ -277,13 +296,13 @@ export async function DELETE(req: Request) {
           action: 'profile.reset',
           entityType: 'business_profile',
           entityId: row.id,
-          diff: { clearedLogo: Boolean(previousLogoKey) },
+          diff: { clearedLogo: Boolean(prevKey) },
           req,
         },
         tx
       );
 
-      return row;
+      return { savedRow: row, previousLogoKey: prevKey };
     });
 
     // External object-storage cleanup runs AFTER commit so tx rollback never orphans a logo.

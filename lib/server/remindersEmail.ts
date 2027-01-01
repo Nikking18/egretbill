@@ -7,6 +7,7 @@ import {
 import {
   assertSingleRecipientEmail,
   getResendClient,
+  normalizeSingleRecipientEmail,
   sanitizeEmailHeaderValue,
   withResendTimeout,
 } from './email';
@@ -180,7 +181,9 @@ export async function sendReminderEmail(params: {
 
   let safePaymentLink = '';
   if (params.paymentLink?.trim()) {
-    const validated = sanitizeSafeUrl(params.paymentLink, ['https:', 'http:', 'upi:']);
+    const validated = sanitizeSafeUrl(params.paymentLink, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    });
     if (validated) safePaymentLink = validated;
   }
 
@@ -289,12 +292,12 @@ export async function sendReminderEmail(params: {
     </div>
   `;
 
-  const safeReplyTo = sanitizeEmailHeaderValue(params.replyTo, 200);
+  const safeReplyTo = normalizeSingleRecipientEmail(params.replyTo?.trim()) ?? undefined;
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from,
       to: safeTo,
-      replyTo: safeReplyTo || undefined,
+      replyTo: safeReplyTo,
       subject: sanitizeEmailHeaderValue(copy.subject, 220),
       tags: [{ name: 'category', value: 'invoice_delivery' }],
       text,
@@ -337,7 +340,9 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
 
   let safePaymentLink = '';
   if (params.paymentLink?.trim()) {
-    const validated = sanitizeSafeUrl(params.paymentLink, ['https:', 'http:', 'upi:']);
+    const validated = sanitizeSafeUrl(params.paymentLink, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    });
     if (validated) safePaymentLink = validated;
   }
 
@@ -407,12 +412,12 @@ export async function sendRecurringInvoiceNoticeEmail(params: {
     </div>
   `;
 
-  const safeReplyTo = sanitizeEmailHeaderValue(params.replyTo, 200);
+  const safeReplyTo = normalizeSingleRecipientEmail(params.replyTo?.trim()) ?? undefined;
   const { data, error } = await withResendTimeout(
     resend.emails.send({
       from,
       to: safeTo,
-      replyTo: safeReplyTo || undefined,
+      replyTo: safeReplyTo,
       subject: sanitizeEmailHeaderValue(subject, 220),
       tags: [{ name: 'category', value: 'invoice_delivery' }],
       text,
