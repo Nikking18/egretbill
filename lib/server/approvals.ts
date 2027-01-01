@@ -201,15 +201,12 @@ export function isNonMaterialStatusOrPaymentAuditRow(row: {
       'nextStatus' in d &&
       'previousAmountPaidMu' in d &&
       'nextAmountPaidMu' in d;
-    const statusOrPaymentChanged =
-      d.previousStatus !== d.nextStatus ||
-      d.previousAmountPaidMu !== d.nextAmountPaidMu;
     const hasGrandTotalPair =
       'previousGrandTotalMu' in d && 'nextGrandTotalMu' in d;
     const grandTotalChanged = hasGrandTotalPair
       ? d.previousGrandTotalMu !== d.nextGrandTotalMu
       : 'previousGrandTotalMu' in d || 'nextGrandTotalMu' in d;
-    if (hasStatusDiff && statusOrPaymentChanged && !grandTotalChanged) {
+    if (hasStatusDiff && !grandTotalChanged) {
       return true;
     }
   }

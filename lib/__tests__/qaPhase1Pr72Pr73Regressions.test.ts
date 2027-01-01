@@ -16,7 +16,10 @@ import { POST as INVOICE_APPROVE_POST } from '../../app/api/v1/invoices/[id]/app
 import { POST as INVOICE_CHANGE_ORDER_POST } from '../../app/api/v1/invoices/[id]/change-order/route';
 import { POST as INVOICE_CREDITS_POST } from '../../app/api/v1/invoices/[id]/credits/route';
 import { GET as INVOICE_PDF_GET } from '../../app/api/v1/invoices/[id]/pdf/route';
-import { PUT as INVOICE_PUT } from '../../app/api/v1/invoices/[id]/route';
+import {
+  PATCH as INVOICE_PATCH,
+  PUT as INVOICE_PUT,
+} from '../../app/api/v1/invoices/[id]/route';
 import { POST as INVOICE_SEND_EMAIL_POST } from '../../app/api/v1/invoices/[id]/send-email/route';
 import { POST as INVOICE_SHARE_EVENT_POST } from '../../app/api/v1/invoices/[id]/share-event/route';
 import { POST as INVOICES_BATCH_POST } from '../../app/api/v1/invoices/batch/route';
@@ -41,13 +44,15 @@ import { withOrgScope } from '../server/db/orgScope';
 import * as schema from '../server/db/schema';
 import {
   checkDualApprovalForSend,
+  getInvoiceMaterialEditorUserIds,
   getLatestInvoiceEditorUserId,
   mergeDualApprovalMetadata,
   parseDualApprovalPolicy,
 } from '../server/dualApproval';
 import * as emailMod from '../server/email';
 import { setResendClientForTests } from '../server/email';
-import { utcIsoDate } from '../server/arAutomation';
+import { runArAutomation, utcIsoDate } from '../server/arAutomation';
+import * as remindersEmailMod from '../server/remindersEmail';
 import { ApiError } from '../server/http';
 import {
   buildOrgInboundAddress,
@@ -2255,5 +2260,437 @@ describe('Phase 1 QA PR #72 & #73 Regression Suite', () => {
     });
     expect(body.byCurrency.USD.expenseSummary).toEqual(body.expensesByCurrency.USD);
     expect(body.byCurrency.EUR.expenseSummary).toEqual(body.expensesByCurrency.EUR);
+  });
+
+  it('Dual Approval final regressions: currencySymbol mixed PUT taints materialEditorUserIds; no-op PATCH Sent retry preserves approval', async () => {
+    handle = await createTestDb();
+    const ws = await seedWorkspace(handle.db, {
+      email: 'creator-final@biz.test',
+      plan: 'business',
+      defaultCurrency: 'USD',
+    });
+
+    const policyMeta = mergeDualApprovalMetadata(null, {
+      enabled: true,
+      thresholdMu: 100_000,
+      requireDifferentApprover: true,
+      currencyCode: 'USD',
+    });
+    await handle.db
+      .update(schema.organization)
+      .set({ metadata: policyMeta })
+      .where(eq(schema.organization.id, ws.organization.id));
+
+    const approverId = `usr_approver_${randomUUID().slice(0, 8)}`;
+    await handle.db.insert(schema.user).values({
+      id: approverId,
+      name: 'Approver Final',
+      email: 'approver-final@biz.test',
+      emailVerified: true,
+    });
+    await handle.db.insert(schema.member).values({
+      id: `mem_approver_${randomUUID().slice(0, 8)}`,
+      organizationId: ws.organization.id,
+      userId: approverId,
+      role: 'admin',
+    });
+
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'Final Ent Client',
+        email: 'ap@finalent.test',
+        address: '200 Ent Blvd',
+      })
+      .returning();
+
+    const basePayload = {
+      invoiceNumber: 'INV-CUR-MIX',
+      status: 'Draft',
+      date: '2026-06-01',
+      dueDate: '2026-06-15',
+      currencyCode: 'USD',
+      currencySymbol: '$',
+      taxRate: 0,
+      invoiceDiscountType: 'flat',
+      invoiceDiscountValue: 0,
+      shippingFee: 0,
+      amountPaid: 0,
+      clientId: client.id,
+      clientName: 'Final Ent Client',
+      clientEmail: 'ap@finalent.test',
+      clientAddress: '200 Ent Blvd',
+      lineItems: [
+        {
+          description: 'Annual Platform',
+          quantity: 1,
+          unitType: 'item',
+          unitPrice: 2000,
+          discount: 0,
+          taxable: false,
+        },
+      ],
+    };
+
+    // 1. Mixed PUT changing currencySymbol ('$' -> 'US$') + status while keeping grandTotalMu unchanged
+    mockOrgSession(handle, ws, 'business', { organization: { metadata: policyMeta } });
+    const curCreateRes = await INVOICES_POST(
+      jsonReq('http://localhost:3000/api/v1/invoices', 'POST', basePayload)
+    );
+    expect(curCreateRes.status).toBe(201);
+    const { invoice: curInv } = await curCreateRes.json();
+
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver-final@biz.test', name: 'Approver Final' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+    expect(
+      (
+        await INVOICE_APPROVE_POST(
+          jsonReq(`http://localhost:3000/api/v1/invoices/${curInv.id}/approve`, 'POST', {}),
+          { params: Promise.resolve({ id: curInv.id }) }
+        )
+      ).status
+    ).toBe(200);
+
+    mockOrgSession(handle, ws, 'business', { organization: { metadata: policyMeta } });
+    expect(
+      (
+        await INVOICE_PUT(
+          jsonReq(`http://localhost:3000/api/v1/invoices/${curInv.id}`, 'PUT', {
+            ...basePayload,
+            status: 'Sent',
+          }),
+          { params: Promise.resolve({ id: curInv.id }) }
+        )
+      ).status
+    ).toBe(200);
+
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver-final@biz.test', name: 'Approver Final' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+    const curMixedPutRes = await INVOICE_PUT(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${curInv.id}`, 'PUT', {
+        ...basePayload,
+        status: 'Draft',
+        currencySymbol: 'US$',
+      }),
+      { params: Promise.resolve({ id: curInv.id }) }
+    );
+    expect(curMixedPutRes.status).toBe(200);
+
+    const [curAudit] = await handle.db
+      .select()
+      .from(schema.auditLogs)
+      .where(
+        and(
+          eq(schema.auditLogs.action, 'invoice.updated'),
+          eq(schema.auditLogs.entityId, curInv.id)
+        )
+      )
+      .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id))
+      .limit(1);
+    expect((curAudit.diffJson as Record<string, unknown>).statusOrPaymentOnly).toBe(false);
+    expect((curAudit.diffJson as Record<string, unknown>).previousGrandTotalMu).toBe(200_000);
+    expect((curAudit.diffJson as Record<string, unknown>).nextGrandTotalMu).toBe(200_000);
+    expect(isNonMaterialStatusOrPaymentAuditRow(curAudit)).toBe(false);
+
+    expect(await getLatestInvoiceEditorUserId(handle.db, ws.organization.id, curInv.id)).toBe(
+      approverId
+    );
+    const curEditors = await getInvoiceMaterialEditorUserIds(
+      handle.db,
+      ws.organization.id,
+      curInv.id
+    );
+    expect(curEditors.has(approverId)).toBe(true);
+    const curApprovals = await getLatestInvoiceApprovals(handle.db, ws.organization.id, [
+      curInv.id,
+    ]);
+    expect(curApprovals.get(curInv.id)?.materialEditorUserIds).toContain(approverId);
+
+    // 2. No-op PATCH retry setting an already-Sent invoice to Sent by the approver
+    //    logs statusOrPaymentOnly: true and does NOT taint materialEditorUserIds
+    mockOrgSession(handle, ws, 'business', { organization: { metadata: policyMeta } });
+    const noopCreateRes = await INVOICES_POST(
+      jsonReq('http://localhost:3000/api/v1/invoices', 'POST', {
+        ...basePayload,
+        invoiceNumber: 'INV-NOOP-PATCH',
+      })
+    );
+    expect(noopCreateRes.status).toBe(201);
+    const { invoice: noopInv } = await noopCreateRes.json();
+
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver-final@biz.test', name: 'Approver Final' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+    expect(
+      (
+        await INVOICE_APPROVE_POST(
+          jsonReq(`http://localhost:3000/api/v1/invoices/${noopInv.id}/approve`, 'POST', {}),
+          { params: Promise.resolve({ id: noopInv.id }) }
+        )
+      ).status
+    ).toBe(200);
+
+    // Creator transitions to Sent, then approver sends a no-op PATCH { status: 'Sent' } retry
+    mockOrgSession(handle, ws, 'business', { organization: { metadata: policyMeta } });
+    expect(
+      (
+        await INVOICE_PATCH(
+          jsonReq(`http://localhost:3000/api/v1/invoices/${noopInv.id}`, 'PATCH', {
+            status: 'Sent',
+          }),
+          { params: Promise.resolve({ id: noopInv.id }) }
+        )
+      ).status
+    ).toBe(200);
+
+    mockOrgSession(handle, ws, 'business', {
+      user: { id: approverId, email: 'approver-final@biz.test', name: 'Approver Final' },
+      organization: { metadata: policyMeta },
+      role: 'admin',
+    });
+    const noopRetryRes = await INVOICE_PATCH(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${noopInv.id}`, 'PATCH', {
+        status: 'Sent',
+      }),
+      { params: Promise.resolve({ id: noopInv.id }) }
+    );
+    expect(noopRetryRes.status).toBe(200);
+
+    const [noopAudit] = await handle.db
+      .select()
+      .from(schema.auditLogs)
+      .where(
+        and(
+          eq(schema.auditLogs.action, 'invoice.updated'),
+          eq(schema.auditLogs.entityId, noopInv.id)
+        )
+      )
+      .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id))
+      .limit(1);
+    expect((noopAudit.diffJson as Record<string, unknown>).previousStatus).toBe('Sent');
+    expect((noopAudit.diffJson as Record<string, unknown>).nextStatus).toBe('Sent');
+    expect((noopAudit.diffJson as Record<string, unknown>).statusOrPaymentOnly).toBe(true);
+    expect(isNonMaterialStatusOrPaymentAuditRow(noopAudit)).toBe(true);
+
+    expect(await getLatestInvoiceEditorUserId(handle.db, ws.organization.id, noopInv.id)).toBeNull();
+    const noopEditors = await getInvoiceMaterialEditorUserIds(
+      handle.db,
+      ws.organization.id,
+      noopInv.id
+    );
+    expect(noopEditors.has(approverId)).toBe(false);
+
+    const dualPolicy = parseDualApprovalPolicy(policyMeta);
+    const noopApprovals = await getLatestInvoiceApprovals(handle.db, ws.organization.id, [
+      noopInv.id,
+    ]);
+    expect(noopApprovals.get(noopInv.id)?.materialEditorUserIds).not.toContain(approverId);
+
+    const [noopInvRow] = await handle.db
+      .select()
+      .from(schema.invoices)
+      .where(eq(schema.invoices.id, noopInv.id));
+    const noopLines = await handle.db
+      .select()
+      .from(schema.invoiceLineItems)
+      .where(eq(schema.invoiceLineItems.invoiceId, noopInv.id));
+    expect(
+      checkDualApprovalForSend({
+        policy: dualPolicy,
+        invoice: noopInvRow,
+        defaultCurrencyCode: 'USD',
+        lineItems: noopLines,
+        latestApproval: noopApprovals.get(noopInv.id),
+        lastEditorUserId: null,
+        materialEditorUserIds: noopEditors,
+      }).ok
+    ).toBe(true);
+
+    mockOrgSession(handle, ws, 'business', { organization: { metadata: policyMeta } });
+    vi.spyOn(pdfRenderMod, 'renderInvoicePdf').mockResolvedValue(Buffer.from('%PDF-1.4 mock'));
+    vi.spyOn(emailMod, 'sendInvoiceEmail').mockResolvedValue({ id: 're_noop_ok' });
+    const sendOkRes = await INVOICE_SEND_EMAIL_POST(
+      jsonReq(`http://localhost:3000/api/v1/invoices/${noopInv.id}/send-email`, 'POST', {
+        to: 'ap@finalent.test',
+      }),
+      { params: Promise.resolve({ id: noopInv.id }) }
+    );
+    expect(sendOkRes.status).toBe(200);
+  });
+
+  it('PATCH reminderSnoozedUntil: null resolves non-auto-paused snoozed thread for arAutomation while keeping disputed/autoRemindersPaused threads intact', async () => {
+    handle = await createTestDb();
+    delete process.env.DISABLE_AR_CRON;
+    const ws = await seedWorkspace(handle.db, { plan: 'pro', defaultCurrency: 'USD' });
+    mockOrgSession(handle, ws, 'pro');
+
+    const now = new Date();
+    const yesterdayIso = utcIsoDate(new Date(now.getTime() - 86_400_000));
+    const futureSnoozeIso = utcIsoDate(new Date(now.getTime() + 7 * 86_400_000));
+
+    const [client] = await handle.db
+      .insert(schema.clients)
+      .values({
+        organizationId: ws.organization.id,
+        name: 'AR Thread Client',
+        email: 'ap@arthread.test',
+        address: '50 AR St',
+      })
+      .returning();
+
+    const [invEligible] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-UNSNOOZE-OK',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: yesterdayIso,
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 25_000,
+        taxTotalMu: 0,
+        grandTotalMu: 25_000,
+        balanceDueMu: 25_000,
+        reminderEnabled: true,
+        reminderSnoozedUntil: futureSnoozeIso,
+        clientSnapshot: { name: 'AR Thread Client', email: 'ap@arthread.test', address: '50 AR St' },
+      })
+      .returning();
+
+    const [invProtected] = await handle.db
+      .insert(schema.invoices)
+      .values({
+        organizationId: ws.organization.id,
+        clientId: client.id,
+        invoiceNumber: 'INV-DISPUTED-HOLD',
+        publicToken: randomUUID(),
+        status: 'Sent',
+        issueDate: '2026-06-01',
+        dueDate: yesterdayIso,
+        currencyCode: 'USD',
+        currencySymbol: '$',
+        subtotalMu: 35_000,
+        taxTotalMu: 0,
+        grandTotalMu: 35_000,
+        balanceDueMu: 35_000,
+        reminderEnabled: true,
+        reminderSnoozedUntil: futureSnoozeIso,
+        clientSnapshot: { name: 'AR Thread Client', email: 'ap@arthread.test', address: '50 AR St' },
+      })
+      .returning();
+
+    const [snoozedThread] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceId: invEligible.id,
+        clientId: client.id,
+        clientEmail: 'ap@arthread.test',
+        subject: 'Client Hub payment sent snooze',
+        status: 'snoozed',
+        snoozedUntil: futureSnoozeIso,
+        lastIntent: 'payment_sent_claim',
+        autoRemindersPaused: false,
+        pauseReason: 'client_reported_payment',
+      })
+      .returning();
+
+    const [disputedThread] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceId: invProtected.id,
+        clientId: client.id,
+        clientEmail: 'ap@arthread.test',
+        subject: 'Disputed charge',
+        status: 'disputed',
+        lastIntent: 'dispute',
+        autoRemindersPaused: false,
+        pauseReason: 'dispute',
+      })
+      .returning();
+
+    const [autoPausedSnoozedThread] = await handle.db
+      .insert(schema.arInboxThreads)
+      .values({
+        organizationId: ws.organization.id,
+        invoiceId: invProtected.id,
+        clientId: client.id,
+        clientEmail: 'ap@arthread.test',
+        subject: 'Auto-paused snoozed thread',
+        status: 'snoozed',
+        snoozedUntil: futureSnoozeIso,
+        lastIntent: 'general_question',
+        autoRemindersPaused: true,
+        pauseReason: 'inbound_reply',
+      })
+      .returning();
+
+    expect(
+      (
+        await INVOICE_PATCH(
+          jsonReq(`http://localhost:3000/api/v1/invoices/${invEligible.id}`, 'PATCH', {
+            reminderSnoozedUntil: null,
+          }),
+          { params: Promise.resolve({ id: invEligible.id }) }
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await INVOICE_PATCH(
+          jsonReq(`http://localhost:3000/api/v1/invoices/${invProtected.id}`, 'PATCH', {
+            reminderSnoozedUntil: null,
+          }),
+          { params: Promise.resolve({ id: invProtected.id }) }
+        )
+      ).status
+    ).toBe(200);
+
+    const [afterSnoozedThread] = await handle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, snoozedThread.id));
+    expect(afterSnoozedThread.status).toBe('resolved');
+    expect(afterSnoozedThread.snoozedUntil).toBeNull();
+    expect(afterSnoozedThread.pauseReason).toBeNull();
+
+    const [afterDisputedThread] = await handle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, disputedThread.id));
+    expect(afterDisputedThread.status).toBe('disputed');
+    expect(afterDisputedThread.pauseReason).toBe('dispute');
+
+    const [afterAutoPausedThread] = await handle.db
+      .select()
+      .from(schema.arInboxThreads)
+      .where(eq(schema.arInboxThreads.id, autoPausedSnoozedThread.id));
+    expect(afterAutoPausedThread.status).toBe('snoozed');
+    expect(afterAutoPausedThread.snoozedUntil).toBe(futureSnoozeIso);
+    expect(afterAutoPausedThread.autoRemindersPaused).toBe(true);
+
+    const reminderSpy = vi
+      .spyOn(remindersEmailMod, 'sendReminderEmail')
+      .mockResolvedValue({ id: 'rem_unsnoozed_1', delivered: true });
+
+    const arResult = await runArAutomation(now);
+    expect(arResult.skipped).toBe(false);
+    expect(arResult.reminders.sent).toBe(1);
+    expect(reminderSpy).toHaveBeenCalledTimes(1);
+    expect(reminderSpy.mock.calls[0][0].invoiceNumber).toBe('INV-UNSNOOZE-OK');
   });
 });

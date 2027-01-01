@@ -798,6 +798,8 @@ export async function PUT(req: Request, context: RouteContext) {
         (encoded.invoiceValues.paymentTerms ?? '') !==
           (existing.invoice.paymentTerms ?? '') ||
         targetCurrency.trim().toUpperCase() !== existingCurrency.trim().toUpperCase() ||
+        (encoded.invoiceValues.currencySymbol ?? '') !==
+          (existing.invoice.currencySymbol ?? '') ||
         (encoded.invoiceValues.taxRateBps ?? 0) !== (existing.invoice.taxRateBps ?? 0) ||
         (encoded.invoiceValues.taxRatePpm ??
           (encoded.invoiceValues.taxRateBps ?? 0) * 100) !==
@@ -945,17 +947,37 @@ export async function PATCH(req: Request, context: RouteContext) {
             ? input.reminderSnoozedUntil.trim()
             : null;
 
+      const clearSnoozedArThreads = async (now: Date) => {
+        await tx
+          .update(schema.arInboxThreads)
+          .set({
+            status: 'resolved',
+            snoozedUntil: null,
+            pauseReason: null,
+            updatedAt: now,
+          })
+          .where(
+            scoped.whereOrg(
+              schema.arInboxThreads,
+              eq(schema.arInboxThreads.invoiceId, validId),
+              eq(schema.arInboxThreads.status, 'snoozed'),
+              eq(schema.arInboxThreads.autoRemindersPaused, false)
+            )
+          );
+      };
+
       // Pure reminder snooze update (no status/payment state transition)
       if (
         normalizedSnooze !== undefined &&
         input.status === undefined &&
         input.amountPaid === undefined
       ) {
+        const now = new Date();
         const [snoozedRow] = await tx
           .update(schema.invoices)
           .set({
             reminderSnoozedUntil: normalizedSnooze,
-            updatedAt: new Date(),
+            updatedAt: now,
           })
           .where(
             scoped.whereOrg(
@@ -968,6 +990,10 @@ export async function PATCH(req: Request, context: RouteContext) {
 
         if (!snoozedRow) {
           throw new ApiError(409, 'already_voided', 'This invoice can no longer be edited.');
+        }
+
+        if (normalizedSnooze === null) {
+          await clearSnoozedArThreads(now);
         }
 
         await writeAuditLog(
@@ -1182,6 +1208,10 @@ export async function PATCH(req: Request, context: RouteContext) {
 
       if (!row) {
         throw new ApiError(409, 'already_voided', 'This invoice can no longer be edited.');
+      }
+
+      if (normalizedSnooze === null) {
+        await clearSnoozedArThreads(new Date());
       }
 
       const nextStatus = row.status;
