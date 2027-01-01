@@ -15,6 +15,28 @@ import {
 } from './money';
 import { computeNetPayableMu, getActiveLateFeeAmountMu } from './payments';
 
+function safeAddMu(current: number, delta: number): number {
+  const sum = BigInt(Math.round(current || 0)) + BigInt(Math.round(delta || 0));
+  if (sum <= 0n) return 0;
+  if (sum >= BigInt(Number.MAX_SAFE_INTEGER)) return Number.MAX_SAFE_INTEGER;
+  return Number(sum);
+}
+
+function safeFromMinorUnits(minor: number, currencyCode: string): number {
+  if (!Number.isFinite(minor)) return 0;
+  if (minor >= Number.MAX_SAFE_INTEGER) {
+    return fromMinorUnits(Number.MAX_SAFE_INTEGER, currencyCode);
+  }
+  if (minor <= Number.MIN_SAFE_INTEGER) {
+    return fromMinorUnits(Number.MIN_SAFE_INTEGER, currencyCode);
+  }
+  const rounded = Math.round(minor);
+  return fromMinorUnits(
+    Number.isSafeInteger(rounded) ? rounded : Number.MAX_SAFE_INTEGER,
+    currencyCode
+  );
+}
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** IRS Form 1099-NEC reporting threshold for tax years beginning before 2026. */
@@ -509,7 +531,7 @@ export async function computeCraGstCliff(
     if (inv.status === 'Draft' && !includeDrafts) continue;
     countedInvIds.add(inv.id);
     const qKey = isoToCalendarQuarterKey(inv.issueDate);
-    accrualMuByQ.set(qKey, (accrualMuByQ.get(qKey) ?? 0) + Math.max(0, inv.grandTotalMu));
+    accrualMuByQ.set(qKey, safeAddMu(accrualMuByQ.get(qKey) ?? 0, Math.max(0, inv.grandTotalMu)));
     if (inv.grandTotalMu > 0) anyCadActivity = true;
   }
 
@@ -559,7 +581,7 @@ export async function computeCraGstCliff(
     const netMu = Math.max(0, p.amountMu - p.refundedMu);
     if (netMu <= 0) continue;
     const qKey = isoToCalendarQuarterKey(p.paidAt.toISOString().slice(0, 10));
-    cashMuByQ.set(qKey, (cashMuByQ.get(qKey) ?? 0) + netMu);
+    cashMuByQ.set(qKey, safeAddMu(cashMuByQ.get(qKey) ?? 0, netMu));
     anyCadActivity = true;
   }
 
@@ -571,7 +593,7 @@ export async function computeCraGstCliff(
     return {
       key: q.key,
       label: q.label,
-      revenueCad: fromMinorUnits(accrualMu + cashMu, 'CAD'),
+      revenueCad: safeFromMinorUnits(safeAddMu(accrualMu, cashMu), 'CAD'),
     };
   });
 
@@ -1317,7 +1339,7 @@ export async function buildWorkspaceTaxSummary(
       secondaryTaxMu = toMinorUnits(computed.secondaryTaxTotal ?? 0, cc);
     }
 
-    const totalTaxMu = inv.taxTotalMu + secondaryTaxMu;
+    const totalTaxMu = safeAddMu(inv.taxTotalMu, secondaryTaxMu);
     const isPaid = inv.status === 'Paid' || inv.balanceDueMu <= 0;
 
     bucket.invoiceCount += 1;
@@ -1327,23 +1349,23 @@ export async function buildWorkspaceTaxSummary(
       bucket.unpaidCount += 1;
     }
 
-    bucket.grossSalesMu += inv.grandTotalMu;
-    bucket.netSubtotalMu += netSubtotalMu;
-    bucket.primaryTaxCollectedMu += inv.taxTotalMu;
-    bucket.secondaryTaxCollectedMu += secondaryTaxMu;
-    bucket.withholdingTaxTotalMu += withholdingMu;
-    bucket.netPayableTotalMu += netPayableMu;
+    bucket.grossSalesMu = safeAddMu(bucket.grossSalesMu, inv.grandTotalMu);
+    bucket.netSubtotalMu = safeAddMu(bucket.netSubtotalMu, netSubtotalMu);
+    bucket.primaryTaxCollectedMu = safeAddMu(bucket.primaryTaxCollectedMu, inv.taxTotalMu);
+    bucket.secondaryTaxCollectedMu = safeAddMu(bucket.secondaryTaxCollectedMu, secondaryTaxMu);
+    bucket.withholdingTaxTotalMu = safeAddMu(bucket.withholdingTaxTotalMu, withholdingMu);
+    bucket.netPayableTotalMu = safeAddMu(bucket.netPayableTotalMu, netPayableMu);
 
     if (isReverseCharge) {
-      bucket.reverseChargeSalesMu += netSubtotalMu;
+      bucket.reverseChargeSalesMu = safeAddMu(bucket.reverseChargeSalesMu, netSubtotalMu);
     } else if (isSmallBizExempt) {
-      bucket.exemptSalesMu += netSubtotalMu;
+      bucket.exemptSalesMu = safeAddMu(bucket.exemptSalesMu, netSubtotalMu);
     } else {
       const taxableMu = Math.max(0, inv.taxableSubtotalMu);
-      bucket.taxableSalesMu += taxableMu;
+      bucket.taxableSalesMu = safeAddMu(bucket.taxableSalesMu, taxableMu);
       const nonTaxableMu = Math.max(0, netSubtotalMu - taxableMu);
       if (nonTaxableMu > 0) {
-        bucket.exemptSalesMu += nonTaxableMu;
+        bucket.exemptSalesMu = safeAddMu(bucket.exemptSalesMu, nonTaxableMu);
       }
     }
 
@@ -1371,32 +1393,36 @@ export async function buildWorkspaceTaxSummary(
       bucket.rates.set(rateKey, rateRow);
     }
     rateRow.invoiceCount += 1;
-    rateRow.taxableMu += isReverseCharge || isSmallBizExempt ? netSubtotalMu : inv.taxableSubtotalMu;
-    rateRow.taxMu += inv.taxTotalMu;
+    rateRow.taxableMu = safeAddMu(
+      rateRow.taxableMu,
+      isReverseCharge || isSmallBizExempt ? netSubtotalMu : inv.taxableSubtotalMu
+    );
+    rateRow.taxMu = safeAddMu(rateRow.taxMu, inv.taxTotalMu);
 
     // Quarter accrual bucketing by issueDate
     const qKey = resolveQuarterKey(inv.issueDate, quarterRanges, useCalendarMonthFallback);
     const qBucket = bucket.quarters.get(qKey);
     if (qBucket) {
       qBucket.invoiceCount += 1;
-      qBucket.billedNetMu += netSubtotalMu;
-      qBucket.billedGrossMu += inv.grandTotalMu;
-      qBucket.taxCollectedMu += totalTaxMu;
+      qBucket.billedNetMu = safeAddMu(qBucket.billedNetMu, netSubtotalMu);
+      qBucket.billedGrossMu = safeAddMu(qBucket.billedGrossMu, inv.grandTotalMu);
+      qBucket.taxCollectedMu = safeAddMu(qBucket.taxCollectedMu, totalTaxMu);
     }
 
     // Client accrual rollup
     const cBucket = ensureClient(bucket, inv.clientId, inv.clientSnapshot);
     cBucket.invoiceCount += 1;
     if (isPaid) cBucket.paidCount += 1;
-    cBucket.billedNetMu += netSubtotalMu;
-    cBucket.billedGrossMu += inv.grandTotalMu;
-    cBucket.taxCollectedMu += totalTaxMu;
+    cBucket.billedNetMu = safeAddMu(cBucket.billedNetMu, netSubtotalMu);
+    cBucket.billedGrossMu = safeAddMu(cBucket.billedGrossMu, inv.grandTotalMu);
+    cBucket.taxCollectedMu = safeAddMu(cBucket.taxCollectedMu, totalTaxMu);
   }
 
   for (const p of paymentRows) {
     const netMu = Math.max(0, p.amountMu - p.refundedMu);
     if (netMu <= 0) continue;
-    ensureCurrency(p.currencyCode).collectedCashMu += netMu;
+    const curBucket = ensureCurrency(p.currencyCode);
+    curBucket.collectedCashMu = safeAddMu(curBucket.collectedCashMu, netMu);
   }
 
   // Apply Cash-Basis payments (bucketed strictly by paidAt date!)
@@ -1412,14 +1438,14 @@ export async function buildWorkspaceTaxSummary(
       }
     }
     const bucket = ensureCurrency(p.currencyCode);
-    bucket.cashBasisCollectedMu += netMu;
+    bucket.cashBasisCollectedMu = safeAddMu(bucket.cashBasisCollectedMu, netMu);
     bucket.cashBasisPaymentCount += 1;
 
     const paidIso = p.paidAt.toISOString().slice(0, 10);
     const qKey = resolveQuarterKey(paidIso, quarterRanges, useCalendarMonthFallback);
     const qBucket = bucket.quarters.get(qKey);
     if (qBucket) {
-      qBucket.cashCollectedMu += netMu;
+      qBucket.cashCollectedMu = safeAddMu(qBucket.cashCollectedMu, netMu);
     }
 
     const meta = p.invoiceId ? invMetaById.get(p.invoiceId) : undefined;
@@ -1428,12 +1454,13 @@ export async function buildWorkspaceTaxSummary(
       meta?.clientId ?? null,
       meta?.clientSnapshot ?? { name: 'Unlinked Payment', address: '' }
     );
-    cBucket.cashCollectedMu += netMu;
+    cBucket.cashCollectedMu = safeAddMu(cBucket.cashCollectedMu, netMu);
   }
 
   for (const cn of creditRows) {
     if (cn.amountMu <= 0) continue;
-    ensureCurrency(cn.currencyCode).creditsAppliedMu += cn.amountMu;
+    const curBucket = ensureCurrency(cn.currencyCode);
+    curBucket.creditsAppliedMu = safeAddMu(curBucket.creditsAppliedMu, cn.amountMu);
   }
 
   const byCurrency: Record<string, CurrencyTaxSummary> = {};
@@ -1484,13 +1511,13 @@ export async function buildWorkspaceTaxSummary(
       agg = { totalMu: 0, byVendor: new Map() };
       outboundByCurrency.set(code, agg);
     }
-    agg.totalMu += netMu;
+    agg.totalMu = safeAddMu(agg.totalMu, netMu);
     const displayName = rawVendorName.trim() || 'Unnamed Contractor';
     const vendorKey = displayName.toLowerCase();
     const existingVendor = agg.byVendor.get(vendorKey);
     if (existingVendor) {
       existingVendor.paymentCount += 1;
-      existingVendor.totalPaidMu += netMu;
+      existingVendor.totalPaidMu = safeAddMu(existingVendor.totalPaidMu, netMu);
     } else {
       agg.byVendor.set(vendorKey, {
         vendorKey,
@@ -1658,7 +1685,7 @@ export async function buildWorkspaceTaxSummary(
             vendorName: v.vendorName,
             paymentCount: v.paymentCount,
             totalPaidMu: v.totalPaidMu,
-            totalPaid: fromMinorUnits(v.totalPaidMu, code),
+            totalPaid: safeFromMinorUnits(v.totalPaidMu, code),
             meets1099Threshold: code === 'USD' ? v.totalPaidMu >= threshold1099Mu : false,
           }))
       : [];
@@ -1673,9 +1700,9 @@ export async function buildWorkspaceTaxSummary(
         label: r.label,
         invoiceCount: r.invoiceCount,
         taxableMu: r.taxableMu,
-        taxable: fromMinorUnits(r.taxableMu, code),
+        taxable: safeFromMinorUnits(r.taxableMu, code),
         taxMu: r.taxMu,
-        tax: fromMinorUnits(r.taxMu, code),
+        tax: safeFromMinorUnits(r.taxMu, code),
       }));
 
     const quarterlyBreakdown: TaxQuarterBreakdownItem[] = quarterRanges.map((qr) => {
@@ -1687,13 +1714,13 @@ export async function buildWorkspaceTaxSummary(
         endDate: q.endDate,
         invoiceCount: q.invoiceCount,
         billedNetMu: q.billedNetMu,
-        billedNet: fromMinorUnits(q.billedNetMu, code),
+        billedNet: safeFromMinorUnits(q.billedNetMu, code),
         billedGrossMu: q.billedGrossMu,
-        billedGross: fromMinorUnits(q.billedGrossMu, code),
+        billedGross: safeFromMinorUnits(q.billedGrossMu, code),
         taxCollectedMu: q.taxCollectedMu,
-        taxCollected: fromMinorUnits(q.taxCollectedMu, code),
+        taxCollected: safeFromMinorUnits(q.taxCollectedMu, code),
         cashCollectedMu: q.cashCollectedMu,
-        cashCollected: fromMinorUnits(q.cashCollectedMu, code),
+        cashCollected: safeFromMinorUnits(q.cashCollectedMu, code),
       };
     });
 
@@ -1709,13 +1736,13 @@ export async function buildWorkspaceTaxSummary(
         invoiceCount: c.invoiceCount,
         paidCount: c.paidCount,
         billedNetMu: c.billedNetMu,
-        billedNet: fromMinorUnits(c.billedNetMu, code),
+        billedNet: safeFromMinorUnits(c.billedNetMu, code),
         billedGrossMu: c.billedGrossMu,
-        billedGross: fromMinorUnits(c.billedGrossMu, code),
+        billedGross: safeFromMinorUnits(c.billedGrossMu, code),
         taxCollectedMu: c.taxCollectedMu,
-        taxCollected: fromMinorUnits(c.taxCollectedMu, code),
+        taxCollected: safeFromMinorUnits(c.taxCollectedMu, code),
         cashCollectedMu: c.cashCollectedMu,
-        cashCollected: fromMinorUnits(c.cashCollectedMu, code),
+        cashCollected: safeFromMinorUnits(c.cashCollectedMu, code),
         meets1099Threshold: code === 'USD' ? c.cashCollectedMu >= threshold1099Mu : false,
       }));
 
@@ -1725,37 +1752,37 @@ export async function buildWorkspaceTaxSummary(
       paidCount: b.paidCount,
       unpaidCount: b.unpaidCount,
       grossSalesMu: b.grossSalesMu,
-      grossSales: fromMinorUnits(b.grossSalesMu, code),
+      grossSales: safeFromMinorUnits(b.grossSalesMu, code),
       netSubtotalMu: b.netSubtotalMu,
-      netSubtotal: fromMinorUnits(b.netSubtotalMu, code),
+      netSubtotal: safeFromMinorUnits(b.netSubtotalMu, code),
       taxableSalesMu: b.taxableSalesMu,
-      taxableSales: fromMinorUnits(b.taxableSalesMu, code),
+      taxableSales: safeFromMinorUnits(b.taxableSalesMu, code),
       exemptSalesMu: b.exemptSalesMu,
-      exemptSales: fromMinorUnits(b.exemptSalesMu, code),
+      exemptSales: safeFromMinorUnits(b.exemptSalesMu, code),
       reverseChargeSalesMu: b.reverseChargeSalesMu,
-      reverseChargeSales: fromMinorUnits(b.reverseChargeSalesMu, code),
+      reverseChargeSales: safeFromMinorUnits(b.reverseChargeSalesMu, code),
       primaryTaxCollectedMu: b.primaryTaxCollectedMu,
-      primaryTaxCollected: fromMinorUnits(b.primaryTaxCollectedMu, code),
+      primaryTaxCollected: safeFromMinorUnits(b.primaryTaxCollectedMu, code),
       secondaryTaxCollectedMu: b.secondaryTaxCollectedMu,
-      secondaryTaxCollected: fromMinorUnits(b.secondaryTaxCollectedMu, code),
+      secondaryTaxCollected: safeFromMinorUnits(b.secondaryTaxCollectedMu, code),
       withholdingTaxTotalMu: b.withholdingTaxTotalMu,
-      withholdingTaxTotal: fromMinorUnits(b.withholdingTaxTotalMu, code),
+      withholdingTaxTotal: safeFromMinorUnits(b.withholdingTaxTotalMu, code),
       netPayableTotalMu: b.netPayableTotalMu,
-      netPayableTotal: fromMinorUnits(b.netPayableTotalMu, code),
+      netPayableTotal: safeFromMinorUnits(b.netPayableTotalMu, code),
       collectedCashMu: b.collectedCashMu,
-      collectedCash: fromMinorUnits(b.collectedCashMu, code),
+      collectedCash: safeFromMinorUnits(b.collectedCashMu, code),
       cashBasisCollectedMu: b.cashBasisCollectedMu,
-      cashBasisCollected: fromMinorUnits(b.cashBasisCollectedMu, code),
+      cashBasisCollected: safeFromMinorUnits(b.cashBasisCollectedMu, code),
       cashBasisPaymentCount: b.cashBasisPaymentCount,
       creditsAppliedMu: b.creditsAppliedMu,
-      creditsApplied: fromMinorUnits(b.creditsAppliedMu, code),
+      creditsApplied: safeFromMinorUnits(b.creditsAppliedMu, code),
       rateBreakdown,
       quarterlyBreakdown,
       clientSummaries,
       threshold1099Usd,
       vendorOutbound1099Count,
       vendorOutboundTotalMu,
-      vendorOutboundTotal: fromMinorUnits(vendorOutboundTotalMu, code),
+      vendorOutboundTotal: safeFromMinorUnits(vendorOutboundTotalMu, code),
       vendorOutboundSummaries,
       ...(periodExpenseSummaryByCurrency[code]
         ? { expenseSummary: periodExpenseSummaryByCurrency[code] }

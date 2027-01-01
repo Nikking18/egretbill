@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, or } from 'drizzle-orm';
 import { getEntitlements } from '../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../lib/server/db';
@@ -37,6 +37,13 @@ export async function GET(req: Request) {
         'Simple Expense & Receipt Log requires a Pro or Business plan.'
       );
     }
+
+    await enforceRateLimit({
+      key: `expenses-read:${ctx.organization.id}`,
+      limit: 240,
+      windowSeconds: 60,
+      req,
+    });
 
     const { searchParams } = new URL(req.url);
     const category = searchParams.get('category')?.trim();
@@ -90,21 +97,13 @@ export async function GET(req: Request) {
       if (searchCond) conditions.push(searchCond);
     }
 
-    const [rows, clients, invRows, profileRows, distinctCurrencyRows] = await Promise.all([
+    const [rows, profileRows, distinctCurrencyRows] = await Promise.all([
       db
         .select()
         .from(schema.expenses)
         .where(and(...conditions))
         .orderBy(desc(schema.expenses.expenseDate), desc(schema.expenses.createdAt))
         .limit(500),
-      db
-        .select({ id: schema.clients.id, name: schema.clients.name })
-        .from(schema.clients)
-        .where(eq(schema.clients.organizationId, ctx.organization.id)),
-      db
-        .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
-        .from(schema.invoices)
-        .where(eq(schema.invoices.organizationId, ctx.organization.id)),
       db
         .select({ defaultCurrency: schema.businessProfiles.defaultCurrency })
         .from(schema.businessProfiles)
@@ -113,7 +112,42 @@ export async function GET(req: Request) {
       db
         .selectDistinct({ currencyCode: schema.expenses.currencyCode })
         .from(schema.expenses)
-        .where(eq(schema.expenses.organizationId, ctx.organization.id)),
+        .where(eq(schema.expenses.organizationId, ctx.organization.id))
+        .limit(200),
+    ]);
+
+    const referencedClientIds = Array.from(
+      new Set(rows.map((r) => r.clientId).filter((v): v is string => Boolean(v)))
+    );
+    const referencedInvoiceIds = Array.from(
+      new Set(rows.map((r) => r.rebilledInvoiceId).filter((v): v is string => Boolean(v)))
+    );
+
+    const [clients, invRows] = await Promise.all([
+      referencedClientIds.length > 0
+        ? db
+            .select({ id: schema.clients.id, name: schema.clients.name })
+            .from(schema.clients)
+            .where(
+              and(
+                eq(schema.clients.organizationId, ctx.organization.id),
+                inArray(schema.clients.id, referencedClientIds)
+              )
+            )
+            .limit(500)
+        : Promise.resolve([]),
+      referencedInvoiceIds.length > 0
+        ? db
+            .select({ id: schema.invoices.id, invoiceNumber: schema.invoices.invoiceNumber })
+            .from(schema.invoices)
+            .where(
+              and(
+                eq(schema.invoices.organizationId, ctx.organization.id),
+                inArray(schema.invoices.id, referencedInvoiceIds)
+              )
+            )
+            .limit(500)
+        : Promise.resolve([]),
     ]);
 
     const clientMap = new Map(clients.map((c) => [c.id, c.name]));
@@ -159,6 +193,13 @@ export async function POST(req: Request) {
         'Simple Expense & Receipt Log requires a Pro or Business plan.'
       );
     }
+
+    await enforceRateLimit({
+      key: `expenses-read:${ctx.organization.id}`,
+      limit: 240,
+      windowSeconds: 60,
+      req,
+    });
 
     await enforceRateLimit({
       key: `expenses-write:${ctx.organization.id}`,

@@ -3,6 +3,7 @@ import { getPaymentProvider } from '../../../../../lib/adapters/paymentProvider'
 import { loadPublicInvoiceByToken } from '../../../../../lib/server/delivery';
 import {
   ApiError,
+  assertSameOrigin,
   handleApiError,
   jsonNoStore,
   readRequestTextWithLimit,
@@ -22,6 +23,8 @@ const PublicCheckoutSchema = z.object({
 
 export async function POST(req: Request, context: RouteContext) {
   try {
+    assertSameOrigin(req);
+
     await enforceRateLimit({
       key: `pubchk:${ipRateLimitIdentifier(req)}`,
       limit: 30,

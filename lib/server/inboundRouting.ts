@@ -1,10 +1,19 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  stripSensitiveTaxIds,
+  type ExtractedInvoiceDraft,
+} from '../adapters/llmExtractionProvider';
 import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../entitlements';
 import { hasPermission, isOrgRole } from '../roles';
+import { parseSmartPasteText } from '../smartPasteParser';
 import { CURRENCIES } from '../types';
 import { writeAuditLog } from './audit';
-import { extractAndComputeDraft } from './autopilotExtractor';
+import {
+  buildDeterministicPreview,
+  extractAndComputeDraft,
+  resolveValidCurrencyCode,
+} from './autopilotExtractor';
 import { enqueueAutopilotJob, publishQueuedAutopilotJobToQStash } from './autopilotJobs';
 import type { AppDb, DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
@@ -15,6 +24,7 @@ import {
   normalizeSingleRecipientEmail,
   sanitizeInboundEmailHtml,
 } from './email';
+import { ApiError } from './http';
 import { quantityToMilli, toMinorUnits } from './money';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from './schemas';
 import { generatePublicToken } from './serializers';
@@ -22,6 +32,7 @@ import {
   CANCEL_BEFORE_SEND_DELAY_SECONDS,
   evaluateAutopilotGates,
 } from './trustDial';
+import { sanitizeErrorForLog } from './webhooks';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -478,60 +489,86 @@ export function extractSenderAuthStatus(
     return 'unknown';
   }
 
-  // Only inspect the final receiving MTA's topmost Authentication-Results entry (RFC 8601)
-  // while unfolding RFC 5322 continuation lines (`\r\n ` / `\r\n\t`) so folded headers work
-  // and sender-injected unindented or comma-joined headers cannot upgrade spf=none/neutral to 'pass'.
-  const topUnfolded = authResultsValues[0]
-    .split(/\r?\n(?![ \t])/)[0]
-    .replace(/\r?\n[ \t]+/g, ' ');
-  const topEntry = (splitTopLevelComma(topUnfolded)[0] ?? '').trim();
-  const sanitizedEntry = stripRfc8601CommentsAndQuotes(topEntry).toLowerCase();
-  const clauses = sanitizedEntry.split(';');
-
+  // Inspect ALL Authentication-Results header values and ALL top-level comma segments
+  // while unfolding RFC 5322 continuation lines (`\r\n ` / `\r\n\t`) and discarding
+  // any injected unindented newlines within a header value.
   const allowedAuthServIds = (process.env.INBOUND_AUTHSERV_ID ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  if (allowedAuthServIds.length > 0) {
-    const authServId = (clauses[0] ?? '').trim().split(/\s+/)[0] ?? '';
-    if (!authServId || !allowedAuthServIds.includes(authServId)) {
-      return 'unknown';
-    }
+
+  interface ParsedAuthEntry {
+    authServId: string;
+    hasFail: boolean;
+    passed: boolean;
   }
 
-  let hasFail = false;
-  let spfPass = false;
-  let dkimPass = false;
-  let dmarcPass = false;
+  const parsedEntries: ParsedAuthEntry[] = [];
+  for (const rawVal of authResultsValues) {
+    const unfolded = rawVal
+      .split(/\r?\n(?![ \t])/)[0]
+      .replace(/\r?\n[ \t]+/g, ' ');
+    for (const segment of splitTopLevelComma(unfolded)) {
+      const trimmedSegment = segment.trim();
+      if (!trimmedSegment) continue;
+      const sanitizedEntry = stripRfc8601CommentsAndQuotes(trimmedSegment).toLowerCase();
+      const clauses = sanitizedEntry.split(';');
+      const authServId = (clauses[0] ?? '').trim().split(/\s+/)[0] ?? '';
 
-  for (const clause of clauses.slice(1)) {
-    const tokens = clause.trim().split(/\s+/);
-    for (const token of tokens) {
-      const m = /^(spf|dkim|dmarc)=([a-z0-9_-]+)$/.exec(token);
-      if (!m) continue;
-      const method = m[1];
-      const result = m[2];
-      if (
-        result === 'fail' ||
-        result === 'softfail' ||
-        result === 'permerror' ||
-        result === 'temperror'
-      ) {
-        hasFail = true;
-      } else if (result === 'pass') {
-        if (method === 'spf') spfPass = true;
-        else if (method === 'dkim') dkimPass = true;
-        else if (method === 'dmarc') dmarcPass = true;
+      let hasFail = false;
+      let spfPass = false;
+      let dkimPass = false;
+      let dmarcPass = false;
+
+      for (const clause of clauses.slice(1)) {
+        const tokens = clause.trim().split(/\s+/);
+        for (const token of tokens) {
+          const m = /^(spf|dkim|dmarc)=([a-z0-9_-]+)$/.exec(token);
+          if (!m) continue;
+          const method = m[1];
+          const result = m[2];
+          if (
+            result === 'fail' ||
+            result === 'softfail' ||
+            result === 'permerror' ||
+            result === 'temperror'
+          ) {
+            hasFail = true;
+          } else if (result === 'pass') {
+            if (method === 'spf') spfPass = true;
+            else if (method === 'dkim') dkimPass = true;
+            else if (method === 'dmarc') dmarcPass = true;
+          }
+        }
       }
+
+      parsedEntries.push({
+        authServId,
+        hasFail,
+        // Fail closed unless DMARC explicitly passes alongside SPF or DKIM
+        passed: !hasFail && dmarcPass && (spfPass || dkimPass),
+      });
     }
   }
 
-  if (hasFail) return 'fail';
-
-  // Fail closed to 'unknown' unless DMARC explicitly passes alongside SPF or DKIM
-  if (dmarcPass && (spfPass || dkimPass)) {
-    return 'pass';
+  if (parsedEntries.length === 0) {
+    return 'unknown';
   }
+
+  if (allowedAuthServIds.length > 0) {
+    const matching = parsedEntries.filter(
+      (entry) => entry.authServId && allowedAuthServIds.includes(entry.authServId)
+    );
+    if (matching.length === 0) return 'unknown';
+    if (matching.some((entry) => entry.hasFail)) return 'fail';
+    if (matching.every((entry) => entry.passed)) return 'pass';
+    return 'unknown';
+  }
+
+  // When INBOUND_AUTHSERV_ID is unset, require ALL present entries to agree on pass
+  // and return 'fail' if ANY entry indicates failure.
+  if (parsedEntries.some((entry) => entry.hasFail)) return 'fail';
+  if (parsedEntries.every((entry) => entry.passed)) return 'pass';
   return 'unknown';
 }
 
@@ -618,6 +655,7 @@ export async function ensureOrgInboundSlug(
 
 export interface HandleArReplyResult {
   handled: boolean;
+  duplicate?: boolean;
   reason?: string;
   organizationId?: string;
   pausedInvoiceIds?: string[];
@@ -646,7 +684,7 @@ export async function handleArInboundEmailReply(
 ): Promise<HandleArReplyResult> {
   const now = params.now ?? new Date();
   const [org] = await db
-    .select({ id: schema.organization.id })
+    .select()
     .from(schema.organization)
     .where(eq(schema.organization.inboundAddressSlug, params.routing.slug))
     .limit(1);
@@ -655,15 +693,25 @@ export async function handleArInboundEmailReply(
     return { handled: false, reason: 'org_not_found' };
   }
 
+  if (!getEntitlements(getEffectivePlan(org, now)).autopilot) {
+    return {
+      handled: false,
+      reason: 'plan_required',
+      organizationId: org.id,
+    };
+  }
+
   const senderEmail = stripNullBytes(extractBareEmail(params.from || ''));
   const senderAuthStatus = extractSenderAuthStatus(params.headers);
   const subject = stripNullBytes(params.subject || '(no subject)')
     .replace(/[\r\n]+/g, ' ')
     .trim()
     .slice(0, 200) || '(no subject)';
-  const sanitizedText = stripNullBytes(
-    params.text?.trim() ||
-      (params.html ? stripHtmlToPlainText(params.html) : '')
+  const sanitizedText = stripSensitiveTaxIds(
+    stripNullBytes(
+      params.text?.trim() ||
+        (params.html ? stripHtmlToPlainText(params.html) : '')
+    )
   ).slice(0, 12_000);
 
   if (senderAuthStatus === 'fail') {
@@ -763,8 +811,30 @@ export async function handleArInboundEmailReply(
   const canAutoPause = senderAuthStatus === 'pass';
   const primaryInv = matched[0] ?? null;
   const pausedInvoiceIds = canAutoPause ? matched.map((inv) => inv.id) : [];
+  const providerMessageId = stripNullBytes(params.emailId || '').trim();
 
   const outcome = await db.transaction(async (tx) => {
+    await withOrgScope(org.id, tx).lockOrgForUpdate();
+
+    if (providerMessageId) {
+      const [existingMsg] = await tx
+        .select({
+          id: schema.arThreadMessages.id,
+          threadId: schema.arThreadMessages.threadId,
+        })
+        .from(schema.arThreadMessages)
+        .where(
+          and(
+            eq(schema.arThreadMessages.organizationId, org.id),
+            eq(schema.arThreadMessages.providerMessageId, providerMessageId)
+          )
+        )
+        .limit(1);
+      if (existingMsg) {
+        return { duplicate: true as const, threadId: existingMsg.threadId };
+      }
+    }
+
     if (pausedInvoiceIds.length > 0) {
       await tx
         .update(schema.invoices)
@@ -866,7 +936,7 @@ export async function handleArInboundEmailReply(
       threadId: thread.id,
       direction: 'inbound',
       channel: 'email',
-      providerMessageId: params.emailId,
+      providerMessageId: providerMessageId || params.emailId,
       fromAddress: senderEmail,
       sanitizedText,
       intentClassification: 'client_reply',
@@ -922,8 +992,19 @@ export async function handleArInboundEmailReply(
       createdAt: now,
     });
 
-    return { threadId: thread.id };
+    return { duplicate: false as const, threadId: thread.id };
   });
+
+  if (outcome.duplicate) {
+    return {
+      handled: true,
+      duplicate: true,
+      organizationId: org.id,
+      pausedInvoiceIds: [],
+      threadId: outcome.threadId,
+      senderAuthStatus,
+    };
+  }
 
   return {
     handled: true,
@@ -1001,15 +1082,25 @@ export async function handleBillInboundEmail(
     return { handled: false, reason: 'org_not_found' };
   }
 
+  if (!getEntitlements(getEffectivePlan(org, now)).autopilot) {
+    return {
+      handled: false,
+      reason: 'plan_required',
+      organizationId: org.id,
+    };
+  }
+
   const senderEmail = stripNullBytes(extractBareEmail(params.from || ''));
   const senderAuthStatus = extractSenderAuthStatus(params.headers);
   const subject = stripNullBytes(params.subject || 'Forwarded invoice draft')
     .replace(/[\r\n]+/g, ' ')
     .trim()
     .slice(0, 200) || 'Forwarded invoice draft';
-  const sanitizedText = stripNullBytes(
-    params.text?.trim() ||
-      (params.html ? stripHtmlToPlainText(params.html) : '')
+  const sanitizedText = stripSensitiveTaxIds(
+    stripNullBytes(
+      params.text?.trim() ||
+        (params.html ? stripHtmlToPlainText(params.html) : '')
+    )
   ).slice(0, 12_000);
 
   if (senderAuthStatus === 'fail') {
@@ -1061,18 +1152,35 @@ export async function handleBillInboundEmail(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   );
 
-  // Per-org daily cap (50/day)
-  const [dailyRow] = await db
-    .select({ total: count() })
-    .from(schema.inboundDrafts)
-    .where(
-      and(
-        eq(schema.inboundDrafts.organizationId, org.id),
-        eq(schema.inboundDrafts.sourceChannel, 'email'),
-        gte(schema.inboundDrafts.createdAt, startOfUtcDay)
-      )
-    );
-  if (Number(dailyRow?.total ?? 0) >= MAX_INBOUND_BILL_DRAFTS_PER_DAY) {
+  // Per-org daily cap (50/day), counting both created inbound drafts and ingest jobs
+  // so repeated 502/extraction failures cannot bypass the daily ceiling.
+  const [[dailyDraftRow], [dailyJobRow]] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(schema.inboundDrafts)
+      .where(
+        and(
+          eq(schema.inboundDrafts.organizationId, org.id),
+          eq(schema.inboundDrafts.sourceChannel, 'email'),
+          gte(schema.inboundDrafts.createdAt, startOfUtcDay)
+        )
+      ),
+    db
+      .select({ total: count() })
+      .from(schema.autopilotJobs)
+      .where(
+        and(
+          eq(schema.autopilotJobs.organizationId, org.id),
+          eq(schema.autopilotJobs.jobType, 'inbound_bill_ingest'),
+          gte(schema.autopilotJobs.createdAt, startOfUtcDay)
+        )
+      ),
+  ]);
+  const dailyInboundCount = Math.max(
+    Number(dailyDraftRow?.total ?? 0),
+    Number(dailyJobRow?.total ?? 0)
+  );
+  if (dailyInboundCount >= MAX_INBOUND_BILL_DRAFTS_PER_DAY) {
     return { handled: false, reason: 'daily_cap_reached', organizationId: org.id };
   }
 
@@ -1124,6 +1232,33 @@ export async function handleBillInboundEmail(
     return { handled: true, duplicate: true, organizationId: org.id };
   }
 
+  const [authorizedMember] = senderEmail
+    ? await db
+        .select({
+          memberId: schema.member.id,
+          role: schema.member.role,
+          userId: schema.user.id,
+          emailVerified: schema.user.emailVerified,
+        })
+        .from(schema.member)
+        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
+        .where(
+          and(
+            eq(schema.member.organizationId, org.id),
+            sql`lower(${schema.user.email}) = ${senderEmail}`
+          )
+        )
+        .limit(1)
+    : [];
+
+  const senderIsAuthorizedMember = Boolean(
+    authorizedMember &&
+      authorizedMember.emailVerified &&
+      isOrgRole(authorizedMember.role) &&
+      hasPermission(authorizedMember.role, 'invoice:write_draft') &&
+      hasPermission(authorizedMember.role, 'invoice:send')
+  );
+
   const [profile] = await db
     .select()
     .from(schema.businessProfiles)
@@ -1135,18 +1270,84 @@ export async function handleBillInboundEmail(
     )
     .limit(1);
 
+  const fallbackCurrency = profile?.defaultCurrency?.trim() || 'USD';
+  const fallbackTaxRate = profile ? profile.defaultTaxRateBps / 100 : 0;
+
   let preview: Awaited<ReturnType<typeof extractAndComputeDraft>>;
   try {
-    preview = await extractAndComputeDraft({
-      rawText: sanitizedText || subject,
-      subject,
-      fromAddress: senderEmail,
-      fallbackCurrency: profile?.defaultCurrency?.trim() || 'USD',
-      fallbackTaxRate: profile ? profile.defaultTaxRateBps / 100 : 0,
-      allowDeterministicFallback: true,
-    });
+    if (senderAuthStatus === 'pass' && senderIsAuthorizedMember) {
+      preview = await extractAndComputeDraft({
+        rawText: sanitizedText || subject,
+        subject,
+        fromAddress: senderEmail,
+        fallbackCurrency,
+        fallbackTaxRate,
+        allowDeterministicFallback: true,
+      });
+    } else {
+      // Never invoke external LLM APIs for unauthenticated or external non-member senders;
+      // parse locally with deterministic Smart Paste so drafts remain available for Co-Pilot review.
+      const sourceText = sanitizedText || subject;
+      const parsed = parseSmartPasteText(sourceText);
+      const statedMatch =
+        /\btotal\s*[:=]?\s*(?:CA\$|AU\$|NZ\$|C\$|A\$|JP¥|[A-Z]{3}|[$£€₹¥])?\s*([0-9]+(?:[.,][0-9]{3})*(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]{1,3})?)/i.exec(
+          sourceText
+        );
+      const rawEmail = parsed.clientEmail?.trim() ?? null;
+      const safeClientEmail =
+        rawEmail && !CONTROL_CHARS_RE.test(rawEmail) && SINGLE_EMAIL_RE.test(rawEmail)
+          ? rawEmail
+          : null;
+      const deterministicExtracted: ExtractedInvoiceDraft = {
+        clientName: parsed.clientName ?? null,
+        clientEmail: safeClientEmail,
+        clientCompany: null,
+        poNumber: parsed.poNumber ?? null,
+        currencyCode: resolveValidCurrencyCode(parsed.currencyCode, fallbackCurrency),
+        dueDate: null,
+        paymentTerms: parsed.paymentTerms ?? null,
+        taxRatePercent: parsed.taxRate ?? fallbackTaxRate ?? null,
+        notes: parsed.notes ?? null,
+        statedTotalRaw: statedMatch ? statedMatch[1] : null,
+        lineItems: parsed.lineItems.map((li) => ({
+          description: li.description,
+          quantity: li.quantity,
+          unitType: li.unitType || 'item',
+          unitPrice: li.unitPrice,
+          taxable: true,
+        })),
+        fieldConfidenceBps: {},
+        overallConfidenceBps: parsed.lineItems.length > 0 ? 4900 : 3000,
+        isChangeOrder: false,
+      };
+      preview = buildDeterministicPreview(deterministicExtracted, {
+        extractionMode: 'deterministic_fallback',
+        modelName: 'smart_paste_deterministic',
+        fallbackCurrency,
+        fallbackTaxRate,
+      });
+    }
   } catch (extractErr) {
-    // Release the queued ingest lock if extraction fails transiently so retries can proceed
+    if (extractErr instanceof ApiError && (extractErr.status === 400 || extractErr.status === 502)) {
+      // Non-transient validation/schema error: dead-letter the ingest job so Svix retries
+      // do not amplify LLM spend and the attempt remains counted in the 50/day cap.
+      await db
+        .update(schema.autopilotJobs)
+        .set({
+          status: 'dead_letter',
+          lastError: sanitizeErrorForLog(extractErr),
+          updatedAt: now,
+        })
+        .where(eq(schema.autopilotJobs.id, ingestEnq.job.id))
+        .catch(() => {});
+      return {
+        handled: false,
+        reason: 'extraction_failed',
+        organizationId: org.id,
+        senderAuthStatus,
+      };
+    }
+    // Release the queued ingest lock if extraction fails transiently (e.g. 503) so retries can proceed
     await db
       .delete(schema.autopilotJobs)
       .where(
@@ -1204,33 +1405,6 @@ export async function handleBillInboundEmail(
     .from(schema.autopilotPolicies)
     .where(eq(schema.autopilotPolicies.organizationId, org.id))
     .limit(1);
-
-  const [authorizedMember] = senderEmail
-    ? await db
-        .select({
-          memberId: schema.member.id,
-          role: schema.member.role,
-          userId: schema.user.id,
-          emailVerified: schema.user.emailVerified,
-        })
-        .from(schema.member)
-        .innerJoin(schema.user, eq(schema.member.userId, schema.user.id))
-        .where(
-          and(
-            eq(schema.member.organizationId, org.id),
-            sql`lower(${schema.user.email}) = ${senderEmail}`
-          )
-        )
-        .limit(1)
-    : [];
-
-  const senderIsAuthorizedMember = Boolean(
-    authorizedMember &&
-      authorizedMember.emailVerified &&
-      isOrgRole(authorizedMember.role) &&
-      hasPermission(authorizedMember.role, 'invoice:write_draft') &&
-      hasPermission(authorizedMember.role, 'invoice:send')
-  );
 
   const recipientEmail = (preview.extracted.clientEmail || '').trim().toLowerCase();
   const hasValidRecipientEmail =
@@ -1290,6 +1464,7 @@ export async function handleBillInboundEmail(
       validEntityFk: preview.lineItems.length > 0 && preview.grandTotalMu > 0,
       draftText: combinedDraftText,
       recipientEmail,
+      recipientMatchedSavedClient: Boolean(savedClient),
       triggeredByEmail: true,
       senderAuthStatus,
       amountMu: preview.grandTotalMu,
@@ -1310,7 +1485,7 @@ export async function handleBillInboundEmail(
       }
     }
 
-    if (gate.allowed && senderIsAuthorizedMember && authorizedMember) {
+    if (gate.allowed && Boolean(savedClient) && senderIsAuthorizedMember && authorizedMember) {
       const origin = (
         params.appOrigin ||
         process.env.NEXT_PUBLIC_APP_URL ||

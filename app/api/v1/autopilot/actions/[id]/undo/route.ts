@@ -1,7 +1,8 @@
-import { and, desc, eq, gt, gte, inArray, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, ne, or } from 'drizzle-orm';
 import { utcIsoDate } from '../../../../../../../lib/server/arAutomation';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { getDb, type DbOrTx } from '../../../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../../../lib/server/db/schema';
 import {
   ApiError,
@@ -88,6 +89,7 @@ export async function POST(
     const now = new Date();
 
     const txResult = await db.transaction(async (tx) => {
+      await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
       const [action] = await tx
         .select()
         .from(schema.agentActions)
@@ -389,16 +391,25 @@ export async function POST(
         undoPayload.resumeInvoiceIds.length > 0
       ) {
         assertPermission(ctx, 'invoice:send');
-        if (undoPayload.threadId) {
+        const threadId =
+          typeof undoPayload.threadId === 'string' && isUuid(undoPayload.threadId)
+            ? undoPayload.threadId
+            : null;
+        if (threadId) {
           const [thread] = await tx
-            .select({ status: schema.arInboxThreads.status })
+            .select({
+              id: schema.arInboxThreads.id,
+              status: schema.arInboxThreads.status,
+              lastMessageAt: schema.arInboxThreads.lastMessageAt,
+            })
             .from(schema.arInboxThreads)
             .where(
               and(
                 eq(schema.arInboxThreads.organizationId, ctx.organization.id),
-                eq(schema.arInboxThreads.id, undoPayload.threadId)
+                eq(schema.arInboxThreads.id, threadId)
               )
             )
+            .for('update')
             .limit(1);
           if (thread?.status === 'disputed') {
             return {
@@ -412,6 +423,60 @@ export async function POST(
               qstashMessageIdToCancel: null,
             };
           }
+          if (thread) {
+            const [newerPauseAction] = await tx
+              .select({ id: schema.agentActions.id })
+              .from(schema.agentActions)
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(schema.agentActions.entityType, 'ar_inbox_thread'),
+                  eq(schema.agentActions.entityId, thread.id),
+                  inArray(schema.agentActions.actionType, [
+                    'ar.auto_pause_on_reply',
+                    'ar.payment_sent_snooze',
+                    'ar.client_hub_snooze',
+                  ]),
+                  eq(schema.agentActions.status, 'executed'),
+                  gt(schema.agentActions.createdAt, action.createdAt)
+                )
+              )
+              .limit(1);
+
+            const hasNewerClientActivity =
+              (thread.lastMessageAt !== null &&
+                thread.lastMessageAt.getTime() > action.createdAt.getTime()) ||
+              Boolean(newerPauseAction);
+
+            if (hasNewerClientActivity) {
+              return {
+                payload: {
+                  undone: false,
+                  irreversible: false,
+                  autoPausedRule: false,
+                  message:
+                    'A newer client message or pause is active on this thread. Resolve it from AR Inbox.',
+                },
+                qstashMessageIdToCancel: null,
+              };
+            }
+
+            await tx
+              .update(schema.arInboxThreads)
+              .set({
+                status: 'resolved',
+                snoozedUntil: null,
+                autoRemindersPaused: false,
+                pauseReason: null,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                  eq(schema.arInboxThreads.id, thread.id)
+                )
+              );
+          }
         }
 
         const autoPausedRule = await applyLearnedRuleUndoInTx(
@@ -421,26 +486,95 @@ export async function POST(
           now
         );
 
-        await tx
-          .update(schema.invoices)
-          .set({ reminderEnabled: true, updatedAt: now })
-          .where(
-            and(
-              eq(schema.invoices.organizationId, ctx.organization.id),
-              inArray(schema.invoices.id, undoPayload.resumeInvoiceIds)
+        const candidateIds = Array.from(
+          new Set(
+            undoPayload.resumeInvoiceIds.filter(
+              (invId): invId is string => typeof invId === 'string' && isUuid(invId)
             )
+          )
+        );
+
+        let resumedCount = 0;
+        if (candidateIds.length > 0) {
+          const todayIso = utcIsoDate(now);
+          const [coveringThreads, otherPauseActions] = await Promise.all([
+            tx
+              .select({ invoiceId: schema.arInboxThreads.invoiceId })
+              .from(schema.arInboxThreads)
+              .where(
+                and(
+                  eq(schema.arInboxThreads.organizationId, ctx.organization.id),
+                  inArray(schema.arInboxThreads.invoiceId, candidateIds),
+                  ...(threadId ? [ne(schema.arInboxThreads.id, threadId)] : []),
+                  or(
+                    inArray(schema.arInboxThreads.status, ['open', 'disputed']),
+                    and(
+                      eq(schema.arInboxThreads.status, 'snoozed'),
+                      gte(schema.arInboxThreads.snoozedUntil, todayIso)
+                    ),
+                    and(
+                      ne(schema.arInboxThreads.status, 'resolved'),
+                      ne(schema.arInboxThreads.status, 'ignored'),
+                      eq(schema.arInboxThreads.autoRemindersPaused, true)
+                    )
+                  )
+                )
+              ),
+            tx
+              .select({
+                id: schema.agentActions.id,
+                undoPayloadJson: schema.agentActions.undoPayloadJson,
+              })
+              .from(schema.agentActions)
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  ne(schema.agentActions.id, action.id),
+                  eq(schema.agentActions.status, 'executed'),
+                  inArray(schema.agentActions.actionType, [
+                    'ar.auto_pause_on_reply',
+                    'ar.payment_sent_snooze',
+                    'ar.client_hub_snooze',
+                  ])
+                )
+              ),
+          ]);
+          const coveredIds = new Set(
+            coveringThreads
+              .map((t) => t.invoiceId)
+              .filter((invId): invId is string => typeof invId === 'string')
           );
-        if (undoPayload.threadId) {
-          await tx
-            .update(schema.arInboxThreads)
-            .set({ autoRemindersPaused: false, pauseReason: null, updatedAt: now })
-            .where(
-              and(
-                eq(schema.arInboxThreads.organizationId, ctx.organization.id),
-                eq(schema.arInboxThreads.id, undoPayload.threadId)
+          for (const otherAct of otherPauseActions) {
+            const otherIds = (
+              otherAct.undoPayloadJson as { resumeInvoiceIds?: unknown } | null
+            )?.resumeInvoiceIds;
+            if (Array.isArray(otherIds)) {
+              for (const rawId of otherIds) {
+                if (typeof rawId === 'string' && isUuid(rawId)) {
+                  coveredIds.add(rawId);
+                }
+              }
+            }
+          }
+          const resumableIds = candidateIds.filter((invId) => !coveredIds.has(invId));
+          if (resumableIds.length > 0) {
+            const updatedInvoices = await tx
+              .update(schema.invoices)
+              .set({ reminderEnabled: true, updatedAt: now })
+              .where(
+                and(
+                  eq(schema.invoices.organizationId, ctx.organization.id),
+                  inArray(schema.invoices.id, resumableIds),
+                  isNull(schema.invoices.voidedAt),
+                  ne(schema.invoices.status, 'Paid'),
+                  ne(schema.invoices.status, 'Cancelled')
+                )
               )
-            );
+              .returning({ id: schema.invoices.id });
+            resumedCount = updatedInvoices.length;
+          }
         }
+
         await tx
           .update(schema.agentActions)
           .set({ status: 'undone' })
@@ -461,7 +595,8 @@ export async function POST(
             entityId: action.id,
             diff: {
               actionType: action.actionType,
-              resumedCount: undoPayload.resumeInvoiceIds.length,
+              threadId,
+              resumedCount,
               autoPausedRule,
             },
             req,
@@ -474,7 +609,7 @@ export async function POST(
             undone: true,
             irreversible: false,
             autoPausedRule,
-            message: `Resumed automated reminders on ${undoPayload.resumeInvoiceIds.length} invoice(s).`,
+            message: `Resumed automated reminders on ${resumedCount} invoice(s).`,
           },
           qstashMessageIdToCancel: null,
         };

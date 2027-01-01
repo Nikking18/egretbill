@@ -4,6 +4,7 @@ import { getEffectivePlan, getEntitlements } from '../entitlements';
 import { renderPaymentReceiptPdf } from '../pdf/ReceiptDocument';
 import { sanitizeErrorForLog } from './arAutomation';
 import { getDb, type AppDb } from './db';
+import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
 import { countEmailsSentToday, getDailyEmailLimit } from './delivery';
 import { normalizeSingleRecipientEmail, sendPaymentReceiptEmail } from './email';
@@ -156,16 +157,6 @@ export async function dispatchPaymentReceiptEmail(
     };
   }
 
-  const dailyLimit = getDailyEmailLimit(org.createdAt, now);
-  const sentToday = await countEmailsSentToday(org.id, now, db);
-  if (sentToday >= dailyLimit) {
-    return {
-      receiptSent: false,
-      receiptSkippedReason: 'daily_send_limit',
-      payment,
-    };
-  }
-
   try {
     await enforceRateLimit({
       key: `receipt-email:${org.id}`,
@@ -185,51 +176,137 @@ export async function dispatchPaymentReceiptEmail(
   }
 
   const dedupeKey = `pay_receipt:${payment.id}`;
-  const [insertedNotif] = await db
-    .insert(schema.notifications)
-    .values({
-      organizationId: org.id,
-      invoiceId: invoice.id,
-      channel: 'email',
-      eventType: 'payment.receipt',
-      recipient: clientEmail,
-      status: 'queued',
-      dedupeKey,
-      attempts: 1,
-      scheduledFor: now,
-      createdAt: now,
-    })
-    .onConflictDoNothing({ target: schema.notifications.dedupeKey })
-    .returning();
+  const methodLabel = formatPaymentMethodLabel(payment.method);
 
-  let claimedNotif = insertedNotif;
-  if (!claimedNotif) {
-    // Allow reclaiming only if a prior attempt ended in 'failed' and receipt was never sent
-    const [reclaimed] = await db
-      .update(schema.notifications)
-      .set({
-        status: 'queued',
-        attempts: sql`${schema.notifications.attempts} + 1`,
-        lastError: null,
-        scheduledFor: now,
-      })
+  // Atomically lock workspace FOR UPDATE, verify plan/pause/daily warm-up cap,
+  // claim notification dedupe key, and reserve the invoiceDeliveries slot BEFORE sending.
+  const reservation = await db.transaction(async (tx) => {
+    const scoped = withOrgScope(org.id, tx);
+    const lockedOrg = await scoped.lockOrgForUpdate();
+    if (!lockedOrg) {
+      return { kind: 'blocked' as const, reason: 'missing_record' };
+    }
+    if (lockedOrg.emailSendingPaused || org.emailSendingPaused) {
+      return { kind: 'blocked' as const, reason: 'sending_paused' };
+    }
+    if (!getEntitlements(getEffectivePlan(lockedOrg, now)).email) {
+      return { kind: 'blocked' as const, reason: 'plan_required' };
+    }
+
+    const [freshPayment] = await tx
+      .select({ receiptSentAt: schema.payments.receiptSentAt, status: schema.payments.status })
+      .from(schema.payments)
       .where(
         and(
-          eq(schema.notifications.dedupeKey, dedupeKey),
-          eq(schema.notifications.status, 'failed')
+          eq(schema.payments.organizationId, org.id),
+          eq(schema.payments.id, payment.id)
         )
       )
+      .limit(1);
+    if (!freshPayment || freshPayment.status !== 'succeeded') {
+      return { kind: 'blocked' as const, reason: 'payment_not_succeeded' };
+    }
+    if (freshPayment.receiptSentAt) {
+      return { kind: 'blocked' as const, reason: 'already_sent' };
+    }
+
+    const dailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
+    const sentToday = await countEmailsSentToday(org.id, now, tx);
+    if (sentToday >= dailyLimit) {
+      return { kind: 'blocked' as const, reason: 'daily_send_limit' };
+    }
+
+    const [insertedNotif] = await tx
+      .insert(schema.notifications)
+      .values({
+        organizationId: org.id,
+        invoiceId: invoice.id,
+        channel: 'email',
+        eventType: 'payment.receipt',
+        recipient: clientEmail,
+        status: 'queued',
+        dedupeKey,
+        attempts: 1,
+        scheduledFor: now,
+        createdAt: now,
+      })
+      .onConflictDoNothing({ target: schema.notifications.dedupeKey })
       .returning();
 
-    if (!reclaimed) {
-      return {
-        receiptSent: false,
-        receiptSkippedReason: 'already_claimed',
-        payment,
-      };
+    let claimedNotif = insertedNotif;
+    if (!claimedNotif) {
+      // Allow reclaiming only if a prior attempt ended in 'failed' and receipt was never sent
+      const [reclaimed] = await tx
+        .update(schema.notifications)
+        .set({
+          status: 'queued',
+          attempts: sql`${schema.notifications.attempts} + 1`,
+          lastError: null,
+          scheduledFor: now,
+        })
+        .where(
+          and(
+            eq(schema.notifications.dedupeKey, dedupeKey),
+            eq(schema.notifications.status, 'failed')
+          )
+        )
+        .returning();
+
+      if (!reclaimed) {
+        return { kind: 'blocked' as const, reason: 'already_claimed' };
+      }
+      claimedNotif = reclaimed;
     }
-    claimedNotif = reclaimed;
+
+    const [reservedDelivery] = await tx
+      .insert(schema.invoiceDeliveries)
+      .values({
+        organizationId: org.id,
+        invoiceId: invoice.id,
+        channel: 'email',
+        recipient: clientEmail,
+        providerMessageId: null,
+        status: 'sent',
+        note: `Payment receipt (${methodLabel})`,
+        createdByUserId: input.actorUserId ?? null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
+    return {
+      kind: 'reserved' as const,
+      claimedNotif,
+      reservedDelivery,
+    };
+  });
+
+  if (reservation.kind === 'blocked') {
+    return {
+      receiptSent: false,
+      receiptSkippedReason: reservation.reason,
+      payment,
+    };
   }
+
+  const { claimedNotif, reservedDelivery } = reservation;
+
+  const refundReservedDelivery = async () => {
+    await db
+      .delete(schema.invoiceDeliveries)
+      .where(
+        and(
+          eq(schema.invoiceDeliveries.organizationId, org.id),
+          eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+        )
+      )
+      .catch((cleanupErr) => {
+        console.error(
+          '[receipts] failed to refund reserved delivery row:',
+          sanitizeErrorForLog(cleanupErr)
+        );
+      });
+  };
 
   const profile =
     input.profile !== undefined
@@ -271,7 +348,6 @@ export async function dispatchPaymentReceiptEmail(
     symbol
   );
   const paidAtFormatted = payment.paidAt.toISOString().slice(0, 10);
-  const methodLabel = formatPaymentMethodLabel(payment.method);
 
   let pdfBuffer: Buffer | undefined;
   let pdfFilename: string | undefined;
@@ -292,11 +368,15 @@ export async function dispatchPaymentReceiptEmail(
     });
     pdfFilename = safeReceiptFilename(invoice.invoiceNumber);
   } catch (pdfErr) {
-    console.warn('[receipts] PDF generation failed, falling back to HTML receipt:', pdfErr);
+    console.warn(
+      '[receipts] PDF generation failed, falling back to HTML receipt:',
+      sanitizeErrorForLog(pdfErr)
+    );
   }
 
+  let emailRes: Awaited<ReturnType<typeof sendPaymentReceiptEmail>>;
   try {
-    const emailRes = await sendPaymentReceiptEmail({
+    emailRes = await sendPaymentReceiptEmail({
       to: clientEmail,
       replyTo,
       businessName,
@@ -309,67 +389,78 @@ export async function dispatchPaymentReceiptEmail(
       hostedUrl,
       ...(pdfFilename && pdfBuffer ? { pdfFilename, pdfBuffer } : {}),
     });
-
-    if (emailRes.delivered) {
-      const sentAt = new Date();
-      await db
-        .update(schema.notifications)
-        .set({ status: 'sent', sentAt, lastError: null })
-        .where(eq(schema.notifications.id, claimedNotif.id));
-
-      await db.insert(schema.invoiceDeliveries).values({
-        organizationId: org.id,
-        invoiceId: invoice.id,
-        channel: 'email',
-        recipient: clientEmail,
-        providerMessageId: emailRes.id,
-        status: 'sent',
-        note: `Payment receipt (${methodLabel})`,
-        createdByUserId: input.actorUserId ?? null,
-        createdAt: sentAt,
-        updatedAt: sentAt,
-      });
-
-      const [updatedPayment] = await db
-        .update(schema.payments)
-        .set({ receiptSentAt: sentAt, updatedAt: sentAt })
-        .where(
-          and(
-            eq(schema.payments.organizationId, org.id),
-            eq(schema.payments.id, payment.id)
-          )
-        )
-        .returning();
-
-      return {
-        receiptSent: true,
-        receiptSkippedReason: null,
-        payment: updatedPayment ?? payment,
-      };
-    }
-
-    await db
-      .update(schema.notifications)
-      .set({ status: 'failed', lastError: 'provider_skipped' })
-      .where(eq(schema.notifications.id, claimedNotif.id));
-
-    return {
-      receiptSent: false,
-      receiptSkippedReason: 'provider_skipped',
-      payment,
-    };
   } catch (emailErr) {
+    await refundReservedDelivery();
     await db
       .update(schema.notifications)
       .set({ status: 'failed', lastError: sanitizeErrorForLog(emailErr) })
       .where(eq(schema.notifications.id, claimedNotif.id))
       .catch(() => {});
 
-    console.error('[payments] receipt email failed after commit:', emailErr);
+    console.error(
+      '[payments] receipt email failed after commit:',
+      sanitizeErrorForLog(emailErr)
+    );
     return {
       receiptSent: false,
       receiptSkippedReason: 'send_failed',
       payment,
     };
   }
+
+  if (!emailRes.delivered) {
+    await refundReservedDelivery();
+    await db
+      .update(schema.notifications)
+      .set({ status: 'failed', lastError: 'provider_skipped' })
+      .where(eq(schema.notifications.id, claimedNotif.id))
+      .catch(() => {});
+
+    return {
+      receiptSent: false,
+      receiptSkippedReason: 'provider_skipped',
+      payment,
+    };
+  }
+
+  const sentAt = new Date();
+  const updatedPayment = await db.transaction(async (tx) => {
+    await tx
+      .update(schema.notifications)
+      .set({ status: 'sent', sentAt, lastError: null })
+      .where(eq(schema.notifications.id, claimedNotif.id));
+
+    await tx
+      .update(schema.invoiceDeliveries)
+      .set({
+        providerMessageId: emailRes.id,
+        status: 'sent',
+        updatedAt: sentAt,
+      })
+      .where(
+        and(
+          eq(schema.invoiceDeliveries.organizationId, org.id),
+          eq(schema.invoiceDeliveries.id, reservedDelivery.id)
+        )
+      );
+
+    const [updated] = await tx
+      .update(schema.payments)
+      .set({ receiptSentAt: sentAt, updatedAt: sentAt })
+      .where(
+        and(
+          eq(schema.payments.organizationId, org.id),
+          eq(schema.payments.id, payment.id)
+        )
+      )
+      .returning();
+
+    return updated;
+  });
+
+  return {
+    receiptSent: true,
+    receiptSkippedReason: null,
+    payment: updatedPayment ?? payment,
+  };
 }

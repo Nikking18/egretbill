@@ -134,6 +134,7 @@ export async function POST(req: Request) {
   const allowUnsignedTest =
     rawSecret === undefined &&
     process.env.NODE_ENV === 'test' &&
+    process.env.VITEST === 'true' &&
     !process.env.VERCEL_ENV &&
     process.env.REQUIRE_WEBHOOK_SIGNATURE_IN_TESTS !== 'true';
 
@@ -257,7 +258,9 @@ export async function POST(req: Request) {
           'failed',
           { lastError: msg, processedAt: now },
           db
-        );
+        ).catch((finErr) => {
+          console.error('[resend-inbound][ar] finalize failed:', sanitizeErrorForLog(finErr));
+        });
         return jsonNoStore({ error: 'ar_reply_failed' }, 500);
       }
     }
@@ -326,7 +329,9 @@ export async function POST(req: Request) {
           'failed',
           { lastError: msg, processedAt: now },
           db
-        );
+        ).catch((finErr) => {
+          console.error('[resend-inbound][bill] finalize failed:', sanitizeErrorForLog(finErr));
+        });
         return jsonNoStore({ error: 'bill_inbound_failed' }, 500);
       }
     }
@@ -357,7 +362,9 @@ export async function POST(req: Request) {
         'failed',
         { lastError: msg, processedAt: now },
         db
-      );
+      ).catch((finErr) => {
+        console.error('[resend-inbound] finalize failed:', sanitizeErrorForLog(finErr));
+      });
       // Return 500 so Resend/Svix retries delivery and durable claim allows reclaim on 'failed'.
       return jsonNoStore({ error: 'forward_failed' }, 500);
     }
@@ -499,7 +506,9 @@ export async function POST(req: Request) {
       'failed',
       { lastError: msg, processedAt: now },
       db
-    );
+    ).catch((finErr) => {
+      console.error('[resend-webhook] finalize failed:', sanitizeErrorForLog(finErr));
+    });
     return jsonNoStore({ error: 'webhook_processing_error' }, 500);
   }
 }

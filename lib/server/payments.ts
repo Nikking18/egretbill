@@ -40,6 +40,18 @@ export function getActiveLateFeeAmountMu(
   return Math.max(0, Math.round(snap.lateFeeAmountMu ?? 0));
 }
 
+export function scaleRoundedMu(a: number, b: number, denom: number): number {
+  const safeA = Math.max(0, Math.round(a || 0));
+  const safeB = Math.max(0, Math.round(b || 0));
+  const safeDenom = Math.max(1, Math.round(denom || 1));
+  const scaled =
+    (BigInt(safeA) * BigInt(safeB) + BigInt(Math.floor(safeDenom / 2))) /
+    BigInt(safeDenom);
+  return scaled > BigInt(Number.MAX_SAFE_INTEGER)
+    ? Number.MAX_SAFE_INTEGER
+    : Number(scaled);
+}
+
 export function computeNetPayableMu(
   grandTotalMu: number,
   withholdingRateBps = 0,
@@ -50,7 +62,7 @@ export function computeNetPayableMu(
   const safeBase = safeGrand - safeFee;
   const safeBps = Math.min(10_000, Math.max(0, Math.round(withholdingRateBps || 0)));
   const withholdingMu =
-    safeBps === 0 ? 0 : Math.round((safeBase * safeBps) / 10_000);
+    safeBps === 0 ? 0 : scaleRoundedMu(safeBase, safeBps, 10_000);
   return Math.max(0, safeGrand - withholdingMu);
 }
 

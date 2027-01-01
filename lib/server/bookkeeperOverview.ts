@@ -3,6 +3,7 @@ import { getEffectivePlan } from '../entitlements';
 import type { DbOrTx } from './db';
 import * as schema from './db/schema';
 import { toMinorUnits } from './money';
+import { isMemberSeatActive } from './session';
 import {
   computeCraGstCliff,
   getIrs1099NecThresholdUsd,
@@ -74,20 +75,29 @@ export async function buildBookkeeperOverview(
   const yearEndIso = `${year}-12-31`;
   const craLookbackStartIso = `${year - 1}-04-01`;
 
-  const memberOrgs = await db
+  const rawMemberOrgs = await db
     .select({
+      memberId: schema.member.id,
       id: schema.organization.id,
       name: schema.organization.name,
       plan: schema.organization.plan,
       subscriptionStatus: schema.organization.subscriptionStatus,
       trialEndsAt: schema.organization.trialEndsAt,
       gracePeriodEndsAt: schema.organization.gracePeriodEndsAt,
+      seatsPurchased: schema.organization.seatsPurchased,
       role: schema.member.role,
     })
     .from(schema.member)
     .innerJoin(schema.organization, eq(schema.member.organizationId, schema.organization.id))
     .where(eq(schema.member.userId, params.userId))
     .orderBy(asc(schema.organization.name));
+
+  const activeSeatFlags = await Promise.all(
+    rawMemberOrgs.map((org) =>
+      isMemberSeatActive(db, org, org.memberId, org.role, now)
+    )
+  );
+  const memberOrgs = rawMemberOrgs.filter((_, idx) => activeSeatFlags[idx]);
 
   if (memberOrgs.length === 0) {
     return {

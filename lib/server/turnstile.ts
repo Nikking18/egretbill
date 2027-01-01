@@ -1,3 +1,5 @@
+import { sanitizeErrorForLog } from './http';
+
 const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const EXPECTED_ACTION = 'guest_pdf';
 const MAX_TOKEN_LENGTH = 2048;
@@ -173,7 +175,7 @@ export async function verifyTurnstile(
 
     return true;
   } catch (err) {
-    console.error('[turnstile] verification request failed:', err);
+    console.error('[turnstile] verification request failed:', sanitizeErrorForLog(err));
     return false;
   }
 }

@@ -2,7 +2,11 @@ import { waitUntil } from '@vercel/functions';
 import { NextResponse } from 'next/server';
 import type { BusinessProfile, Invoice } from '../../../lib/types';
 import { getEntitlements } from '../../../lib/entitlements';
-import { renderInvoicePdf, policyFor } from '../../../lib/pdf/render';
+import {
+  PdfRenderTimeoutError,
+  policyFor,
+  renderInvoicePdf,
+} from '../../../lib/pdf/render';
 import {
   ApiError,
   assertSameOrigin,
@@ -79,6 +83,15 @@ export async function POST(req: Request) {
         windowSeconds: 60,
         req,
       });
+    } else {
+      // Prevent read-only VIEWER/APPROVERs and rate-limited orgs from forcing body buffering/JSON.parse
+      assertPermission(ctx, 'invoice:write_draft');
+      await enforceRateLimit({
+        key: `pdf:org:${ctx.organization.id}`,
+        limit: AUTH_PDF_BURST_LIMIT,
+        windowSeconds: AUTH_PDF_BURST_WINDOW_SECONDS,
+        req,
+      });
     }
 
     const raw = await readRequestTextWithLimit(
@@ -100,14 +113,16 @@ export async function POST(req: Request) {
       );
     }
 
-    // For unauthenticated Guest callers, verify Turnstile BEFORE running full Zod/2.9MB logo regex validation.
+    // For unauthenticated Guest callers, verify Turnstile BEFORE running full Zod validation.
     if (!ctx) {
       const rawObj =
         rawJson && typeof rawJson === 'object' && !Array.isArray(rawJson)
           ? (rawJson as Record<string, unknown>)
           : null;
-      const turnstileToken =
+      const bodyToken =
         typeof rawObj?.turnstileToken === 'string' ? rawObj.turnstileToken : undefined;
+      const headerToken = req.headers.get('x-turnstile-token') || undefined;
+      const turnstileToken = bodyToken ?? headerToken;
       const human = await verifyTurnstile(turnstileToken, guestIp!);
       if (!human) {
         return json(
@@ -197,7 +212,9 @@ export async function POST(req: Request) {
         const pdf = await renderInvoicePdf(guestPdfInvoice, profile, policyFor('guest'));
         return pdfResponse(pdf, invoice.invoiceNumber, quotaHeaders);
       } catch (err) {
-        if (!quota.retry) await refundGuestQuota(ipHash, contentHash);
+        if (!quota.retry && !(err instanceof PdfRenderTimeoutError)) {
+          await refundGuestQuota(ipHash, contentHash);
+        }
         if (err instanceof ApiError) {
           return handleApiError(err);
         }
@@ -211,19 +228,6 @@ export async function POST(req: Request) {
         );
       }
     }
-
-    // Prevent read-only VIEWER/APPROVERs from submitting arbitrary client JSON to be stamped with the org's logo.
-    // Read-only roles download authoritative saved PDFs via GET /api/v1/invoices/[id]/pdf instead.
-    assertPermission(ctx, 'invoice:write_draft');
-
-    // Authenticated burst rate limit (60 renders / 60s per org across Free, Pro Trial, Pro, and Business)
-    // Prevents a compromised account or runaway script from DoS'ing serverless PDF rendering.
-    await enforceRateLimit({
-      key: `pdf:org:${ctx.organization.id}`,
-      limit: AUTH_PDF_BURST_LIMIT,
-      windowSeconds: AUTH_PDF_BURST_WINDOW_SECONDS,
-      req,
-    });
 
     if (invoice.estimateSignatureType === 'drawn' && invoice.estimateSignatureData) {
       invoice.estimateSignatureData = await validateAndSanitizeDrawnSignature(
@@ -287,7 +291,7 @@ export async function POST(req: Request) {
         );
         return pdfResponse(pdf, invoice.invoiceNumber, quotaHeaders);
       } catch (err) {
-        if (!quota.retry) {
+        if (!quota.retry && !(err instanceof PdfRenderTimeoutError)) {
           await refundFreeMonthlyQuota(ctx.organization.id, contentHash);
         }
         if (err instanceof ApiError) {

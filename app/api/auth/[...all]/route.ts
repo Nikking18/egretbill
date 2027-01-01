@@ -6,12 +6,18 @@ import {
   jsonNoStore,
   readRequestTextWithLimit,
 } from '../../../../lib/server/http';
+import {
+  enforceRateLimit,
+  ipRateLimitIdentifier,
+} from '../../../../lib/server/rateLimit';
 import { isClerkServerConfigured } from '../../../../lib/server/session';
+import { isTurnstileStrictProduction } from '../../../../lib/server/turnstile';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_AUTH_BODY_BYTES = 64_000;
+const DUMMY_TURNSTILE_SECRET_RE = /^[123]x000/i;
 
 function isBlockedOrganizationAuthRoute(req: Request): boolean {
   try {
@@ -30,6 +36,14 @@ export async function GET(req: Request) {
     if (isClerkServerConfigured() || isBlockedOrganizationAuthRoute(req)) {
       return jsonNoStore({ error: 'not_found', message: 'Not found.' }, 404);
     }
+    const pathname = new URL(req.url).pathname;
+    const isGetSession = pathname === '/api/auth/get-session';
+    await enforceRateLimit({
+      key: `${isGetSession ? 'auth-session' : 'auth-get'}:${ipRateLimitIdentifier(req)}`,
+      limit: isGetSession ? 240 : 60,
+      windowSeconds: 60,
+      req,
+    });
     await ensureDbReady();
     return await toNextJsHandler(getAuth()).GET(req);
   } catch (err) {
@@ -41,6 +55,23 @@ export async function POST(req: Request) {
   try {
     if (isClerkServerConfigured() || isBlockedOrganizationAuthRoute(req)) {
       return jsonNoStore({ error: 'not_found', message: 'Not found.' }, 404);
+    }
+    const pathname = new URL(req.url).pathname;
+    const isMagicLink = pathname === '/api/auth/sign-in/magic-link';
+    await enforceRateLimit({
+      key: `${isMagicLink ? 'auth-magic' : 'auth-post'}:${ipRateLimitIdentifier(req)}`,
+      limit: isMagicLink ? 15 : 30,
+      windowSeconds: 60,
+      req,
+    });
+    if (isMagicLink && isTurnstileStrictProduction()) {
+      const secret = process.env.TURNSTILE_SECRET_KEY?.trim() ?? '';
+      if (!secret || DUMMY_TURNSTILE_SECRET_RE.test(secret)) {
+        return jsonNoStore(
+          { error: 'service_unavailable', message: 'Bot verification is not configured.' },
+          503
+        );
+      }
     }
     const rawBody = await readRequestTextWithLimit(req, MAX_AUTH_BODY_BYTES);
     await ensureDbReady();

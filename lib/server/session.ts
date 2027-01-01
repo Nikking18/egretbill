@@ -1,16 +1,18 @@
 import { auth as clerkAuth, currentUser as clerkCurrentUser } from '@clerk/nextjs/server';
-import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { ensurePersonalWorkspace, getAuth, SESSION_COOKIE_PREFIX } from '../auth';
 import {
   getEffectivePlan,
+  getEntitlements,
   getTrialInfo,
+  type OrgEntitlementInput,
   type Plan,
   type TrialInfo,
 } from '../entitlements';
-import { ensureDbReady, isDatabaseConfigured } from './db';
+import { ensureDbReady, isDatabaseConfigured, type DbOrTx } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
-import type { OrgRole } from '../roles';
+import { isFreeSeatRole, MAX_FREE_OBSERVER_SEATS, type OrgRole } from '../roles';
 import { ApiError } from './http';
 
 export type { OrgRole };
@@ -43,6 +45,7 @@ export interface OrgContext {
   role: OrgRole;
   effectivePlan: Plan;
   trial: TrialInfo;
+  seatSuspended?: boolean;
   scoped: ReturnType<typeof withOrgScope>;
 }
 
@@ -356,6 +359,62 @@ export async function getAuthenticatedIdentity(
   };
 }
 
+/**
+ * Checks whether a member's seat is currently active under the workspace's effective plan
+ * and seat count:
+ * - `owner` is always active (so owners can manage billing and remove members after downgrade).
+ * - Non-owner seats require a plan with multi-seat entitlement (`seatsIncluded > 1`, i.e. Business).
+ * - On Business, paid non-owner seats are kept in deterministic `(createdAt, id)` order up to
+ *   `Math.max(0, Math.max(1, org.seatsPurchased) - ownerCount)`, and free observer seats
+ *   (`accountant` / `approver`) up to `MAX_FREE_OBSERVER_SEATS`.
+ */
+export async function isMemberSeatActive(
+  db: DbOrTx,
+  org: OrgEntitlementInput & { id: string; seatsPurchased: number },
+  memberId: string,
+  role: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  if (role === 'owner') return true;
+  const effectivePlan = getEffectivePlan(org, now);
+  if (getEntitlements(effectivePlan).seatsIncluded <= 1) {
+    return false;
+  }
+
+  if (isFreeSeatRole(role)) {
+    const freeRows = await db
+      .select({ id: schema.member.id })
+      .from(schema.member)
+      .where(
+        and(
+          eq(schema.member.organizationId, org.id),
+          inArray(schema.member.role, ['accountant', 'approver'])
+        )
+      )
+      .orderBy(asc(schema.member.createdAt), asc(schema.member.id))
+      .limit(MAX_FREE_OBSERVER_SEATS);
+    return freeRows.some((m) => m.id === memberId);
+  }
+
+  const paidRows = await db
+    .select({ id: schema.member.id, role: schema.member.role })
+    .from(schema.member)
+    .where(
+      and(
+        eq(schema.member.organizationId, org.id),
+        inArray(schema.member.role, ['owner', 'admin', 'member', 'viewer'])
+      )
+    )
+    .orderBy(asc(schema.member.createdAt), asc(schema.member.id));
+
+  const ownerCount = Math.max(1, paidRows.filter((r) => r.role === 'owner').length);
+  const maxNonOwnerPaidSeats = Math.max(0, Math.max(1, org.seatsPurchased) - ownerCount);
+  return paidRows
+    .filter((r) => r.role !== 'owner')
+    .slice(0, maxNonOwnerPaidSeats)
+    .some((m) => m.id === memberId);
+}
+
 export async function getOptionalOrgContext(req: Request): Promise<OrgContext | null> {
   if (!hasSessionCookie(req.headers) && !isClerkServerConfigured()) {
     return null;
@@ -375,12 +434,17 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
   const db = await ensureDbReady();
   const userId = identity.user.id;
   let activeOrgId = identity.user.activeOrganizationId;
+  const now = new Date();
 
   // Always verify live membership in activeOrganizationId (prevents stale access after team removal)
   let row = activeOrgId
     ? (
         await db
-          .select({ org: schema.organization, role: schema.member.role })
+          .select({
+            memberId: schema.member.id,
+            org: schema.organization,
+            role: schema.member.role,
+          })
           .from(schema.member)
           .innerJoin(
             schema.organization,
@@ -396,22 +460,29 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
       )[0]
     : undefined;
 
-  if (!row) {
-    // Fallback to user's earliest membership, or self-heal personal workspace if missing
-    row = (
-      await db
-        .select({ org: schema.organization, role: schema.member.role })
-        .from(schema.member)
-        .innerJoin(
-          schema.organization,
-          eq(schema.member.organizationId, schema.organization.id)
-        )
-        .where(eq(schema.member.userId, userId))
-        .orderBy(asc(schema.member.createdAt))
-        .limit(1)
-    )[0];
+  if (row) {
+    const active = await isMemberSeatActive(db, row.org, row.memberId, row.role, now);
+    if (!active) {
+      row = undefined;
+    }
+  }
 
-    if (!row) {
+  if (!row) {
+    const memberships = await db
+      .select({
+        memberId: schema.member.id,
+        org: schema.organization,
+        role: schema.member.role,
+      })
+      .from(schema.member)
+      .innerJoin(
+        schema.organization,
+        eq(schema.member.organizationId, schema.organization.id)
+      )
+      .where(eq(schema.member.userId, userId))
+      .orderBy(asc(schema.member.createdAt), asc(schema.member.id));
+
+    if (memberships.length === 0) {
       activeOrgId = await ensurePersonalWorkspace({
         id: userId,
         name: identity.user.name,
@@ -419,7 +490,11 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
       });
       row = (
         await db
-          .select({ org: schema.organization, role: schema.member.role })
+          .select({
+            memberId: schema.member.id,
+            org: schema.organization,
+            role: schema.member.role,
+          })
           .from(schema.member)
           .innerJoin(
             schema.organization,
@@ -433,10 +508,31 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
           )
           .limit(1)
       )[0];
+    } else {
+      for (const candidate of memberships) {
+        if (
+          await isMemberSeatActive(
+            db,
+            candidate.org,
+            candidate.memberId,
+            candidate.role,
+            now
+          )
+        ) {
+          row = candidate;
+          break;
+        }
+      }
+      if (!row) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Your workspace seat is currently inactive because the workspace plan or seat count changed. Ask the workspace owner to upgrade or add a seat.'
+        );
+      }
     }
 
     if (row && row.org.id !== identity.user.activeOrganizationId) {
-      const now = new Date();
       await db
         .update(schema.user)
         .set({ activeOrganizationId: row.org.id, updatedAt: now })
@@ -453,8 +549,8 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
 
   if (!row) return null;
 
-  const effectivePlan = getEffectivePlan(row.org);
-  const trial = getTrialInfo(row.org);
+  const effectivePlan = getEffectivePlan(row.org, now);
+  const trial = getTrialInfo(row.org, now);
 
   return {
     user: {
@@ -470,6 +566,7 @@ export async function getOptionalOrgContext(req: Request): Promise<OrgContext | 
     role: row.role as OrgRole,
     effectivePlan,
     trial,
+    seatSuspended: false,
     scoped: withOrgScope(row.org.id, db),
   };
 }

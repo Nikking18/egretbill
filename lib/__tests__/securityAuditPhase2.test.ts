@@ -1384,6 +1384,7 @@ describe('Phase 2 Security Audit Remediation — Groups A, B & C', () => {
         ],
       });
 
+      // SEC-D14-02: Inbound bill email on Free tier is gated on autopilot entitlement before LLM/draft creation
       const billRes = await handleBillInboundEmail(dbHandle.db, {
         routing,
         emailId: 'em_bill_cap_26',
@@ -1392,8 +1393,11 @@ describe('Phase 2 Security Audit Remediation — Groups A, B & C', () => {
         text: 'Client: Acme Corp\nEmail: c@example.com\n- Consulting: 10 hrs @ $50',
         headers: { 'authentication-results': 'mx.egretbill.com; spf=pass dkim=pass dmarc=pass' },
       });
-      expect(billRes.failedGates).toContain('free_tier_invoice_cap_reached');
-      expect(billRes.reviewStatus).toBe('pending');
+      expect(billRes).toMatchObject({
+        handled: false,
+        reason: 'plan_required',
+        organizationId: freeCtx.organization.id,
+      });
 
       // Undo blocks Free plan (403 plan_required) and serializes learnedRulesJson under FOR UPDATE lock on Pro
       const [act1, act2] = await dbHandle.db

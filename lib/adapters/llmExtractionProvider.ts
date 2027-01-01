@@ -288,15 +288,34 @@ export interface LLMExtractionProvider {
 }
 
 /**
- * Strips raw SSN/EIN/routing-like sequences before text ever leaves the server to an LLM.
+ * Strips raw SSN/ITIN/EIN/FEIN/IBAN/routing/account-like sequences before text
+ * ever leaves the server to an LLM or is persisted in sanitized draft storage.
  * W-9/SSN/EIN collection is strictly delegated to hosted partners in Wave 3.
  */
 export function stripSensitiveTaxIds(rawText: string): string {
   return rawText
     .replace(/\u0000/g, '')
-    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_SSN]')
-    .replace(/\b\d{2}-\d{7}\b/g, '[REDACTED_EIN]')
-    .replace(/\b(?:ssn|ein|tin|routing(?:\s+number)?)\s*[:#]?\s*\d{6,12}\b/gi, '[REDACTED_TAX_OR_BANK_ID]');
+    // Unlabeled IBANs (2 uppercase ISO country letters + 2 check digits + 11..30 BBAN chars)
+    .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/g, '[REDACTED_IBAN]')
+    // Labeled IBANs (case-insensitive when explicitly labeled)
+    .replace(
+      /\biban(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*[a-z]{2}\d{2}(?:[ -]?[a-z0-9]){11,30}\b/gi,
+      '[REDACTED_TAX_OR_BANK_ID]'
+    )
+    // Labeled SWIFT / BIC codes
+    .replace(
+      /\b(?:swift(?:\s*code)?|bic)(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*[a-z]{4}[a-z]{2}[a-z0-9]{2}(?:[a-z0-9]{3})?\b/gi,
+      '[REDACTED_TAX_OR_BANK_ID]'
+    )
+    // Labeled tax, ABA, routing, bank account, sort code, transit, or BSB numbers
+    .replace(
+      /\b(?:ssn|itin|ein|fein|tin|tax\s*id|aba|routing(?:\s*(?:no\.?|number|#))?|account(?:\s*(?:no\.?|number|#))?|acct(?:\s*(?:no\.?|number|#))?|sort[\s-]*code|transit(?:\s*(?:no\.?|number|#))?|bsb)(?:\s*(?:[:#=-]|no\.?|number|is)){0,3}\s*\d(?:[\s.-]?\d){5,21}\b/gi,
+      '[REDACTED_TAX_OR_BANK_ID]'
+    )
+    // Unlabeled SSN / ITIN (hyphen, space, or dot delimited: 123-45-6789, 123 45 6789, 123.45.6789)
+    .replace(/\b\d{3}([-. ])\d{2}\1\d{4}\b/g, '[REDACTED_SSN]')
+    // Unlabeled EIN / FEIN (hyphen, space, or dot delimited: 98-7654321, 98 7654321, 98.7654321)
+    .replace(/\b\d{2}[-. ]\d{7}\b/g, '[REDACTED_EIN]');
 }
 
 export function fenceUntrustedInput(

@@ -19,6 +19,7 @@ import {
   jsonNoStore,
   parseUuidParam,
   readFormDataWithLimit,
+  sanitizeErrorForLog,
 } from '../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
@@ -273,7 +274,10 @@ export async function POST(req: Request, context: RouteContext) {
       });
     } catch (dbErr) {
       await storage.delete(storageKey).catch((delErr) => {
-        console.error('[attachments] rollback storage delete failed:', delErr);
+        console.error(
+          '[attachments] rollback storage delete failed:',
+          sanitizeErrorForLog(delErr)
+        );
       });
       throw dbErr;
     }

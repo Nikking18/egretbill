@@ -54,7 +54,7 @@ import { requireOrgContext } from '../../../../../lib/server/session';
 import { getObjectStorage } from '../../../../../lib/server/storage';
 import {
   createStoreZip,
-  sanitizeZipEntryName,
+  sanitizeZipSegment,
   type ZipEntryInput,
 } from '../../../../../lib/server/zipWriter';
 
@@ -64,6 +64,8 @@ export const maxDuration = 60;
 
 import { isValidIsoDate } from '../../../../../lib/server/arAutomation';
 const MAX_BATCH_SIZE = 100;
+const MAX_BATCH_EXPORT_PDFS = 25;
+const BATCH_PDF_BUDGET_MS = 45_000;
 const MAX_EMAIL_ATTACHMENTS_BYTES = 10 * 1024 * 1024;
 const MAX_ZIP_ATTACHMENTS_BYTES = 25 * 1024 * 1024;
 
@@ -416,6 +418,13 @@ export async function POST(req: Request) {
           'Batch ZIP & accounting exports require a Pro or Business plan.'
         );
       }
+      if (uniqueIds.length > MAX_BATCH_EXPORT_PDFS) {
+        throw new ApiError(
+          400,
+          'validation_error',
+          `Batch ZIP export supports up to ${MAX_BATCH_EXPORT_PDFS} invoices at once. Use the CPA Tax Export Pack for larger archives.`
+        );
+      }
 
       const [invRows, profileRow] = await Promise.all([
         db
@@ -481,7 +490,28 @@ export async function POST(req: Request) {
       const invNumById = new Map(invRows.map((r) => [r.id, r.invoiceNumber]));
       const zipEntries: ZipEntryInput[] = [];
 
+      if (invRows.length > 0) {
+        await Promise.all(
+          invRows.map(() =>
+            enforceRateLimit({
+              key: `pdf:org:${ctx.organization.id}`,
+              limit: 60,
+              windowSeconds: 60,
+              req,
+            })
+          )
+        );
+      }
+
+      const zipStartedAt = Date.now();
       for (let i = 0; i < invRows.length; i += 1) {
+        if (Date.now() - zipStartedAt > BATCH_PDF_BUDGET_MS) {
+          throw new ApiError(
+            504,
+            'service_unavailable',
+            'Batch PDF export timed out before finishing. Please export fewer invoices at once.'
+          );
+        }
         const row = invRows[i];
         const inv = serialized[i];
         const effectiveProfile = applyIssuerSnapshot(baseProfile, row.issuerSnapshot);
@@ -502,9 +532,9 @@ export async function POST(req: Request) {
             continue;
           }
           totalAttBytes += stored.body.byteLength;
-          const invNum = sanitizeZipEntryName(invNumById.get(att.invoiceId) || att.invoiceId);
+          const invNum = sanitizeZipSegment(invNumById.get(att.invoiceId) || att.invoiceId);
           zipEntries.push({
-            name: `attachments/${invNum}/${sanitizeZipEntryName(att.fileName)}`,
+            name: `attachments/${invNum}/${sanitizeZipSegment(att.fileName)}`,
             data: stored.body,
           });
         } catch {

@@ -288,18 +288,63 @@ export async function getInvoiceMaterialEditorUserIds(
     )
     .limit(1);
   if (invRow?.convertedFromId && invRow.issuerSnapshot?.isChangeOrder !== true) {
-    const [sourceRow] = await executor
-      .select({ createdByUserId: schema.invoices.createdByUserId })
-      .from(schema.invoices)
-      .where(
-        and(
-          eq(schema.invoices.organizationId, organizationId),
-          eq(schema.invoices.id, invRow.convertedFromId)
+    const [sourceRow, sourceAuditRows] = await Promise.all([
+      executor
+        .select({ createdByUserId: schema.invoices.createdByUserId })
+        .from(schema.invoices)
+        .where(
+          and(
+            eq(schema.invoices.organizationId, organizationId),
+            eq(schema.invoices.id, invRow.convertedFromId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1)
+        .then((res) => res[0]),
+      executor
+        .select({
+          action: schema.auditLogs.action,
+          actorUserId: schema.auditLogs.actorUserId,
+          diffJson: schema.auditLogs.diffJson,
+        })
+        .from(schema.auditLogs)
+        .where(
+          and(
+            eq(schema.auditLogs.organizationId, organizationId),
+            eq(schema.auditLogs.entityType, 'invoice'),
+            eq(schema.auditLogs.entityId, invRow.convertedFromId),
+            inArray(schema.auditLogs.action, [
+              'invoice.created',
+              'invoice.updated',
+              'invoice.attachment_added',
+              'invoice.attachment_removed',
+              'autopilot.draft_approved',
+              'estimate.converted',
+              'estimate.progress_draw_created',
+            ])
+          )
+        ),
+    ]);
     if (sourceRow?.createdByUserId) {
       editors.add(sourceRow.createdByUserId);
+    }
+    for (const row of sourceAuditRows) {
+      if (!isNonMaterialStatusOrPaymentAuditRow(row)) {
+        if (row.actorUserId) {
+          editors.add(row.actorUserId);
+        }
+        if (row.diffJson && typeof row.diffJson === 'object' && !Array.isArray(row.diffJson)) {
+          const diff = row.diffJson as Record<string, unknown>;
+          if (typeof diff.originalAuthorUserId === 'string' && diff.originalAuthorUserId.trim()) {
+            editors.add(diff.originalAuthorUserId.trim());
+          }
+          if (
+            typeof diff.sourceQuoteAuthorUserId === 'string' &&
+            diff.sourceQuoteAuthorUserId.trim()
+          ) {
+            editors.add(diff.sourceQuoteAuthorUserId.trim());
+          }
+        }
+      }
     }
   }
 

@@ -81,8 +81,11 @@ export function computeInvoiceApprovalFingerprint(
   const matchedLateFeeLineMu = matchedLateFeeLine
     ? Math.max(
         0,
-        Math.round(
-          (matchedLateFeeLine.quantityMilli * matchedLateFeeLine.unitPriceMu) / 1000
+        Number(
+          (BigInt(Math.max(0, Math.round(matchedLateFeeLine.quantityMilli))) *
+            BigInt(Math.max(0, Math.round(matchedLateFeeLine.unitPriceMu))) +
+            500n) /
+            1000n
         ) - matchedLateFeeLine.discountMu
       )
     : 0;
@@ -372,31 +375,82 @@ export async function getLatestInvoiceApprovals(
       )
     );
     if (sourceQuoteIds.length > 0) {
-      const sourceRows = await executor
-        .select({
-          id: schema.invoices.id,
-          createdByUserId: schema.invoices.createdByUserId,
-        })
-        .from(schema.invoices)
-        .where(
-          and(
-            eq(schema.invoices.organizationId, organizationId),
-            inArray(schema.invoices.id, sourceQuoteIds)
-          )
-        );
+      const [sourceRows, sourceAuditRows] = await Promise.all([
+        executor
+          .select({
+            id: schema.invoices.id,
+            createdByUserId: schema.invoices.createdByUserId,
+          })
+          .from(schema.invoices)
+          .where(
+            and(
+              eq(schema.invoices.organizationId, organizationId),
+              inArray(schema.invoices.id, sourceQuoteIds)
+            )
+          ),
+        executor
+          .select({
+            entityId: schema.auditLogs.entityId,
+            action: schema.auditLogs.action,
+            actorUserId: schema.auditLogs.actorUserId,
+            diffJson: schema.auditLogs.diffJson,
+          })
+          .from(schema.auditLogs)
+          .where(
+            and(
+              eq(schema.auditLogs.organizationId, organizationId),
+              eq(schema.auditLogs.entityType, 'invoice'),
+              inArray(schema.auditLogs.entityId, sourceQuoteIds),
+              inArray(schema.auditLogs.action, [
+                'invoice.created',
+                'invoice.updated',
+                'invoice.attachment_added',
+                'invoice.attachment_removed',
+                'autopilot.draft_approved',
+                'estimate.converted',
+                'estimate.progress_draw_created',
+              ])
+            )
+          ),
+      ]);
       const sourceAuthorById = new Map(sourceRows.map((s) => [s.id, s.createdByUserId]));
+      const sourceEditorsByQuoteId = new Map<string, Set<string>>();
+      for (const sRow of sourceAuditRows) {
+        if (isNonMaterialStatusOrPaymentAuditRow(sRow)) continue;
+        const diffAuthors = extractDiffAuthorIds(sRow.diffJson);
+        if (!sRow.actorUserId && diffAuthors.length === 0) continue;
+        let quoteBucket = sourceEditorsByQuoteId.get(sRow.entityId);
+        if (!quoteBucket) {
+          quoteBucket = new Set<string>();
+          sourceEditorsByQuoteId.set(sRow.entityId, quoteBucket);
+        }
+        if (sRow.actorUserId) {
+          quoteBucket.add(sRow.actorUserId);
+        }
+        for (const authorId of diffAuthors) {
+          quoteBucket.add(authorId);
+        }
+      }
       for (const invOrigin of invOriginRows) {
         if (!invOrigin.convertedFromId || invOrigin.issuerSnapshot?.isChangeOrder === true) {
           continue;
         }
         const sourceAuthor = sourceAuthorById.get(invOrigin.convertedFromId);
-        if (sourceAuthor) {
+        const sourceEditors = sourceEditorsByQuoteId.get(invOrigin.convertedFromId);
+        if (sourceAuthor || (sourceEditors && sourceEditors.size > 0)) {
           let bucket = materialEditorsByInvoice.get(invOrigin.id);
           if (!bucket) {
             bucket = new Set<string>();
             materialEditorsByInvoice.set(invOrigin.id, bucket);
           }
-          bucket.add(sourceAuthor);
+          if (sourceAuthor) {
+            bucket.add(sourceAuthor);
+          }
+          if (sourceEditors) {
+            for (const edId of sourceEditors) {
+              bucket.add(edId);
+            }
+          }
         }
       }
     }

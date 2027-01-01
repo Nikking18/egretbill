@@ -6,6 +6,28 @@ import { ensureDbReady, type DbOrTx } from './db';
 import * as schema from './db/schema';
 import { ApiError } from './http';
 import { fromMinorUnits } from './money';
+
+function safeAddMu(current: number, delta: number): number {
+  const sum = BigInt(Math.round(current || 0)) + BigInt(Math.round(delta || 0));
+  if (sum <= 0n) return 0;
+  if (sum >= BigInt(Number.MAX_SAFE_INTEGER)) return Number.MAX_SAFE_INTEGER;
+  return Number(sum);
+}
+
+function safeFromMinorUnits(minor: number, currencyCode: string): number {
+  if (!Number.isFinite(minor)) return 0;
+  if (minor >= Number.MAX_SAFE_INTEGER) {
+    return fromMinorUnits(Number.MAX_SAFE_INTEGER, currencyCode);
+  }
+  if (minor <= Number.MIN_SAFE_INTEGER) {
+    return fromMinorUnits(Number.MIN_SAFE_INTEGER, currencyCode);
+  }
+  const rounded = Math.round(minor);
+  return fromMinorUnits(
+    Number.isSafeInteger(rounded) ? rounded : Number.MAX_SAFE_INTEGER,
+    currencyCode
+  );
+}
 import {
   formatPaymentMethodLabel,
   serializeCreditNote,
@@ -464,9 +486,9 @@ export async function buildClientStatementData(
       openBalanceMap.set(cc, openBucket);
     }
     openBucket.invoiceCount += 1;
-    openBucket.invoicedMu += inv.grandTotalMu;
-    openBucket.paidMu += inv.amountPaidMu;
-    openBucket.balanceDueMu += inv.balanceDueMu;
+    openBucket.invoicedMu = safeAddMu(openBucket.invoicedMu, inv.grandTotalMu);
+    openBucket.paidMu = safeAddMu(openBucket.paidMu, inv.amountPaidMu);
+    openBucket.balanceDueMu = safeAddMu(openBucket.balanceDueMu, inv.balanceDueMu);
   };
 
   for (const priorOpen of priorOpenInvRows) {
@@ -506,9 +528,9 @@ export async function buildClientStatementData(
     billableInvIds.add(inv.id);
     const t = ensureCurrency(cc);
     t.invoiceCount += 1;
-    t.invoicedMu += inv.grandTotalMu;
-    t.paidMu += inv.amountPaidMu;
-    t.balanceDueMu += inv.balanceDueMu;
+    t.invoicedMu = safeAddMu(t.invoicedMu, inv.grandTotalMu);
+    t.paidMu = safeAddMu(t.paidMu, inv.amountPaidMu);
+    t.balanceDueMu = safeAddMu(t.balanceDueMu, inv.balanceDueMu);
 
     if (isPublicPaidOrReceipt(inv)) {
       const invPayments = publicPaymentsByInv.get(inv.id) ?? [];
@@ -546,7 +568,7 @@ export async function buildClientStatementData(
     if (p.direction !== 'inbound' || p.status !== 'succeeded') continue;
     if (p.invoiceId && !allBillableInvIds.has(p.invoiceId)) continue;
     const t = ensureCurrency(p.currencyCode);
-    t.paymentsMu += Math.max(0, p.amountMu - p.refundedMu);
+    t.paymentsMu = safeAddMu(t.paymentsMu, Math.max(0, p.amountMu - p.refundedMu));
   }
 
   for (const cn of scopedCredits) {
@@ -555,18 +577,18 @@ export async function buildClientStatementData(
       continue;
     }
     const t = ensureCurrency(cn.currencyCode);
-    t.creditsMu += cn.amountMu;
+    t.creditsMu = safeAddMu(t.creditsMu, cn.amountMu);
   }
 
   const totalsByCurrency: Record<string, CurrencyStatementTotals> = {};
   for (const [code, t] of totalsMap) {
     totalsByCurrency[code] = {
       ...t,
-      invoiced: fromMinorUnits(t.invoicedMu, code),
-      payments: fromMinorUnits(t.paymentsMu, code),
-      credits: fromMinorUnits(t.creditsMu, code),
-      paid: fromMinorUnits(t.paidMu, code),
-      balanceDue: fromMinorUnits(t.balanceDueMu, code),
+      invoiced: safeFromMinorUnits(t.invoicedMu, code),
+      payments: safeFromMinorUnits(t.paymentsMu, code),
+      credits: safeFromMinorUnits(t.creditsMu, code),
+      paid: safeFromMinorUnits(t.paidMu, code),
+      balanceDue: safeFromMinorUnits(t.balanceDueMu, code),
     };
   }
 
@@ -574,9 +596,9 @@ export async function buildClientStatementData(
   for (const [code, b] of openBalanceMap) {
     openBalanceByCurrency[code] = {
       ...b,
-      invoiced: fromMinorUnits(b.invoicedMu, code),
-      paid: fromMinorUnits(b.paidMu, code),
-      balanceDue: fromMinorUnits(b.balanceDueMu, code),
+      invoiced: safeFromMinorUnits(b.invoicedMu, code),
+      paid: safeFromMinorUnits(b.paidMu, code),
+      balanceDue: safeFromMinorUnits(b.balanceDueMu, code),
     };
   }
 
@@ -785,14 +807,14 @@ export async function loadPublicStatementByToken(
         openBalanceByCurrency[code] = bucket;
       }
       bucket.invoiceCount += 1;
-      bucket.invoicedMu += inv.grandTotalMu;
-      bucket.paidMu += inv.amountPaidMu;
-      bucket.balanceDueMu += inv.balanceDueMu;
+      bucket.invoicedMu = safeAddMu(bucket.invoicedMu, inv.grandTotalMu);
+      bucket.paidMu = safeAddMu(bucket.paidMu, inv.amountPaidMu);
+      bucket.balanceDueMu = safeAddMu(bucket.balanceDueMu, inv.balanceDueMu);
     }
     for (const [code, bucket] of Object.entries(openBalanceByCurrency)) {
-      bucket.invoiced = fromMinorUnits(bucket.invoicedMu, code);
-      bucket.paid = fromMinorUnits(bucket.paidMu, code);
-      bucket.balanceDue = fromMinorUnits(bucket.balanceDueMu, code);
+      bucket.invoiced = safeFromMinorUnits(bucket.invoicedMu, code);
+      bucket.paid = safeFromMinorUnits(bucket.paidMu, code);
+      bucket.balanceDue = safeFromMinorUnits(bucket.balanceDueMu, code);
     }
   } else {
     Object.assign(openBalanceByCurrency, statementData.openBalanceByCurrency);

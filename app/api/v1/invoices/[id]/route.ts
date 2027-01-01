@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, isNull, ne } from 'drizzle-orm';
-import { getEffectivePlan } from '../../../../../lib/entitlements';
+import { getEffectivePlan, getEntitlements } from '../../../../../lib/entitlements';
 import { getLatestInvoiceApprovals } from '../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { getDb, type DbOrTx } from '../../../../../lib/server/db';
@@ -191,6 +191,12 @@ export async function GET(req: Request, context: RouteContext) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    await enforceRateLimit({
+      key: `invoice-read:${ctx.organization.id}`,
+      limit: 240,
+      windowSeconds: 60,
+      req,
+    });
     const { id } = await context.params;
     const validId = parseUuidParam(id);
 
@@ -272,6 +278,25 @@ export async function PUT(req: Request, context: RouteContext) {
       const verifiedClientId = await scoped.assertClientBelongsToOrg(input.clientId);
       const defaultProfile = await scoped.getDefaultProfile();
       const prevSnap = existing.invoice.issuerSnapshot;
+      const entitlements = getEntitlements(
+        getEffectivePlan(lockedOrg ?? ctx.organization)
+      );
+      if (!entitlements.estimateAgreements) {
+        const prevAgreementTitle = (prevSnap?.agreementTitle ?? '').trim();
+        const prevAgreementBody = (prevSnap?.agreementBody ?? '').trim();
+        const nextAgreementTitle = (input.agreementTitle ?? '').trim();
+        const nextAgreementBody = (input.agreementBody ?? '').trim();
+        if (
+          (nextAgreementTitle !== '' && nextAgreementTitle !== prevAgreementTitle) ||
+          (nextAgreementBody !== '' && nextAgreementBody !== prevAgreementBody)
+        ) {
+          throw new ApiError(
+            403,
+            'plan_required',
+            'Estimate scope agreements require a Pro or Business plan.'
+          );
+        }
+      }
       const trackedLateFeeLineId =
         prevSnap?.lateFeeAppliedAt && !prevSnap?.lateFeeWaivedAt && prevSnap?.lateFeeLineItemId
           ? prevSnap.lateFeeLineItemId

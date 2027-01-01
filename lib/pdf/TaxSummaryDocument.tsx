@@ -237,6 +237,7 @@ const CA_DUE_DATES: Record<string, string> = {
 };
 
 const MAX_CLIENTS_IN_PDF = 50;
+const MAX_RATES_IN_PDF = 100;
 
 export function TaxSummaryDocument({
   profile,
@@ -307,6 +308,8 @@ export function TaxSummaryDocument({
             const totalTax = cur.primaryTaxCollected + cur.secondaryTaxCollected;
             const visibleClients = cur.clientSummaries.slice(0, MAX_CLIENTS_IN_PDF);
             const omittedClients = Math.max(0, cur.clientSummaries.length - visibleClients.length);
+            const visibleRates = cur.rateBreakdown.slice(0, MAX_RATES_IN_PDF);
+            const omittedRates = Math.max(0, cur.rateBreakdown.length - visibleRates.length);
             const clients1099Count = cur.clientSummaries.filter((c) => c.meets1099Threshold).length;
             const dueDates = filingProfile === 'ca' ? CA_DUE_DATES : US_DUE_DATES;
             const expSummary = expensesByCurrency?.[cc] ?? cur.expenseSummary;
@@ -410,18 +413,18 @@ export function TaxSummaryDocument({
                 </View>
 
                 {/* Tax Rate Breakdown */}
-                {cur.rateBreakdown.length > 0 ? (
-                  <View wrap={false}>
+                {visibleRates.length > 0 ? (
+                  <View>
                     <Text style={s.sectionTitle}>Tax Rate &amp; Exemption Breakdown ({cc})</Text>
                     <View style={s.table}>
-                      <View style={s.th}>
+                      <View style={s.th} fixed>
                         <Text style={[s.thCell, { flex: 3 }]}>Rate / Treatment</Text>
                         <Text style={[s.thCell, { flex: 1 }, s.right]}>Invoices</Text>
                         <Text style={[s.thCell, { flex: 1.6 }, s.right]}>Taxable Base</Text>
                         <Text style={[s.thCell, { flex: 1.6 }, s.right]}>Primary Tax</Text>
                       </View>
-                      {cur.rateBreakdown.map((r) => (
-                        <View key={r.key} style={s.tr}>
+                      {visibleRates.map((r) => (
+                        <View key={r.key} style={s.tr} wrap={false}>
                           <Text style={[s.td, { flex: 3 }]}>{r.label}</Text>
                           <Text style={[s.td, { flex: 1 }, s.right]}>{r.invoiceCount}</Text>
                           <Text style={[s.td, { flex: 1.6 }, s.right]}>
@@ -433,6 +436,12 @@ export function TaxSummaryDocument({
                         </View>
                       ))}
                     </View>
+                    {omittedRates > 0 ? (
+                      <Text style={s.sub}>
+                        Note: Showing top {MAX_RATES_IN_PDF} tax rate rows. Download tax-rate-breakdown.csv
+                        in the ZIP pack for all {cur.rateBreakdown.length} tax rates.
+                      </Text>
+                    ) : null}
                   </View>
                 ) : null}
 

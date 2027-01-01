@@ -46,14 +46,17 @@ const MAX_MEMORY_RATE_LIMIT_ENTRIES = 10_000;
 
 export class MemoryRateLimitStore implements RateLimitStore {
   private buckets = new Map<string, { count: number; expiresAt: number }>();
+  private onceBuckets = new Map<string, { count: number; expiresAt: number }>();
 
   constructor(private now: () => number = () => Date.now()) {}
 
-  private pruneIfLarge(nowMs: number) {
-    if (this.buckets.size < MAX_MEMORY_RATE_LIMIT_ENTRIES) return;
-    for (const [k, v] of this.buckets) {
+  private pruneExpired(
+    map: Map<string, { count: number; expiresAt: number }>,
+    nowMs: number
+  ) {
+    for (const [k, v] of map) {
       if (v.expiresAt <= nowMs) {
-        this.buckets.delete(k);
+        map.delete(k);
       }
     }
   }
@@ -63,7 +66,8 @@ export class MemoryRateLimitStore implements RateLimitStore {
     windowSeconds: number
   ): Promise<{ count: number; retryAfterSeconds: number }> {
     const nowMs = this.now();
-    const existing = this.buckets.get(key);
+    const map = key.startsWith('once:') ? this.onceBuckets : this.buckets;
+    const existing = map.get(key);
     if (existing && existing.expiresAt > nowMs) {
       existing.count += 1;
       const retryAfterSeconds = Math.max(
@@ -72,23 +76,29 @@ export class MemoryRateLimitStore implements RateLimitStore {
       );
       return { count: existing.count, retryAfterSeconds };
     }
+    if (existing) {
+      map.delete(key);
+    }
 
-    this.pruneIfLarge(nowMs);
-    if (!this.buckets.has(key)) {
-      while (this.buckets.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
-        const oldest = this.buckets.keys().next().value;
-        if (oldest === undefined) break;
-        this.buckets.delete(oldest);
-      }
+    if (map.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
+      this.pruneExpired(map, nowMs);
+    }
+    // Never evict active (expiresAt > nowMs) buckets or single-use keys: fail closed at cap.
+    if (map.size >= MAX_MEMORY_RATE_LIMIT_ENTRIES) {
+      return {
+        count: Number.MAX_SAFE_INTEGER,
+        retryAfterSeconds: Math.max(1, windowSeconds),
+      };
     }
 
     const expiresAt = nowMs + windowSeconds * 1000;
-    this.buckets.set(key, { count: 1, expiresAt });
-    return { count: 1, retryAfterSeconds: windowSeconds };
+    map.set(key, { count: 1, expiresAt });
+    return { count: 1, retryAfterSeconds: Math.max(1, windowSeconds) };
   }
 
   clear() {
     this.buckets.clear();
+    this.onceBuckets.clear();
   }
 }
 

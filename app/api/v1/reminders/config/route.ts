@@ -1,9 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { getEffectivePlan, getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../lib/server/db';
+import { withOrgScope } from '../../../../../lib/server/db/orgScope';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
+  ApiError,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -97,6 +100,15 @@ export async function PUT(req: Request) {
       req,
     });
 
+    const now = new Date();
+    if (!getEntitlements(getEffectivePlan(ctx.organization, now)).email) {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Automated payment reminders require a Pro or Business plan.'
+      );
+    }
+
     const input = await parseJsonBody(req, ReminderConfigSchema, 8_000);
     const db = await ensureDbReady();
 
@@ -109,6 +121,16 @@ export async function PUT(req: Request) {
         };
 
     await db.transaction(async (tx) => {
+      const scoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await scoped.lockOrgForUpdate();
+      if (!getEntitlements(getEffectivePlan(lockedOrg ?? ctx.organization, now)).email) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Automated payment reminders require a Pro or Business plan.'
+        );
+      }
+
       await tx
         .update(schema.organization)
         .set({

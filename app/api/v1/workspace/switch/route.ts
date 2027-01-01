@@ -9,7 +9,7 @@ import {
   jsonNoStore,
   parseJsonBody,
 } from '../../../../../lib/server/http';
-import { requireOrgContext } from '../../../../../lib/server/session';
+import { isMemberSeatActive, requireOrgContext } from '../../../../../lib/server/session';
 import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 
 export const runtime = 'nodejs';
@@ -43,10 +43,16 @@ export async function POST(req: Request) {
 
       const [memberRow] = await tx
         .select({
+          memberId: schema.member.id,
           organizationId: schema.member.organizationId,
           role: schema.member.role,
+          org: schema.organization,
         })
         .from(schema.member)
+        .innerJoin(
+          schema.organization,
+          eq(schema.member.organizationId, schema.organization.id)
+        )
         .where(
           and(
             eq(schema.member.userId, ctx.user.id),
@@ -60,6 +66,21 @@ export async function POST(req: Request) {
           403,
           'forbidden',
           'You do not belong to the requested workspace.'
+        );
+      }
+
+      const seatActive = await isMemberSeatActive(
+        tx,
+        memberRow.org,
+        memberRow.memberId,
+        memberRow.role,
+        now
+      );
+      if (!seatActive) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Your workspace seat is currently inactive because the workspace plan or seat count changed. Ask the workspace owner to upgrade or add a seat.'
         );
       }
 

@@ -14,6 +14,18 @@ export const PDF_RENDER_TIMEOUT_MS = 25_000;
 export const MAX_CONCURRENT_PDF_RENDERS = 8;
 export const MAX_QUEUED_PDF_RENDERS = 32;
 export const PDF_QUEUE_WAIT_MS = 10_000;
+const PDF_TIMEOUT_SLOT_RECLAIM_GRACE_MS = 10_000;
+
+export class PdfRenderTimeoutError extends ApiError {
+  constructor(timeoutMs: number) {
+    super(
+      504,
+      'service_unavailable',
+      `PDF rendering timed out after ${Math.round(timeoutMs / 1000)}s. Please simplify the invoice and try again.`
+    );
+    this.name = 'PdfRenderTimeoutError';
+  }
+}
 
 let activePdfRenders = 0;
 const pdfRenderQueue: Array<() => void> = [];
@@ -74,13 +86,24 @@ export async function renderToBufferWithTimeout(
   timeoutMs = PDF_RENDER_TIMEOUT_MS
 ): Promise<Buffer> {
   await acquirePdfRenderSlot();
+  let slotReleased = false;
+  let forceReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+  const releaseOnce = () => {
+    if (forceReleaseTimer !== undefined) {
+      clearTimeout(forceReleaseTimer);
+      forceReleaseTimer = undefined;
+    }
+    if (!slotReleased) {
+      slotReleased = true;
+      releasePdfRenderSlot();
+    }
+  };
+
   let renderPromise: Promise<Buffer>;
   try {
-    renderPromise = Promise.resolve(renderToBuffer(element)).finally(() => {
-      releasePdfRenderSlot();
-    });
+    renderPromise = Promise.resolve(renderToBuffer(element)).finally(releaseOnce);
   } catch (syncErr) {
-    releasePdfRenderSlot();
+    releaseOnce();
     throw syncErr;
   }
   renderPromise.catch(() => {});
@@ -88,7 +111,12 @@ export async function renderToBufferWithTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      reject(new Error(`PDF rendering timed out after ${timeoutMs}ms.`));
+      // Bound worst-case slot retention if an underlying renderPromise hangs indefinitely.
+      forceReleaseTimer = setTimeout(releaseOnce, PDF_TIMEOUT_SLOT_RECLAIM_GRACE_MS);
+      if (typeof forceReleaseTimer === 'object' && forceReleaseTimer && 'unref' in forceReleaseTimer) {
+        forceReleaseTimer.unref();
+      }
+      reject(new PdfRenderTimeoutError(timeoutMs));
     }, timeoutMs);
   });
   try {

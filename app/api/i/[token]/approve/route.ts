@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getEffectivePlan } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -5,6 +6,7 @@ import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
 import {
   ApiError,
+  assertSameOrigin,
   handleApiError,
   jsonNoStore,
   parseJsonBody,
@@ -22,6 +24,8 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     await enforceRateLimit({
       key: `pubapprove:${ipRateLimitIdentifier(req)}`,
       limit: 15,
@@ -41,6 +45,7 @@ export async function POST(
     const [preCheck] = await db
       .select({
         id: schema.invoices.id,
+        organizationId: schema.invoices.organizationId,
         status: schema.invoices.status,
         sentAt: schema.invoices.sentAt,
         voidedAt: schema.invoices.voidedAt,
@@ -62,6 +67,20 @@ export async function POST(
     if (!preCheck) {
       throw new ApiError(404, 'not_found', 'Quote or estimate link not found.');
     }
+
+    const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 24);
+    await enforceRateLimit({
+      key: `pubapprove-tok:${tokenHash}`,
+      limit: 10,
+      windowSeconds: 3600,
+      req,
+    });
+    await enforceRateLimit({
+      key: `pubapprove-org:${preCheck.organizationId}`,
+      limit: 30,
+      windowSeconds: 3600,
+      req,
+    });
     const prePlan = getEffectivePlan({
       plan: preCheck.orgPlan,
       subscriptionStatus: preCheck.orgStatus,

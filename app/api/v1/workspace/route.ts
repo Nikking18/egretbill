@@ -16,7 +16,7 @@ import { clientIp, trialIpHash } from '../../../../lib/server/ip';
 import { nextUtcMonthIso, peekFreeMonthlyUsed } from '../../../../lib/server/monthlyQuota';
 import { assertPermission, hasPermission } from '../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../lib/server/rateLimit';
-import { requireOrgContext } from '../../../../lib/server/session';
+import { isMemberSeatActive, requireOrgContext } from '../../../../lib/server/session';
 import { CONTROL_CHARS_RE } from '../../../../lib/server/schemas';
 
 export const runtime = 'nodejs';
@@ -56,7 +56,7 @@ export async function GET(req: Request) {
 
     const isInFreeTrial = ctx.organization.subscriptionStatus === 'trialing';
 
-    const [invoiceCount, clientCount, itemCount, monthlyUsed, memberships, trialEligibility, saveOffer] =
+    const [invoiceCount, clientCount, itemCount, monthlyUsed, rawMemberships, trialEligibility, saveOffer] =
       await Promise.all([
         ctx.scoped.countInvoices(),
         ctx.scoped.countClients(),
@@ -66,6 +66,7 @@ export async function GET(req: Request) {
           : Promise.resolve(0),
         db
           .select({
+            memberId: schema.member.id,
             id: schema.organization.id,
             name: schema.organization.name,
             type: schema.organization.type,
@@ -98,6 +99,12 @@ export async function GET(req: Request) {
           isInFreeTrial
         ),
       ]);
+
+    const now = new Date();
+    const activeMembershipFlags = await Promise.all(
+      rawMemberships.map((m) => isMemberSeatActive(db, m, m.memberId, m.role, now))
+    );
+    const memberships = rawMemberships.filter((_, idx) => activeMembershipFlags[idx]);
 
     const pdfQuota =
       ctx.effectivePlan === 'free' && entitlements.pdfLimit

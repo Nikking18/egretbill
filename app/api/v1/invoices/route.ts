@@ -124,6 +124,16 @@ export async function POST(req: Request) {
       });
 
       const entitlements = getEntitlements(effectivePlan);
+      if (
+        !entitlements.estimateAgreements &&
+        (Boolean(input.agreementTitle?.trim()) || Boolean(input.agreementBody?.trim()))
+      ) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Estimate scope agreements require a Pro or Business plan.'
+        );
+      }
       const docType = input.documentType ?? 'invoice';
       const lateFeePolicy = parseLateFeePolicy((lockedOrg ?? ctx.organization).metadata);
       let finalIssuerSnapshot = encoded.invoiceValues.issuerSnapshot;

@@ -861,9 +861,10 @@ describe('Phase 2 Security Hardening Regression Suite (fix/security-phase2-e3428
     expect(pdfBuf.subarray(0, 4).toString('utf8')).toBe('%PDF');
   });
 
-  it('SEC-20-04 & SEC-01-F1: MemoryQuotaStore/MemoryRateLimitStore evict oldest entries at cap and stripeRequest scrubs upstream errors', async () => {
-    // 1. MemoryQuotaStore evicts oldest entry instead of blocking new visitors at cap (10,000)
-    const qStore = new MemoryQuotaStore(() => 1_000_000);
+  it('SEC-20-04 & SEC-D11-01 & SEC-01-F1: MemoryQuotaStore/MemoryRateLimitStore fail closed on active entries at cap (pruning expired first) and stripeRequest scrubs upstream errors', async () => {
+    // 1. MemoryQuotaStore never evicts active entries at cap (10,000) — fails closed, while pruning expired entries first
+    let nowMs = 1_000_000;
+    const qStore = new MemoryQuotaStore(() => nowMs);
     for (let i = 0; i < 10_000; i += 1) {
       await qStore.consume(`cnt:${i}`, `idem:${i}`, 2, 3600, 900);
     }
@@ -874,16 +875,28 @@ describe('Phase 2 Security Hardening Regression Suite (fix/security-phase2-e3428
       3600,
       900
     );
-    expect(allowedNew).toBe(1);
-    expect(countNew).toBe(1);
+    expect(allowedNew).toBe(0);
+    expect(countNew).toBe(2);
 
-    // 2. MemoryRateLimitStore evicts oldest bucket instead of returning MAX_SAFE_INTEGER lockout
-    const rlStore = new MemoryRateLimitStore(() => 1_000_000);
+    // Once entries expire, pruning frees space for new visitors
+    nowMs += 3_600_001;
+    const [allowedAfterExpiry, countAfterExpiry] = await qStore.consume(
+      'cnt:after_expiry',
+      'idem:after_expiry',
+      2,
+      3600,
+      900
+    );
+    expect(allowedAfterExpiry).toBe(1);
+    expect(countAfterExpiry).toBe(1);
+
+    // 2. MemoryRateLimitStore never evicts active buckets at cap (10,000) — fails closed with MAX_SAFE_INTEGER
+    const rlStore = new MemoryRateLimitStore(() => nowMs);
     for (let i = 0; i < 10_000; i += 1) {
       await rlStore.increment(`rl:${i}`, 60);
     }
     const rlNew = await rlStore.increment('rl:new_visitor', 60);
-    expect(rlNew.count).toBe(1);
+    expect(rlNew.count).toBe(Number.MAX_SAFE_INTEGER);
 
     // 3. stripeRequest redacts raw Stripe errors and returns generic client message
     process.env.STRIPE_SECRET_KEY = 'sk_test_mock';

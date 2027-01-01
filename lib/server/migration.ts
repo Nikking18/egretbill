@@ -6,10 +6,12 @@ import { FREE_CLOUD_LIMITS, getEffectivePlan, getTrialInfo } from '../entitlemen
 import { sanitizeISODate } from '../invoiceDefaults';
 import { DEFAULT_BUSINESS_PROFILE } from '../storage';
 import type { InvoiceLanguage, LineItem, PdfTemplateStyle } from '../types';
+import { writeAuditLog } from './audit';
 import { getDb } from './db';
 import { withOrgScope } from './db/orgScope';
 import * as schema from './db/schema';
-import { ApiError } from './http';
+import { parseDualApprovalPolicy, requiresDualApproval } from './dualApproval';
+import { ApiError, sanitizeErrorForLog } from './http';
 import {
   decodeLogoDataUrl,
   makeLogoStorageKey,
@@ -17,6 +19,8 @@ import {
 } from './logo';
 import {
   bpsToPercent,
+  fromMinorUnits,
+  milliToQuantity,
   percentToBps,
   percentToPpm,
   quantityToMilli,
@@ -325,7 +329,7 @@ export async function runMigrationImport(
       if (err instanceof ApiError) {
         warnings.push(`Could not import business logo: ${err.message}`);
       } else {
-        console.error('[migration] logo import error:', err);
+        console.error('[migration] logo import error:', sanitizeErrorForLog(err));
         warnings.push('Could not import business logo; all other data was imported.');
       }
     }
@@ -362,7 +366,7 @@ export async function runMigrationImport(
           `Skipped invalid signature data on imported ${inv.invoiceNumber ?? 'document'}: ${sigErr.message}`
         );
       } else {
-        console.error('[migration] signature validation error:', sigErr);
+        console.error('[migration] signature validation error:', sanitizeErrorForLog(sigErr));
         warnings.push(
           `Skipped invalid signature data on imported ${inv.invoiceNumber ?? 'document'}: invalid signature`
         );
@@ -572,6 +576,23 @@ export async function runMigrationImport(
           defaultProfile = insertedProfile ?? null;
         }
         imported.profile = true;
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'profile.updated',
+            entityType: 'business_profile',
+            entityId: defaultProfile?.id ?? ctx.organization.id,
+            diff: {
+              source: payload.source,
+              imported: true,
+              emailChanged,
+            },
+          },
+          tx
+        );
       } else if (uploadedLogoKey) {
         // Profile was not imported (e.g., invalid/untouched edge case) -> clean up unused upload
         previousLogoKeyToDelete = uploadedLogoKey;
@@ -748,6 +769,13 @@ export async function runMigrationImport(
       }
 
       let currentInvoiceCount = existingInvoices.length;
+      const dualPolicy =
+        effectivePlan === 'business'
+          ? parseDualApprovalPolicy(lockedOrg.metadata)
+          : null;
+      const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
+        .trim()
+        .toUpperCase();
       const fallbackCurrency =
         validCurrencyCode(payload.businessProfile?.defaultCurrency) ||
         defaultProfile?.defaultCurrency.trim() ||
@@ -854,15 +882,23 @@ export async function runMigrationImport(
           : null;
         const estimateSignerTitle: string | null = preSig ? preSig.sig.signerTitle : null;
 
-        const normalizedLines: LineItem[] = (inv.lineItems ?? []).map((li, idx) => ({
-          id: li.id || `line-${idx}`,
-          description: li.description ?? '',
-          quantity: li.quantity ?? 1,
-          unitType: li.unitType ?? 'hour',
-          unitPrice: li.unitPrice ?? 0,
-          discount: li.discount ?? 0,
-          taxable: Boolean(li.taxable),
-        }));
+        const normalizedLines: LineItem[] = (inv.lineItems ?? []).map((li, idx) => {
+          const rawQty = li.quantity ?? 1;
+          const safeQty = Number.isFinite(rawQty) ? Math.max(0, rawQty) : 1;
+          const rawPrice = li.unitPrice ?? 0;
+          const safePrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
+          const rawDisc = li.discount ?? 0;
+          const safeDisc = Number.isFinite(rawDisc) ? Math.max(0, rawDisc) : 0;
+          return {
+            id: li.id || `line-${idx}`,
+            description: li.description ?? '',
+            quantity: milliToQuantity(quantityToMilli(safeQty)),
+            unitType: li.unitType ?? 'hour',
+            unitPrice: fromMinorUnits(toMinorUnits(safePrice, currencyCode), currencyCode),
+            discount: fromMinorUnits(toMinorUnits(safeDisc, currencyCode), currencyCode),
+            taxable: Boolean(li.taxable),
+          };
+        });
 
         const discountType = inv.invoiceDiscountType ?? 'flat';
         const rawDiscountVal =
@@ -915,6 +951,35 @@ export async function runMigrationImport(
             ? 0
             : Math.max(0, netPayableMu - amountPaidMu);
 
+        let finalStatus = normalizedStatus;
+        let finalAmountPaidMu = amountPaidMu;
+        let finalBalanceDueMu = balanceDueMu;
+        let downgradedFromStatus: string | null = null;
+        const isLiveStatus =
+          normalizedStatus === 'Sent' ||
+          normalizedStatus === 'Viewed' ||
+          normalizedStatus === 'Overdue' ||
+          normalizedStatus === 'Paid';
+        if (
+          isLiveStatus &&
+          dualPolicy?.enabled &&
+          requiresDualApproval(
+            dualPolicy,
+            grandTotalMu,
+            issuerSnapshot?.documentType,
+            currencyCode,
+            defaultCurrencyCode
+          )
+        ) {
+          downgradedFromStatus = normalizedStatus;
+          finalStatus = 'Draft';
+          finalAmountPaidMu = 0;
+          finalBalanceDueMu = netPayableMu;
+          warnings.push(
+            `Invoice ${finalNumber} was imported as Draft because it meets your Dual Approval threshold (${ctx.role} import) and requires teammate approval before issuing.`
+          );
+        }
+
         const [insertedInv] = await tx
           .insert(schema.invoices)
           .values({
@@ -925,7 +990,7 @@ export async function runMigrationImport(
             externalLocalId: extId,
             invoiceNumber: finalNumber,
             publicToken: generatePublicToken(),
-            status: normalizedStatus,
+            status: finalStatus,
             ...(isCancelled
               ? {
                   voidedAt: safeTimestamp(inv.updatedAt, now),
@@ -972,8 +1037,8 @@ export async function runMigrationImport(
             taxableSubtotalMu: toMinorUnits(totals.taxableSubtotal, currencyCode),
             taxTotalMu: toMinorUnits(totals.taxTotal, currencyCode),
             grandTotalMu,
-            amountPaidMu,
-            balanceDueMu,
+            amountPaidMu: finalAmountPaidMu,
+            balanceDueMu: finalBalanceDueMu,
             notes: inv.notes ?? '',
             paymentInstructions: inv.paymentInstructions ?? '',
             paymentLink: sanitizeMigrationPaymentLink(inv.paymentLink).value ?? '',
@@ -1011,6 +1076,29 @@ export async function runMigrationImport(
           );
         }
 
+        if (insertedInv) {
+          await writeAuditLog(
+            {
+              organizationId: ctx.organization.id,
+              actorUserId: ctx.user.id,
+              actorType: 'user',
+              actorRole: ctx.role,
+              action: 'invoice.created',
+              entityType: 'invoice',
+              entityId: insertedInv.id,
+              diff: {
+                source: payload.source,
+                imported: true,
+                invoiceNumber: finalNumber,
+                status: finalStatus,
+                grandTotalMu,
+                ...(downgradedFromStatus ? { downgradedFromStatus } : {}),
+              },
+            },
+            tx
+          );
+        }
+
         existingInvoiceExtIds.add(extId);
         existingInvoiceNumbers.add(finalNumber);
         imported.invoices++;
@@ -1021,7 +1109,7 @@ export async function runMigrationImport(
     // Rollback any newly uploaded logo blob so failed transactions never leave orphaned objects
     if (uploadedLogoKey) {
       await storage.delete(uploadedLogoKey).catch((delErr) => {
-        console.error('[migration] failed rolling back uploaded logo:', delErr);
+        console.error('[migration] failed rolling back uploaded logo:', sanitizeErrorForLog(delErr));
       });
     }
     throw err;
@@ -1030,7 +1118,7 @@ export async function runMigrationImport(
   // Post-commit best-effort cleanup of replaced logo
   if (previousLogoKeyToDelete) {
     await storage.delete(previousLogoKeyToDelete).catch((delErr) => {
-      console.error('[migration] failed cleaning up previous logo:', delErr);
+      console.error('[migration] failed cleaning up previous logo:', sanitizeErrorForLog(delErr));
     });
   }
 

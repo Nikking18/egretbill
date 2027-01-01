@@ -28,6 +28,8 @@ import {
 } from '../../../../../../../lib/server/http';
 import {
   bpsToPercent,
+  fromMinorUnits,
+  milliToQuantity,
   quantityToMilli,
   toMinorUnits,
 } from '../../../../../../../lib/server/money';
@@ -285,6 +287,29 @@ export async function POST(
       const taxRateBps = Math.round(taxRatePercent * 100);
       const taxRatePpm = Math.round(taxRatePercent * 10_000);
       const lineItemsInput = Array.isArray(preview.lineItems) ? preview.lineItems : [];
+      const normalizedLines: LineItem[] = lineItemsInput.map((li, idx) => {
+        const rawQty =
+          typeof li.quantity === 'number' && Number.isFinite(li.quantity)
+            ? Math.max(0, li.quantity)
+            : 1;
+        const rawPrice =
+          typeof li.unitPrice === 'number' && Number.isFinite(li.unitPrice)
+            ? Math.max(0, li.unitPrice)
+            : 0;
+        const rawDisc =
+          typeof li.discount === 'number' && Number.isFinite(li.discount)
+            ? Math.max(0, li.discount)
+            : 0;
+        return {
+          id: li.id || `line-${idx}`,
+          description: li.description || 'Service',
+          quantity: milliToQuantity(quantityToMilli(rawQty)),
+          unitType: li.unitType || 'item',
+          unitPrice: fromMinorUnits(toMinorUnits(rawPrice, currencyCode), currencyCode),
+          discount: fromMinorUnits(toMinorUnits(rawDisc, currencyCode), currencyCode),
+          taxable: li.taxable !== false,
+        };
+      });
 
       let sourceInvoice: typeof schema.invoices.$inferSelect | null = null;
       if (draft.sourceInvoiceId) {
@@ -407,7 +432,7 @@ export async function POST(
           : 0;
 
       const recalculated = calculateInvoiceTotals(
-        lineItemsInput,
+        normalizedLines,
         'flat',
         0,
         taxRatePercent,
@@ -500,24 +525,20 @@ export async function POST(
         .returning();
 
       const insertedLines =
-        lineItemsInput.length > 0
+        normalizedLines.length > 0
           ? await tx
               .insert(schema.invoiceLineItems)
               .values(
-                lineItemsInput.map((li, idx) => ({
+                normalizedLines.map((li, idx) => ({
                   invoiceId: newInvoice.id,
                   organizationId: ctx.organization.id,
                   position: idx,
-                  description: li.description || 'Service',
-                  quantityMilli: quantityToMilli(
-                    typeof li.quantity === 'number' && Number.isFinite(li.quantity)
-                      ? Math.max(0, li.quantity)
-                      : (li.quantity ?? 1)
-                  ),
-                  unitType: li.unitType || 'item',
-                  unitPriceMu: toMinorUnits(li.unitPrice || 0, currencyCode),
-                  discountMu: 0,
-                  taxable: li.taxable !== false,
+                  description: li.description,
+                  quantityMilli: quantityToMilli(li.quantity),
+                  unitType: li.unitType,
+                  unitPriceMu: toMinorUnits(li.unitPrice, currencyCode),
+                  discountMu: toMinorUnits(li.discount, currencyCode),
+                  taxable: li.taxable,
                 }))
               )
               .returning()

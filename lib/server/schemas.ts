@@ -38,7 +38,15 @@ export const StrictSingleEmailSchema = z
     'Please enter a valid single email address.'
   );
 
-const str = (max: number) => z.string().max(max).optional().default('');
+const str = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((v) => !v.includes('\u0000'), 'Input cannot contain null bytes.')
+    .optional()
+    .default('');
+const nonNullStr = (schema: z.ZodString) =>
+  schema.refine((v) => !v.includes('\u0000'), 'Input cannot contain null bytes.');
 const money = z.number().finite().min(0).max(1e11);
 
 const TemplateStyleSchema = z.enum(
@@ -141,9 +149,9 @@ export const ProfileUpdateSchema = z.object({
     .regex(CURRENCY_CODE_RE, 'Currency code must be a 3-letter ISO code')
     .optional()
     .default('USD'),
-  defaultCurrencySymbol: z.string().max(8).optional().default('$'),
+  defaultCurrencySymbol: nonNullStr(z.string().max(8)).optional().default('$'),
   defaultTaxRate: z.number().finite().min(0).max(100).optional().default(0),
-  defaultPaymentTerms: z.string().max(60).optional().default('Net 15 Days'),
+  defaultPaymentTerms: nonNullStr(z.string().max(60)).optional().default('Net 15 Days'),
   defaultNotes: str(3000),
   defaultTerms: str(3000),
   defaultTemplateStyle: TemplateStyleSchema.optional().default('classic'),
@@ -179,7 +187,7 @@ export const ProfileUpdateSchema = z.object({
 export type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
 
 export const ClientWriteSchema = z.object({
-  name: z.string().trim().min(1, 'Client name is required').max(200),
+  name: nonNullStr(z.string().trim().min(1, 'Client name is required').max(200)),
   company: str(200),
   email: z
     .string()
@@ -204,9 +212,9 @@ export const ClientWriteSchema = z.object({
 export type ClientWriteInput = z.infer<typeof ClientWriteSchema>;
 
 export const ItemWriteSchema = z.object({
-  name: z.string().trim().min(1, 'Item name is required').max(200),
+  name: nonNullStr(z.string().trim().min(1, 'Item name is required').max(200)),
   description: str(1000),
-  unitType: z.string().trim().min(1).max(40).optional().default('hour'),
+  unitType: nonNullStr(z.string().trim().min(1).max(40)).optional().default('hour'),
   defaultUnitPrice: money.optional().default(0),
   taxable: z.boolean().optional().default(false),
 });
@@ -214,10 +222,10 @@ export const ItemWriteSchema = z.object({
 export type ItemWriteInput = z.infer<typeof ItemWriteSchema>;
 
 export const InvoiceLineItemWriteSchema = z.object({
-  id: z.string().max(100).optional(),
+  id: nonNullStr(z.string().max(100)).optional(),
   description: str(1000),
   quantity: z.number().finite().min(0).max(1e9).default(1),
-  unitType: z.string().max(40).optional().default('hour'),
+  unitType: nonNullStr(z.string().max(40)).optional().default('hour'),
   unitPrice: money.default(0),
   discount: money.optional().default(0),
   taxable: z.boolean().optional().default(false),
@@ -246,9 +254,9 @@ export const InvoiceWriteSchema = z
       ])
       .optional()
       .default(''),
-    paymentTerms: z.string().max(60).optional().default('Net 15 Days'),
+    paymentTerms: nonNullStr(z.string().max(60)).optional().default('Net 15 Days'),
     status: InvoiceStatusSchema.optional().default('Draft'),
-    clientId: z.string().max(100).nullable().optional(),
+    clientId: nonNullStr(z.string().max(100)).nullable().optional(),
     clientName: str(200),
     clientCompany: str(200),
     clientEmail: z
@@ -284,7 +292,7 @@ export const InvoiceWriteSchema = z
       .optional(),
     reverseCharge: z.boolean().optional(),
     smallBusinessExempt: z.boolean().optional(),
-    secondaryTaxLabel: z.string().trim().max(40).optional(),
+    secondaryTaxLabel: nonNullStr(z.string().trim().max(40)).optional(),
     secondaryTaxRate: z.number().finite().min(0).max(100).optional(),
     templateStyle: TemplateStyleSchema.optional(),
     invoiceLanguage: InvoiceLanguageSchema.optional(),
@@ -294,7 +302,7 @@ export const InvoiceWriteSchema = z
       .toUpperCase()
       .regex(CURRENCY_CODE_RE)
       .optional(),
-    currencySymbol: z.string().max(8).optional(),
+    currencySymbol: nonNullStr(z.string().max(8)).optional(),
     lineItems: z.array(InvoiceLineItemWriteSchema).max(100),
     invoiceDiscountType: z.enum(['flat', 'percent']).optional().default('flat'),
     invoiceDiscountValue: money.optional().default(0),
@@ -320,8 +328,8 @@ export const InvoiceWriteSchema = z
     paymentLink: PaymentLinkSchema,
     terms: str(3000),
     lateFeeOptOut: z.boolean().optional(),
-    agreementTitle: z.string().trim().max(160).optional(),
-    agreementBody: z.string().trim().max(8000).optional(),
+    agreementTitle: nonNullStr(z.string().trim().max(160)).optional(),
+    agreementBody: nonNullStr(z.string().trim().max(8000)).optional(),
   })
   .refine(
     (data) =>
@@ -338,7 +346,7 @@ export const InvoicePatchSchema = z
   .object({
     status: InvoiceStatusSchema.optional(),
     amountPaid: money.optional(),
-    reason: z.string().trim().max(500).optional(),
+    reason: nonNullStr(z.string().trim().max(500)).optional(),
     reminderSnoozedUntil: z
       .union([
         z.literal(''),
@@ -363,14 +371,16 @@ export type InvoicePatchInput = z.infer<typeof InvoicePatchSchema>;
 
 export const EstimateApproveSchema = z
   .object({
-    approverName: z
-      .string()
-      .trim()
-      .min(1, 'Please enter your name to approve this estimate.')
-      .max(120),
+    approverName: nonNullStr(
+      z
+        .string()
+        .trim()
+        .min(1, 'Please enter your name to approve this estimate.')
+        .max(120)
+    ),
     signatureType: z.enum(['typed', 'drawn']).optional().default('typed'),
-    signatureData: z.string().trim().max(220_000).optional(),
-    signerTitle: z.string().trim().max(120).optional(),
+    signatureData: nonNullStr(z.string().trim().max(220_000)).optional(),
+    signerTitle: nonNullStr(z.string().trim().max(120)).optional(),
     signerEmail: z
       .string()
       .max(320)
@@ -385,7 +395,7 @@ export const EstimateApproveSchema = z
         'Invalid signer email address'
       ),
     agreementAccepted: z.boolean().optional(),
-    expectedUpdatedAt: z.string().trim().max(64).optional(),
+    expectedUpdatedAt: nonNullStr(z.string().trim().max(64)).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.signatureType === 'drawn') {

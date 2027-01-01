@@ -11,6 +11,7 @@ import {
   jsonNoStore,
   parseJsonBody,
   readFormDataWithLimit,
+  sanitizeErrorForLog,
 } from '../../../../lib/server/http';
 import {
   decodeLogoDataUrl,
@@ -158,14 +159,14 @@ export async function POST(req: Request) {
       });
     } catch (dbErr) {
       await storage.delete(newKey).catch((delErr) => {
-        console.error('[logo] rollback delete failed:', delErr);
+        console.error('[logo] rollback delete failed:', sanitizeErrorForLog(delErr));
       });
       throw dbErr;
     }
 
     if (previousKey && previousKey !== newKey) {
       await storage.delete(previousKey).catch((delErr) => {
-        console.error('[logo] cleanup of previous logo failed:', delErr);
+        console.error('[logo] cleanup of previous logo failed:', sanitizeErrorForLog(delErr));
       });
     }
 
@@ -217,7 +218,7 @@ export async function DELETE(req: Request) {
     if (previousKey) {
       await getObjectStorage()
         .delete(previousKey)
-        .catch((delErr) => console.error('[logo] delete failed:', delErr));
+        .catch((delErr) => console.error('[logo] delete failed:', sanitizeErrorForLog(delErr)));
     }
 
     return jsonNoStore({ ok: true });

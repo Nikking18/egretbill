@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const allowDevEndpoint =
     !process.env.VERCEL_ENV &&
-    (process.env.NODE_ENV === 'test' || process.env.ALLOW_DEV_MAGIC_LINK === 'true');
+    ((process.env.NODE_ENV === 'test' && process.env.VITEST === 'true') ||
+      process.env.ALLOW_DEV_MAGIC_LINK === 'true');
   if (!allowDevEndpoint || !isDevMagicLinkEnabled()) {
     return jsonNoStore({ error: 'not_found', message: 'Not found.' }, 404);
   }

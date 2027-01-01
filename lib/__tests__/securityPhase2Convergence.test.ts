@@ -1358,7 +1358,7 @@ describe('Phase 2 Security Convergence Regression Suite', () => {
       const w9Res = await CLIENT_ACTION_POST(
         new Request('http://localhost:3000/api/i/tok_pub_w9_1234567890/client-action', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
           body: JSON.stringify({ action: 'request_w9', note: 'Need W-9' }),
         }),
         { params: Promise.resolve({ token: 'tok_pub_w9_1234567890' }) }
