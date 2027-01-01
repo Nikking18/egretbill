@@ -1011,6 +1011,11 @@ export function PricingPageClient() {
           </div>
         </section>
 
+        {/* Switching reassurance (plain English, no price changes) */}
+        <p className="max-w-5xl mx-auto text-center text-xs sm:text-sm font-semibold text-[#2F4338]">
+          Switch in 60 seconds with guided CSV import · AI stays off unless you turn it on
+        </p>
+
         {/* Sleek Guest Mode Strip */}
         <div className="max-w-5xl mx-auto rounded-2xl border border-[#DCE6DF] bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
           <p className="text-xs sm:text-sm text-[#2F4338] leading-relaxed">
