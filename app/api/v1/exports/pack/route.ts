@@ -414,16 +414,6 @@ export async function GET(req: Request) {
         .limit(remainingCsvLineBudget + 1);
       if (rows.length > remainingCsvLineBudget) {
         lineItemsTruncated = true;
-        const boundaryInvoiceId = rows[remainingCsvLineBudget].invoiceId;
-        for (let k = 0; k < remainingCsvLineBudget; k += 1) {
-          const li = rows[k];
-          if (li.invoiceId === boundaryInvoiceId) continue;
-          const list = csvExtraLinesByInv.get(li.invoiceId) ?? [];
-          list.push(li);
-          csvExtraLinesByInv.set(li.invoiceId, list);
-        }
-        csvExtraLinesByInv.delete(boundaryInvoiceId);
-        remainingCsvLineBudget = 0;
         break;
       }
       for (const li of rows) {
@@ -434,11 +424,11 @@ export async function GET(req: Request) {
       remainingCsvLineBudget -= rows.length;
     }
 
-    if (lineItemsTruncated && (csvFormat === 'qbo' || csvFormat === 'xero')) {
+    if (lineItemsTruncated) {
       throw new ApiError(
         413,
         'payload_too_large',
-        'Export period contains too many invoice line items for a single accounting CSV. Narrow your date range (for example, Q1–Q4) and try again.'
+        'Export period contains too many invoice line items for a single export pack. Narrow your date range (for example, Q1–Q4) and try again.'
       );
     }
 
@@ -470,9 +460,8 @@ export async function GET(req: Request) {
       row,
       inv: serializedByInvId.get(row.id)!,
     }));
-    const partTruncated =
+    const truncated =
       !activePart && (totalParts > 1 || filteredRows.length > MAX_EXPORT_PACK_PDFS);
-    const truncated = partTruncated || lineItemsTruncated;
 
     // 1. Render invoice PDFs (scoped to selected part or Part 1, capped at MAX_EXPORT_PACK_PDFS)
     for (const { row, inv } of pdfTargets) {
@@ -891,14 +880,9 @@ export async function GET(req: Request) {
         `Invoices in CSV ledgers: ${filteredRows.length}`,
         `Invoice PDFs bundled: ${pdfTargets.length}`,
       ];
-      if (partTruncated) {
+      if (truncated) {
         noticeLines.push(
           `Note: Unpartitioned export bundles Part 1 only (capped at ${MAX_EXPORT_PACK_PDFS} PDFs, 25 MB attachments/receipts, and ${MAX_EXPORT_PACK_ENTRIES} asset entries per ZIP) to prevent timeouts. Use ?part=1..${totalParts} or narrow the date range (from/to) to export remaining parts.`
-        );
-      }
-      if (lineItemsTruncated) {
-        noticeLines.push(
-          `Note: Period-wide invoice CSV ledger line items exceeded the ${MAX_EXPORT_LINE_ITEMS.toLocaleString('en-US')} row limit and were truncated. Emitted invoice PDFs in this ZIP remain complete; narrow the date range (e.g., quarterly Q1-Q4 filter with from/to) for complete CSV line-item ledgers.`
         );
       }
       if (attachmentsOmitted > 0) {
