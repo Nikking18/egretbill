@@ -21,6 +21,7 @@ import { BusinessSettings } from '../../components/BusinessSettings';
 import { BookkeeperConsoleClient } from '../../components/BookkeeperConsoleClient';
 import { BLOG_POSTS } from '../blogs';
 import { BUYER_GUIDES } from '../buyerGuides';
+import { calculateInvoiceTotals } from '../calculations';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { createBlankInvoice } from '../invoiceDefaults';
 import { splitPdfWord } from '../pdf/fonts';
@@ -965,6 +966,95 @@ describe('Phase 1 QA Regression Suite (fix/qa-phase1-e3428f0)', () => {
     expect(whtXml).toContain('<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>');
     expect(whtXml).toContain('<cbc:PrepaidAmount currencyID="EUR">1000.00</cbc:PrepaidAmount>');
     expect(whtXml).toContain('<cbc:PayableAmount currencyID="EUR">0.00</cbc:PayableAmount>');
+  });
+
+  it('PR #72 XRechnung Refinement: tax-inclusive late-fee discount allocation & 100% withholding Paid invoice', () => {
+    const profile = {
+      ...DEFAULT_BUSINESS_PROFILE,
+      name: 'Euro Studio GmbH',
+      email: 'ap@euro.example',
+      address: 'Friedrichstrasse 1\n10117 Berlin\nGermany',
+      taxId: 'DE123456789',
+      defaultCurrency: 'EUR',
+      defaultCurrencySymbol: '€',
+    };
+
+    // 1. EUR, inclusive 19% VAT, 3 x EUR 10 taxable lines, 90% discount, active EUR 25 non-taxable late fee
+    const inv = createBlankInvoice(profile, 'RE-INCL-LF-1', {
+      withSampleItem: false,
+      now: new Date(2026, 6, 1),
+    });
+    inv.currencyCode = 'EUR';
+    inv.currencySymbol = '€';
+    inv.taxMode = 'inclusive';
+    inv.taxRate = 19;
+    inv.invoiceDiscountType = 'percent';
+    inv.invoiceDiscountValue = 90;
+    inv.clientName = 'DE Buyer';
+    inv.clientAddress = 'Musterstrasse 1\n10115 Berlin\nGermany';
+    inv.paymentInstructions = 'IBAN DE89370400440532013000';
+    inv.lateFeeRule = {
+      enabled: true,
+      mode: 'flat',
+      value: 25,
+      graceDays: 5,
+      label: 'Late Fee',
+      currencyCode: 'EUR',
+    };
+    inv.lateFeeAppliedAt = '2026-07-10T00:00:00.000Z';
+    inv.lateFeeAmount = 25;
+    (inv as typeof inv & { lateFeeLineItemId?: string }).lateFeeLineItemId = 'lf-1';
+    inv.lineItems = [
+      { id: 't1', description: 'Task 1', quantity: 1, unitType: 'unit', unitPrice: 10, discount: 0, taxable: true },
+      { id: 't2', description: 'Task 2', quantity: 1, unitType: 'unit', unitPrice: 10, discount: 0, taxable: true },
+      { id: 't3', description: 'Task 3', quantity: 1, unitType: 'unit', unitPrice: 10, discount: 0, taxable: true },
+      { id: 'lf-1', description: 'Late Fee', quantity: 1, unitType: 'flat', unitPrice: 25, discount: 0, taxable: false },
+    ];
+
+    const expectedTotals = calculateInvoiceTotals(
+      inv.lineItems,
+      inv.invoiceDiscountType,
+      inv.invoiceDiscountValue,
+      inv.taxRate,
+      0,
+      0,
+      inv.status,
+      inv.currencyCode,
+      { taxInclusive: true, lateFeeLineItemId: 'lf-1' }
+    );
+    const xml = buildXRechnungXml(inv, profile);
+
+    const lineMatches = [...xml.matchAll(/<cac:InvoiceLine>[\s\S]*?<cbc:LineExtensionAmount currencyID="EUR">([0-9.-]+)<\/cbc:LineExtensionAmount>/g)];
+    expect(lineMatches).toHaveLength(4);
+    const lineSumCents = lineMatches.reduce((acc, m) => acc + Math.round(Number(m[1]) * 100), 0);
+
+    const lmtBlock = /<cac:LegalMonetaryTotal>[\s\S]*?<\/cac:LegalMonetaryTotal>/.exec(xml)?.[0] ?? '';
+    const lmtLineExt = Number(/<cbc:LineExtensionAmount currencyID="EUR">([0-9.-]+)<\/cbc:LineExtensionAmount>/.exec(lmtBlock)?.[1] ?? NaN);
+    const lmtTaxIncl = Number(/<cbc:TaxInclusiveAmount currencyID="EUR">([0-9.-]+)<\/cbc:TaxInclusiveAmount>/.exec(lmtBlock)?.[1] ?? NaN);
+    expect(Math.round(lmtLineExt * 100)).toBe(lineSumCents);
+    expect(lmtTaxIncl).toBe(expectedTotals.grandTotal);
+
+    // 2. Paid EUR 1,000 invoice with 100% withholding (withholdingRateBps: 10000, amountPaid: 0, status: 'Paid')
+    const fullWhtInv = createBlankInvoice(profile, 'RE-WHT-100PCT', {
+      withSampleItem: false,
+      now: new Date(2026, 6, 1),
+    });
+    fullWhtInv.currencyCode = 'EUR';
+    fullWhtInv.currencySymbol = '€';
+    fullWhtInv.taxRate = 0;
+    fullWhtInv.withholdingRateBps = 10000;
+    fullWhtInv.status = 'Paid';
+    fullWhtInv.amountPaid = 0;
+    fullWhtInv.clientName = 'DE Buyer';
+    fullWhtInv.clientAddress = 'Musterstrasse 1\n10115 Berlin\nGermany';
+    fullWhtInv.paymentInstructions = 'IBAN DE89370400440532013000';
+    fullWhtInv.lineItems = [
+      { id: 'w1', description: 'Contract', quantity: 1, unitType: 'flat', unitPrice: 1000, discount: 0, taxable: false },
+    ];
+
+    const fullWhtXml = buildXRechnungXml(fullWhtInv, profile);
+    expect(fullWhtXml).toContain('<cbc:PrepaidAmount currencyID="EUR">1000.00</cbc:PrepaidAmount>');
+    expect(fullWhtXml).toContain('<cbc:PayableAmount currencyID="EUR">0.00</cbc:PayableAmount>');
   });
 
   it('PR #72 Draft Approve: recalculates totals with inherited taxMode/secondaryTax and subtracts withholding from balanceDueMu', async () => {

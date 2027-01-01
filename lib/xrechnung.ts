@@ -395,6 +395,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
     invoice.taxRatePpm >= 0
       ? invoice.taxRatePpm / 10_000
       : rawInvoiceTaxRate;
+  const lateFeeLineItemId = resolveActiveLateFeeLineItemId(invoice, currencyCode);
   const totals = calculateInvoiceTotals(
     invoice.lineItems,
     invoice.invoiceDiscountType,
@@ -414,7 +415,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
       taxInclusive: isTaxInclusive,
       withholdingTaxRate: (invoice.withholdingRateBps ?? 0) / 100,
       ratePpm: invoice.taxRatePpm,
-      lateFeeLineItemId: resolveActiveLateFeeLineItemId(invoice, currencyCode),
+      lateFeeLineItemId,
     }
   );
 
@@ -565,17 +566,26 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
   const extractNetFromInclusive =
     isTaxInclusive && primaryCat.code === 'S' && combinedRatePct > 0;
 
+  const isEffectiveTaxableLine = (li: Invoice['lineItems'][number]): boolean =>
+    (li.taxable === true || String(li.taxable) === 'true') &&
+    !(lateFeeLineItemId && li.id === lateFeeLineItemId);
+
+  const discountableSubtotal = roundAmount(
+    invoice.lineItems.reduce((sum, li) => {
+      if (lateFeeLineItemId && li.id === lateFeeLineItemId) return sum;
+      return sum + calculateLineItemTotal(li, currencyCode);
+    }, 0),
+    currencyCode
+  );
   const rawTaxableSubtotal = roundAmount(
     invoice.lineItems.reduce((sum, li) => {
-      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
-      return isLineTaxable ? sum + calculateLineItemTotal(li, currencyCode) : sum;
+      return isEffectiveTaxableLine(li) ? sum + calculateLineItemTotal(li, currencyCode) : sum;
     }, 0),
     currencyCode
   );
   const rawZeroSubtotal = roundAmount(
     invoice.lineItems.reduce((sum, li) => {
-      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
-      return !isLineTaxable ? sum + calculateLineItemTotal(li, currencyCode) : sum;
+      return !isEffectiveTaxableLine(li) ? sum + calculateLineItemTotal(li, currencyCode) : sum;
     }, 0),
     currencyCode
   );
@@ -599,8 +609,8 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
       roundAmount(totals.grandTotal - combinedTaxTotal, currencyCode)
     );
     const grossTaxableDiscount =
-      totals.subtotal > 0 && totals.discountTotal > 0
-        ? (rawTaxableSubtotal * totals.discountTotal) / totals.subtotal
+      discountableSubtotal > 0 && totals.discountTotal > 0
+        ? (rawTaxableSubtotal * totals.discountTotal) / discountableSubtotal
         : 0;
     taxableDiscount =
       grossTaxableDiscount > 0
@@ -629,7 +639,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
 
     const taxableLineIndices: number[] = [];
     invoice.lineItems.forEach((li, idx) => {
-      if (li.taxable === true || String(li.taxable) === 'true') {
+      if (isEffectiveTaxableLine(li)) {
         taxableLineIndices.push(idx);
       }
     });
@@ -638,8 +648,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
 
     invoice.lineItems.forEach((li, idx) => {
       const grossExt = calculateLineItemTotal(li, currencyCode);
-      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
-      if (!isLineTaxable) {
+      if (!isEffectiveTaxableLine(li)) {
         lineEntries.push({
           li,
           idx,
@@ -690,7 +699,7 @@ export function buildXRechnungXml(invoice: Invoice, profile: BusinessProfile): s
 
     invoice.lineItems.forEach((li, idx) => {
       const lineExt = calculateLineItemTotal(li, currencyCode);
-      const isLineTaxable = li.taxable === true || String(li.taxable) === 'true';
+      const isLineTaxable = isEffectiveTaxableLine(li);
       const lineCat =
         primaryCat.code === 'AE' || primaryCat.code === 'E'
           ? primaryCat
