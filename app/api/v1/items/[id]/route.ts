@@ -11,6 +11,7 @@ import {
 } from '../../../../../lib/server/http';
 import { toMinorUnits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { ItemWriteSchema } from '../../../../../lib/server/schemas';
 import { serializeItem } from '../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../lib/server/session';
@@ -43,6 +44,13 @@ export async function PUT(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'item:write');
+
+    await enforceRateLimit({
+      key: `crud-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -84,6 +92,13 @@ export async function DELETE(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'item:write');
+
+    await enforceRateLimit({
+      key: `crud-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);

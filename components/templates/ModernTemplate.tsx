@@ -17,22 +17,12 @@ import {
 import { getSanitizedClientName, formatUnitLabel } from '../../lib/utils';
 import { INVOICE_LABELS } from '../../lib/i18n/translations';
 import { formatSafeDateTime } from '../../lib/invoiceDefaults';
+import { sanitizeSafeUrl } from '../../lib/safeUrl';
 
 interface TemplateProps {
   invoice: Invoice;
   businessProfile: BusinessProfile;
   id?: string;
-}
-
-function getSafePaymentLink(raw?: string): string | null {
-  const trimmed = (raw || '').trim();
-  if (!trimmed) return null;
-  try {
-    const u = new URL(trimmed);
-    return u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'upi:' ? trimmed : null;
-  } catch {
-    return null;
-  }
 }
 
 function resolveActiveLateFeeLineItemId(invoice: Invoice, currencyCode: string): string | undefined {
@@ -60,7 +50,10 @@ export const ModernTemplate = memo(function ModernTemplate({ invoice, businessPr
   const { code: currencyCode, symbol: currencySymbol } = getInvoiceCurrency(invoice, businessProfile);
   const clientName = getSanitizedClientName(invoice.clientName);
   const logoSrc = getProfileLogoSrc(businessProfile);
-  const safePayLink = getSafePaymentLink(invoice.paymentLink);
+  const safePayLink =
+    sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    }) || null;
 
   const accent =
     businessProfile.brandAccentColor && /^#[0-9a-fA-F]{6}$/.test(businessProfile.brandAccentColor)

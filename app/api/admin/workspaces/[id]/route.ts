@@ -25,6 +25,8 @@ function mergeDetachedSubscriptionMetadata(
   detachedAt: Date
 ): string | null {
   if (!detachedSubId) return existingMetadataText ?? null;
+  const trimmedSubId = detachedSubId.trim();
+  if (!trimmedSubId) return existingMetadataText ?? null;
   let base: Record<string, unknown> = {};
   if (existingMetadataText && existingMetadataText.trim()) {
     try {
@@ -36,7 +38,20 @@ function mergeDetachedSubscriptionMetadata(
       base = {};
     }
   }
-  base.detachedSubId = detachedSubId;
+  const priorIds: string[] = [];
+  if (typeof base.detachedSubId === 'string' && base.detachedSubId.trim()) {
+    priorIds.push(base.detachedSubId.trim());
+  }
+  if (Array.isArray(base.detachedSubIds)) {
+    for (const item of base.detachedSubIds) {
+      if (typeof item === 'string' && item.trim()) {
+        priorIds.push(item.trim());
+      }
+    }
+  }
+  const nextIds = [trimmedSubId, ...priorIds.filter((id) => id !== trimmedSubId)].slice(0, 20);
+  base.detachedSubId = trimmedSubId;
+  base.detachedSubIds = nextIds;
   base.detachedAt = detachedAt.toISOString();
   return JSON.stringify(base);
 }
@@ -84,73 +99,83 @@ export async function PATCH(
     const db = await ensureDbReady();
     const now = new Date();
 
-    const [existing] = await db
-      .select()
-      .from(schema.organization)
-      .where(eq(schema.organization.id, id))
-      .limit(1);
+    const outcome = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(schema.organization)
+        .where(eq(schema.organization.id, id))
+        .for('update')
+        .limit(1);
 
-    if (!existing) {
-      throw new ApiError(404, 'not_found', 'Workspace not found.');
-    }
-
-    if (input.action === 'set_plan') {
-      const [memberCountRow] = await db
-        .select({ total: count() })
-        .from(schema.member)
-        .where(
-          and(
-            eq(schema.member.organizationId, id),
-            inArray(schema.member.role, [...PAID_SEAT_ROLES])
-          )
-        );
-      const activeMembers = Number(memberCountRow?.total ?? 1);
-
-      const isTrialGrant = Boolean(input.trialDays && input.trialDays > 0 && input.plan !== 'free');
-      const nextSeats =
-        input.plan === 'business'
-          ? Math.max(BUSINESS_INCLUDED_SEATS, input.seatsPurchased ?? existing.seatsPurchased ?? 3)
-          : 1;
-
-      if (input.plan === 'business' && nextSeats < activeMembers) {
-        throw new ApiError(
-          400,
-          'seats_below_members',
-          `This workspace currently has ${activeMembers} active paid members. Set seats to at least ${activeMembers} or remove members first.`
-        );
+      if (!existing) {
+        throw new ApiError(404, 'not_found', 'Workspace not found.');
       }
 
-      const detachBilling = Boolean(input.clearBillingSubscription);
-      const hasActiveBillingSub = Boolean(
-        existing.billingSubscriptionId && existing.subscriptionStatus !== 'canceled'
-      );
-      if (hasActiveBillingSub) {
-        if (isTrialGrant) {
+      if (input.action === 'set_plan') {
+        const [memberCountRow] = await tx
+          .select({ total: count() })
+          .from(schema.member)
+          .where(
+            and(
+              eq(schema.member.organizationId, id),
+              inArray(schema.member.role, [...PAID_SEAT_ROLES])
+            )
+          );
+        const activeMembers = Number(memberCountRow?.total ?? 1);
+
+        const isTrialGrant = Boolean(
+          input.trialDays && input.trialDays > 0 && input.plan !== 'free'
+        );
+        const nextSeats =
+          input.plan === 'business'
+            ? Math.max(
+                BUSINESS_INCLUDED_SEATS,
+                input.seatsPurchased ?? existing.seatsPurchased ?? 3
+              )
+            : 1;
+
+        if (input.plan === 'business' && nextSeats < activeMembers) {
           throw new ApiError(
-            409,
-            'conflict',
-            'Cannot grant a trial while an active paid billing subscription is attached. Detach or cancel the subscription first.'
+            400,
+            'seats_below_members',
+            `This workspace currently has ${activeMembers} active paid members. Set seats to at least ${activeMembers} or remove members first.`
           );
         }
-        const allowedOverride =
-          Boolean(input.confirmActiveSubscriptionOverride) ||
-          (input.plan === 'free' && detachBilling);
-        if (!allowedOverride) {
-          throw new ApiError(
-            409,
-            'conflict',
-            'This workspace has an active billing subscription. Pass confirmActiveSubscriptionOverride (or clearBillingSubscription when setting Free) to proceed.'
-          );
+
+        const detachBilling = Boolean(input.clearBillingSubscription);
+        const hasActiveBillingSub = Boolean(
+          existing.billingSubscriptionId && existing.subscriptionStatus !== 'canceled'
+        );
+        if (hasActiveBillingSub) {
+          if (isTrialGrant) {
+            throw new ApiError(
+              409,
+              'conflict',
+              'Cannot grant a trial while an active paid billing subscription is attached. Detach or cancel the subscription first.'
+            );
+          }
+          const allowedOverride =
+            Boolean(input.confirmActiveSubscriptionOverride) ||
+            (input.plan === 'free' && detachBilling);
+          if (!allowedOverride) {
+            throw new ApiError(
+              409,
+              'conflict',
+              'This workspace has an active billing subscription. Pass confirmActiveSubscriptionOverride (or clearBillingSubscription when setting Free) to proceed.'
+            );
+          }
         }
-      }
 
-      const nextStatus =
-        input.plan === 'free' ? 'canceled' : isTrialGrant ? 'trialing' : 'active';
-      const nextMetadata = detachBilling
-        ? mergeDetachedSubscriptionMetadata(existing.metadata, existing.billingSubscriptionId, now)
-        : existing.metadata;
+        const nextStatus =
+          input.plan === 'free' ? 'canceled' : isTrialGrant ? 'trialing' : 'active';
+        const nextMetadata = detachBilling
+          ? mergeDetachedSubscriptionMetadata(
+              existing.metadata,
+              existing.billingSubscriptionId,
+              now
+            )
+          : existing.metadata;
 
-      const { updated, dbAudit } = await db.transaction(async (tx) => {
         const [orgRow] = await tx
           .update(schema.organization)
           .set({
@@ -198,57 +223,51 @@ export async function PATCH(
           tx
         );
 
-        return { updated: orgRow, dbAudit: auditRow };
-      });
+        const auditSummary = `Set plan to ${input.plan.toUpperCase()}${
+          input.plan === 'business' ? ` (${nextSeats} seats)` : ''
+        }${isTrialGrant ? ` (${input.trialDays}-day trial)` : ''}${
+          detachBilling ? ' [Billing subscription detached]' : ''
+        }`;
 
-      const auditSummary = `Set plan to ${input.plan.toUpperCase()}${
-        input.plan === 'business' ? ` (${nextSeats} seats)` : ''
-      }${isTrialGrant ? ` (${input.trialDays}-day trial)` : ''}${
-        detachBilling ? ' [Billing subscription detached]' : ''
-      }`;
-
-      const auditEvent = {
-        id: dbAudit.id,
-        action: input.action,
-        adminEmail: admin.user.email,
-        orgId: id,
-        orgName: existing.name,
-        summary: auditSummary,
-        timestamp: now.toISOString(),
-        persistedTo: 'audit_logs' as const,
-      };
-
-      console.info(
-        '[admin-audit]',
-        JSON.stringify({
-          adminEmail: admin.user.email,
+        const auditEvent = {
+          id: auditRow.id,
           action: input.action,
+          adminEmail: admin.user.email,
           orgId: id,
           orgName: existing.name,
-          plan: input.plan,
-          seatsPurchased: nextSeats,
-          trialDays: input.trialDays ?? 0,
-          detachedBilling: detachBilling,
+          summary: auditSummary,
           timestamp: now.toISOString(),
-        })
-      );
+          persistedTo: 'audit_logs' as const,
+        };
 
-      return jsonNoStore({
-        ok: true,
-        workspace: {
-          id: updated.id,
-          plan: updated.plan,
-          subscriptionStatus: updated.subscriptionStatus,
-          seatsPurchased: updated.seatsPurchased,
-          billingSubscriptionId: updated.billingSubscriptionId,
-          trialEndsAt: updated.trialEndsAt?.toISOString() ?? null,
-        },
-        auditEvent,
-      });
-    }
+        return {
+          responseBody: {
+            ok: true,
+            workspace: {
+              id: orgRow.id,
+              plan: orgRow.plan,
+              subscriptionStatus: orgRow.subscriptionStatus,
+              seatsPurchased: orgRow.seatsPurchased,
+              billingSubscriptionId: orgRow.billingSubscriptionId,
+              trialEndsAt: orgRow.trialEndsAt?.toISOString() ?? null,
+            },
+            auditEvent,
+          },
+          logPayload: {
+            adminEmail: admin.user.email,
+            action: input.action,
+            orgId: id,
+            orgName: existing.name,
+            plan: input.plan,
+            seatsPurchased: nextSeats,
+            trialDays: input.trialDays ?? 0,
+            detachedBilling: detachBilling,
+            timestamp: now.toISOString(),
+          },
+        };
+      }
 
-    if (input.action === 'set_email_pause') {
-      const { updated, dbAudit } = await db.transaction(async (tx) => {
+      if (input.action === 'set_email_pause') {
         const [orgRow] = await tx
           .update(schema.organization)
           .set({
@@ -280,44 +299,38 @@ export async function PATCH(
           tx
         );
 
-        return { updated: orgRow, dbAudit: auditRow };
-      });
-
-      const auditEvent = {
-        id: dbAudit.id,
-        action: input.action,
-        adminEmail: admin.user.email,
-        orgId: id,
-        orgName: existing.name,
-        summary: input.paused
-          ? `Paused email sending (${updated.emailPauseReason || 'default support notice'})`
-          : 'Resumed email sending',
-        timestamp: now.toISOString(),
-        persistedTo: 'audit_logs' as const,
-      };
-
-      console.info(
-        '[admin-audit]',
-        JSON.stringify({
-          adminEmail: admin.user.email,
+        const auditEvent = {
+          id: auditRow.id,
           action: input.action,
+          adminEmail: admin.user.email,
           orgId: id,
           orgName: existing.name,
-          paused: input.paused,
+          summary: input.paused
+            ? `Paused email sending (${orgRow.emailPauseReason || 'default support notice'})`
+            : 'Resumed email sending',
           timestamp: now.toISOString(),
-        })
-      );
+          persistedTo: 'audit_logs' as const,
+        };
 
-      return jsonNoStore({
-        ok: true,
-        emailSendingPaused: updated.emailSendingPaused,
-        auditEvent,
-      });
-    }
+        return {
+          responseBody: {
+            ok: true,
+            emailSendingPaused: orgRow.emailSendingPaused,
+            auditEvent,
+          },
+          logPayload: {
+            adminEmail: admin.user.email,
+            action: input.action,
+            orgId: id,
+            orgName: existing.name,
+            paused: input.paused,
+            timestamp: now.toISOString(),
+          },
+        };
+      }
 
-    // reset_monthly_quota
-    const month = utcMonth(now);
-    const dbAudit = await db.transaction(async (tx) => {
+      // reset_monthly_quota
+      const month = utcMonth(now);
       await tx
         .update(schema.usageMonthly)
         .set({ pdfExportsCount: 0, updatedAt: now })
@@ -328,7 +341,7 @@ export async function PATCH(
           )
         );
 
-      return writeAuditLog(
+      const dbAudit = await writeAuditLog(
         {
           organizationId: id,
           actorUserId: admin.user.id,
@@ -342,32 +355,34 @@ export async function PATCH(
         },
         tx
       );
-    });
 
-    const auditEvent = {
-      id: dbAudit.id,
-      action: input.action,
-      adminEmail: admin.user.email,
-      orgId: id,
-      orgName: existing.name,
-      summary: `Reset ${month} monthly PDF export counter to 0`,
-      timestamp: now.toISOString(),
-      persistedTo: 'audit_logs' as const,
-    };
-
-    console.info(
-      '[admin-audit]',
-      JSON.stringify({
-        adminEmail: admin.user.email,
+      const auditEvent = {
+        id: dbAudit.id,
         action: input.action,
+        adminEmail: admin.user.email,
         orgId: id,
         orgName: existing.name,
-        month,
+        summary: `Reset ${month} monthly PDF export counter to 0`,
         timestamp: now.toISOString(),
-      })
-    );
+        persistedTo: 'audit_logs' as const,
+      };
 
-    return jsonNoStore({ ok: true, month, pdfExportsCount: 0, auditEvent });
+      return {
+        responseBody: { ok: true, month, pdfExportsCount: 0, auditEvent },
+        logPayload: {
+          adminEmail: admin.user.email,
+          action: input.action,
+          orgId: id,
+          orgName: existing.name,
+          month,
+          timestamp: now.toISOString(),
+        },
+      };
+    });
+
+    console.info('[admin-audit]', JSON.stringify(outcome.logPayload));
+
+    return jsonNoStore(outcome.responseBody);
   } catch (err) {
     return handleApiError(err);
   }

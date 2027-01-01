@@ -2,6 +2,7 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import {
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../../lib/calculations';
 import { ClientHubQuestionDrawer } from '../../../components/ClientHubQuestionDrawer';
+import { enforceRateLimit, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
 import { loadPublicStatementByToken } from '../../../lib/server/statements';
 
 export const dynamic = 'force-dynamic';
@@ -48,6 +50,23 @@ export default async function PublicStatementPage(context: {
   searchParams?: Promise<{ payment?: string; tab?: string; year?: string }>;
 }) {
   const { token } = await context.params;
+  let hdrs: Headers | null = null;
+  try {
+    hdrs = await headers();
+  } catch {
+    // Allow direct Vitest server-component calls outside Next.js request scope
+  }
+  if (hdrs) {
+    const rateReq = new Request('https://www.egretbill.com/s/' + encodeURIComponent(token), {
+      headers: hdrs,
+    });
+    await enforceRateLimit({
+      key: `pubpage:${ipRateLimitIdentifier(rateReq)}`,
+      limit: 60,
+      windowSeconds: 60,
+      req: rateReq,
+    });
+  }
   const query = context.searchParams ? await context.searchParams : {};
   const parsedYear =
     query.year && /^\d{4}$/.test(query.year) ? Number(query.year) : undefined;

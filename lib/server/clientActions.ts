@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { sanitizeSafeUrl } from './schemas';
 
 export type ClientEmailActionKind = 'pay' | 'snooze' | 'w9' | 'dispute';
@@ -11,6 +11,7 @@ export interface ClientActionLinks {
 }
 
 const DEFAULT_ACTION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+let ephemeralDevActionSecret: string | null = null;
 
 function getActionSigningSecret(): string {
   const secret =
@@ -19,20 +20,24 @@ function getActionSigningSecret(): string {
     process.env.BETTER_AUTH_SECRET?.trim() ||
     process.env.IP_HASH_PEPPER?.trim();
 
-  const isStrict =
-    (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true') ||
-    process.env.VERCEL_ENV === 'production';
-
-  if (isStrict) {
-    if (!secret || secret.length < 16) {
-      throw new Error(
-        'Client action signing secret (CLIENT_ACTION_SIGNING_SECRET, RESEND_WEBHOOK_SECRET, BETTER_AUTH_SECRET, or IP_HASH_PEPPER) must be configured with at least 16 characters in production.'
-      );
-    }
+  if (secret && secret.length >= 16) {
     return secret;
   }
 
-  return secret || 'egretbill-dev-client-action';
+  if (process.env.NODE_ENV === 'test' && !process.env.VERCEL_ENV) {
+    return secret || 'egretbill-test-client-action-secret';
+  }
+
+  if (process.env.NODE_ENV === 'development' && !process.env.VERCEL_ENV) {
+    if (!ephemeralDevActionSecret) {
+      ephemeralDevActionSecret = randomBytes(32).toString('hex');
+    }
+    return ephemeralDevActionSecret;
+  }
+
+  throw new Error(
+    'Client action signing secret (CLIENT_ACTION_SIGNING_SECRET, RESEND_WEBHOOK_SECRET, BETTER_AUTH_SECRET, or IP_HASH_PEPPER) must be configured with at least 16 characters.'
+  );
 }
 
 export function extractPublicTokenFromHostedUrl(hostedUrl: string): string | null {

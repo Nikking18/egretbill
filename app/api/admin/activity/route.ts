@@ -27,6 +27,20 @@ function maskRecipient(recipient: string): string {
   return trimmed.length <= 2 ? '***' : `${trimmed[0]}***${trimmed.slice(-1)}`;
 }
 
+function scrubErrorPii(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^/@\s:]+):([^/@\s]+)@/gi, '$1[REDACTED]:[REDACTED]@')
+    .replace(
+      /([?&](?:token|sig|signature|code|api_key|apikey|access_token|secret|password|X-Amz-Signature)=)[^&\s#]+/gi,
+      '$1[REDACTED]'
+    )
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, '[redacted-phone]');
+  return cleaned.length > 240 ? `${cleaned.slice(0, 240)}…` : cleaned;
+}
+
 interface UnifiedActivityEvent {
   id: string;
   kind: 'signup' | 'upgrade' | 'delivery' | 'pause' | 'webhook';
@@ -326,11 +340,12 @@ export async function GET(req: Request) {
           : d.status === 'failed'
             ? 'warn'
             : 'ok';
+      const safeErrorMessage = scrubErrorPii(d.errorMessage);
       recentActivity.push({
         id: `delivery:${d.id}`,
         kind: 'delivery',
         title: `${d.channel.toUpperCase()} invoice ${d.status}`,
-        detail: `#${d.invoiceNumber} → ${maskRecipient(d.recipient)}${d.errorMessage ? ` (${d.errorMessage})` : ''}`,
+        detail: `#${d.invoiceNumber} → ${maskRecipient(d.recipient)}${safeErrorMessage ? ` (${safeErrorMessage})` : ''}`,
         organizationName: d.organizationName,
         status: statusTone,
         timestamp: d.createdAt.toISOString(),
@@ -396,7 +411,7 @@ export async function GET(req: Request) {
         channel: d.channel,
         recipient: maskRecipient(d.recipient),
         status: d.status,
-        errorMessage: d.errorMessage,
+        errorMessage: scrubErrorPii(d.errorMessage),
         organizationName: d.organizationName,
         invoiceNumber: d.invoiceNumber,
         createdAt: d.createdAt.toISOString(),

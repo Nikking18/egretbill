@@ -8,6 +8,7 @@ import {
   jsonNoStore,
 } from '../../../../lib/server/http';
 import { assertPermission } from '../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -53,15 +54,21 @@ export async function GET(req: Request) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'audit:read');
+    await enforceRateLimit({
+      key: `audit-logs:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { searchParams } = new URL(req.url);
     const limitParam = Number(searchParams.get('limit') ?? 50);
     const limit = Number.isFinite(limitParam)
       ? Math.min(200, Math.max(1, Math.trunc(limitParam)))
       : 50;
-    const entityType = searchParams.get('entityType')?.trim() || '';
-    const entityId = searchParams.get('entityId')?.trim() || '';
-    const cursorParam = searchParams.get('cursor')?.trim() || '';
+    const entityType = (searchParams.get('entityType') || '').trim().slice(0, 120);
+    const entityId = (searchParams.get('entityId') || '').trim().slice(0, 120);
+    const cursorParam = (searchParams.get('cursor') || '').trim().slice(0, 512);
 
     const conditions = [eq(schema.auditLogs.organizationId, ctx.organization.id)];
     if (entityType) {
@@ -106,14 +113,14 @@ export async function GET(req: Request) {
     return jsonNoStore({
       auditLogs: pageRows.map((r) => ({
         id: r.id,
-        actorUserId: r.actorUserId,
+        actorUserId: r.actorType === 'admin' ? null : r.actorUserId,
         actorType: r.actorType,
         actorRole: r.actorRole,
         action: r.action,
         entityType: r.entityType,
         entityId: r.entityId,
         diffJson: r.diffJson,
-        requestId: r.requestId,
+        requestId: r.actorType === 'admin' ? null : r.requestId,
         createdAt: r.createdAt.toISOString(),
       })),
       nextCursor,

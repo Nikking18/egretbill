@@ -8,7 +8,7 @@ import {
 } from '../../../../../lib/server/clientActions';
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
-import { loadPublicInvoiceByToken } from '../../../../../lib/server/delivery';
+import { loadPublicInvoiceByToken, sanitizePlainTextNote } from '../../../../../lib/server/delivery';
 import {
   ApiError,
   handleApiError,
@@ -22,17 +22,23 @@ export const dynamic = 'force-dynamic';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+const ClientActionExpSchema = z
+  .union([z.string().trim().max(20), z.number().int().positive()])
+  .optional();
+
 const ClientActionSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('snooze'),
     payDate: z.string().trim().regex(ISO_DATE_RE, 'Choose a valid YYYY-MM-DD pay date.'),
     note: z.string().trim().max(500).optional().default(''),
     sig: z.string().trim().max(128).optional(),
+    exp: ClientActionExpSchema,
   }),
   z.object({
     action: z.literal('request_w9'),
     note: z.string().trim().max(500).optional().default(''),
     sig: z.string().trim().max(128).optional(),
+    exp: ClientActionExpSchema,
   }),
   z.object({
     action: z.literal('dispute'),
@@ -42,6 +48,7 @@ const ClientActionSchema = z.discriminatedUnion('action', [
       .min(3, 'Please share a brief note describing your question or dispute.')
       .max(1000),
     sig: z.string().trim().max(128).optional(),
+    exp: ClientActionExpSchema,
   }),
 ]);
 
@@ -86,7 +93,7 @@ export async function POST(
     const input = await parseJsonBody(req, ClientActionSchema, 8_000);
     const sigAction: ClientEmailActionKind =
       input.action === 'request_w9' ? 'w9' : input.action;
-    if (input.sig && !verifyClientActionSig(token, sigAction, input.sig)) {
+    if (input.sig && !verifyClientActionSig(token, sigAction, input.sig, input.exp ?? null)) {
       throw new ApiError(403, 'forbidden', 'Invalid action link signature.');
     }
 
@@ -97,11 +104,13 @@ export async function POST(
       throw new ApiError(409, 'conflict', 'This invoice is already paid in full.');
     }
 
+    const clientId = bundle.clientId ?? bundle.invoice.clientId ?? null;
     const now = new Date();
     const todayIso = now.toISOString().slice(0, 10);
     const db = await ensureDbReady();
 
     if (input.action === 'snooze') {
+      const safeNote = sanitizePlainTextNote(input.note);
       if (!isValidIsoCalendarDate(input.payDate)) {
         throw new ApiError(400, 'validation_error', 'Pay date must be a valid calendar date.');
       }
@@ -161,7 +170,7 @@ export async function POST(
             .values({
               organizationId: bundle.organizationId,
               invoiceId: bundle.invoice.id,
-              clientId: bundle.invoice.clientId || null,
+              clientId,
               clientEmail: (bundle.invoice.clientEmail || '').trim().toLowerCase(),
               subject: `Invoice ${bundle.invoice.invoiceNumber} — Pay date scheduled`,
               status: 'snoozed',
@@ -175,8 +184,8 @@ export async function POST(
             .returning();
         }
 
-        const msgText = input.note
-          ? `Client scheduled payment for ${input.payDate}. Note: ${input.note}`
+        const msgText = safeNote
+          ? `Client scheduled payment for ${input.payDate}. Note: ${safeNote}`
           : `Client scheduled payment for ${input.payDate}.`;
 
         await tx.insert(schema.arThreadMessages).values({
@@ -233,15 +242,16 @@ export async function POST(
     }
 
     if (input.action === 'request_w9') {
+      const safeNote = sanitizePlainTextNote(input.note);
       let statementUrl: string | null = null;
-      if (getEntitlements(bundle.effectivePlan).clientHub && bundle.invoice.clientId) {
+      if (getEntitlements(bundle.effectivePlan).clientHub && clientId) {
         const [clientRow] = await db
           .select({ statementToken: schema.clients.statementToken })
           .from(schema.clients)
           .where(
             and(
               eq(schema.clients.organizationId, bundle.organizationId),
-              eq(schema.clients.id, bundle.invoice.clientId)
+              eq(schema.clients.id, clientId)
             )
           )
           .limit(1);
@@ -280,7 +290,7 @@ export async function POST(
             .values({
               organizationId: bundle.organizationId,
               invoiceId: bundle.invoice.id,
-              clientId: bundle.invoice.clientId || null,
+              clientId,
               clientEmail: (bundle.invoice.clientEmail || '').trim().toLowerCase(),
               subject: `Invoice ${bundle.invoice.invoiceNumber} — W-9 / Statement requested`,
               status: 'open',
@@ -299,8 +309,8 @@ export async function POST(
           direction: 'inbound',
           channel: 'portal_action',
           fromAddress: (bundle.invoice.clientEmail || '').trim().toLowerCase(),
-          sanitizedText: input.note
-            ? `Client requested W-9 / account statement. Note: ${input.note}`
+          sanitizedText: safeNote
+            ? `Client requested W-9 / account statement. Note: ${safeNote}`
             : 'Client requested W-9 / account statement via hosted invoice portal.',
           intentClassification: 'request_w9_or_statement',
           confidenceBps: 10000,
@@ -330,7 +340,7 @@ export async function POST(
           trustMode: 'deterministic',
           confidenceBps: 10000,
           reasoning: 'Client requested W-9 or account statement via hosted invoice portal.',
-          evidenceRefsJson: { threadId: thread.id, statementUrl },
+          evidenceRefsJson: { threadId: thread.id, hasStatementLink: Boolean(statementUrl) },
           auditLogId: auditRow.id,
           status: 'executed',
           createdAt: now,
@@ -351,6 +361,14 @@ export async function POST(
     }
 
     // action === 'dispute': freeze automated reminders immediately!
+    const safeReason = sanitizePlainTextNote(input.reason);
+    if (safeReason.length < 3) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Please share a brief note describing your question or dispute.'
+      );
+    }
     const result = await db.transaction(async (tx) => {
       await tx
         .update(schema.invoices)
@@ -397,7 +415,7 @@ export async function POST(
           .values({
             organizationId: bundle.organizationId,
             invoiceId: bundle.invoice.id,
-            clientId: bundle.invoice.clientId || null,
+            clientId,
             clientEmail: (bundle.invoice.clientEmail || '').trim().toLowerCase(),
             subject: `Invoice ${bundle.invoice.invoiceNumber} — Question / Dispute`,
             status: 'disputed',
@@ -417,7 +435,7 @@ export async function POST(
         direction: 'inbound',
         channel: 'portal_action',
         fromAddress: (bundle.invoice.clientEmail || '').trim().toLowerCase(),
-        sanitizedText: input.reason,
+        sanitizedText: safeReason,
         intentClassification: 'dispute',
         confidenceBps: 10000,
         replyStatus: 'none',

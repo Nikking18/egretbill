@@ -17,9 +17,11 @@ export interface InvoiceApprovalSummary {
   approvalFingerprint?: string;
   auditLogId: string;
   lastEditorUserId?: string | null;
+  materialEditorUserIds?: string[];
 }
 
 export type ApprovalFingerprintInvoice = {
+  clientId?: string | null;
   invoiceNumber: string;
   issueDate: string;
   dueDate?: string | null;
@@ -34,6 +36,7 @@ export type ApprovalFingerprintInvoice = {
   discountType: string;
   discountValue: number;
   taxRateBps: number;
+  taxRatePpm?: number | null;
   shippingFeeMu: number;
   taxMode?: string | null;
   withholdingRateBps?: number | null;
@@ -54,7 +57,7 @@ export type ApprovalFingerprintLineItem = Pick<
   | 'unitPriceMu'
   | 'discountMu'
   | 'taxable'
->;
+> & { id?: string | null };
 
 export function computeInvoiceApprovalFingerprint(
   invoiceRow: ApprovalFingerprintInvoice,
@@ -62,7 +65,20 @@ export function computeInvoiceApprovalFingerprint(
 ): string {
   const cs = invoiceRow.clientSnapshot;
   const is = invoiceRow.issuerSnapshot;
+  const isActiveLateFee = Boolean(is?.lateFeeAppliedAt && !is?.lateFeeWaivedAt);
+  const activeLateFeeLineItemId =
+    isActiveLateFee && is?.lateFeeLineItemId ? is.lateFeeLineItemId : null;
+  const activeLateFeeMu =
+    isActiveLateFee &&
+    typeof is?.lateFeeAmountMu === 'number' &&
+    Number.isFinite(is.lateFeeAmountMu) &&
+    is.lateFeeAmountMu > 0
+      ? Math.round(is.lateFeeAmountMu)
+      : 0;
+  const effectiveGrandTotalMu = Math.max(0, invoiceRow.grandTotalMu - activeLateFeeMu);
+
   const payload = {
+    clientId: invoiceRow.clientId ?? null,
     invoiceNumber: invoiceRow.invoiceNumber,
     documentType: is?.documentType ?? 'invoice',
     date: invoiceRow.issueDate,
@@ -98,20 +114,25 @@ export function computeInvoiceApprovalFingerprint(
         typeof is?.secondaryTaxRate === 'number' && Number.isFinite(is.secondaryTaxRate)
           ? is.secondaryTaxRate
           : 0,
+      lateFeeOptOut: Boolean(is?.lateFeeOptOut),
+      agreementTitle: is?.agreementTitle ?? '',
+      agreementBody: is?.agreementBody ?? '',
     },
     discountType: invoiceRow.discountType,
     discountValueMu: invoiceRow.discountValue,
     taxRateBps: invoiceRow.taxRateBps,
+    taxRatePpm: invoiceRow.taxRatePpm ?? invoiceRow.taxRateBps * 100,
     shippingFeeMu: invoiceRow.shippingFeeMu,
     taxMode: invoiceRow.taxMode ?? 'exclusive',
     withholdingRateBps: invoiceRow.withholdingRateBps ?? 0,
     depositRequiredMu: invoiceRow.depositRequiredMu ?? null,
-    grandTotalMu: invoiceRow.grandTotalMu,
+    grandTotalMu: effectiveGrandTotalMu,
     notes: invoiceRow.notes,
     paymentInstructions: invoiceRow.paymentInstructions,
     paymentLink: invoiceRow.paymentLink ?? '',
     terms: invoiceRow.terms,
     lineItems: [...lineItems]
+      .filter((li) => !(activeLateFeeLineItemId && li.id && li.id === activeLateFeeLineItemId))
       .sort((a, b) => a.position - b.position)
       .map((li) => ({
         description: li.description,
@@ -127,10 +148,7 @@ export function computeInvoiceApprovalFingerprint(
 }
 
 export function canRoleApproveInvoices(role: string | null | undefined): boolean {
-  return (
-    hasPermission(role, 'invoice:approve') ||
-    hasPermission(role, 'invoice:privileged_state')
-  );
+  return hasPermission(role, 'invoice:approve');
 }
 
 export function isNonMaterialStatusOrPaymentAuditRow(row: {
@@ -191,6 +209,8 @@ export function isInvoiceApprovalValid(
 const INVOICE_EDIT_AUDIT_ACTIONS = new Set([
   'invoice.created',
   'invoice.updated',
+  'invoice.attachment_added',
+  'invoice.attachment_removed',
 ]);
 
 /**
@@ -230,6 +250,8 @@ export async function getLatestInvoiceApprovals(
           'invoice.approval_invalidated',
           'invoice.created',
           'invoice.updated',
+          'invoice.attachment_added',
+          'invoice.attachment_removed',
         ]),
         inArray(schema.auditLogs.entityId, [...invoiceIds])
       )
@@ -239,6 +261,8 @@ export async function getLatestInvoiceApprovals(
   const latestApprovalRows = new Map<string, (typeof rows)[number]>();
   const invalidatedInvoiceIds = new Set<string>();
   const latestEditorIds = new Map<string, string | null>();
+  const approvalSeenCount = new Map<string, number>();
+  const materialEditorsByInvoice = new Map<string, Set<string>>();
 
   for (const row of rows) {
     if (row.action === 'invoice.approval_invalidated') {
@@ -246,15 +270,27 @@ export async function getLatestInvoiceApprovals(
         invalidatedInvoiceIds.add(row.entityId);
       }
     } else if (row.action === 'invoice.approved') {
+      const seen = approvalSeenCount.get(row.entityId) ?? 0;
+      approvalSeenCount.set(row.entityId, seen + 1);
       if (!latestApprovalRows.has(row.entityId) && !invalidatedInvoiceIds.has(row.entityId)) {
         latestApprovalRows.set(row.entityId, row);
       }
     } else if (
       INVOICE_EDIT_AUDIT_ACTIONS.has(row.action) &&
-      !latestEditorIds.has(row.entityId) &&
       !isNonMaterialStatusOrPaymentAuditRow(row)
     ) {
-      latestEditorIds.set(row.entityId, row.actorUserId ?? null);
+      if (!latestEditorIds.has(row.entityId)) {
+        latestEditorIds.set(row.entityId, row.actorUserId ?? null);
+      }
+      const seen = approvalSeenCount.get(row.entityId) ?? 0;
+      if (seen <= 1 && row.actorUserId) {
+        let bucket = materialEditorsByInvoice.get(row.entityId);
+        if (!bucket) {
+          bucket = new Set<string>();
+          materialEditorsByInvoice.set(row.entityId, bucket);
+        }
+        bucket.add(row.actorUserId);
+      }
     }
   }
 
@@ -328,6 +364,7 @@ export async function getLatestInvoiceApprovals(
       ...(approvalFingerprint !== undefined ? { approvalFingerprint } : {}),
       auditLogId: row.id,
       lastEditorUserId: latestEditorIds.get(entityId) ?? null,
+      materialEditorUserIds: Array.from(materialEditorsByInvoice.get(entityId) ?? []),
     });
   }
 

@@ -19,6 +19,7 @@ import {
 } from '../../../../../lib/server/http';
 import { fromMinorUnits } from '../../../../../lib/server/money';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 import { getObjectStorage } from '../../../../../lib/server/storage';
 
@@ -40,6 +41,13 @@ export async function PATCH(req: Request, context: RouteContext) {
         'Simple Expense & Receipt Log requires a Pro or Business plan.'
       );
     }
+
+    await enforceRateLimit({
+      key: `expenses-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -183,6 +191,13 @@ export async function DELETE(req: Request, context: RouteContext) {
         'Simple Expense & Receipt Log requires a Pro or Business plan.'
       );
     }
+
+    await enforceRateLimit({
+      key: `expenses-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);

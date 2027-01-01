@@ -507,9 +507,10 @@ describe('R2a Track 3 — AR Cron Automation, Reminders & Recurring Invoices', (
         .select()
         .from(schema.auditLogs)
         .where(eq(schema.auditLogs.entityId, cloned!.id));
-      expect(auditRows).toHaveLength(1);
-      expect(auditRows[0].actorType).toBe('system');
-      expect(auditRows[0].action).toBe('recurring.invoice_generated');
+      expect(auditRows).toHaveLength(2);
+      const actions = auditRows.map((r) => r.action).sort();
+      expect(actions).toEqual(['invoice.created', 'recurring.invoice_generated']);
+      expect(auditRows.every((r) => r.actorType === 'system')).toBe(true);
 
       const notifs = await dbHandle.db
         .select()

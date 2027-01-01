@@ -100,43 +100,72 @@ export async function POST(req: Request, context: RouteContext) {
     const newKey = makeExpenseReceiptStorageKey(ctx.organization.id, validId, validated.ext);
     await storage.put(newKey, validated.sanitizedBuffer, validated.contentType);
 
-    const [updated] = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(schema.expenses)
-        .set({
-          receiptStorageKey: newKey,
-          receiptFileName: safeName,
-          receiptContentType: validated.contentType,
-          receiptSizeBytes: validated.sizeBytes,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(schema.expenses.organizationId, ctx.organization.id),
-            eq(schema.expenses.id, validId)
+    let updated: typeof schema.expenses.$inferSelect;
+    let previousKey: string | null = null;
+    try {
+      const txResult = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ receiptStorageKey: schema.expenses.receiptStorageKey })
+          .from(schema.expenses)
+          .where(
+            and(
+              eq(schema.expenses.organizationId, ctx.organization.id),
+              eq(schema.expenses.id, validId)
+            )
           )
-        )
-        .returning();
+          .for('update')
+          .limit(1);
 
-      await writeAuditLog(
-        {
-          organizationId: ctx.organization.id,
-          actorUserId: ctx.user.id,
-          actorType: 'user',
-          actorRole: ctx.role,
-          action: 'expense.receipt_uploaded',
-          entityType: 'expense',
-          entityId: validId,
-          diff: { fileName: safeName, sizeBytes: validated.sizeBytes, contentType: validated.contentType },
-          req,
-        },
-        tx
-      );
-      return [row];
-    });
+        if (!locked) {
+          throw new ApiError(404, 'not_found', 'Expense not found.');
+        }
 
-    if (existing.receiptStorageKey && existing.receiptStorageKey !== newKey) {
-      await storage.delete(existing.receiptStorageKey).catch(() => {});
+        const [row] = await tx
+          .update(schema.expenses)
+          .set({
+            receiptStorageKey: newKey,
+            receiptFileName: safeName,
+            receiptContentType: validated.contentType,
+            receiptSizeBytes: validated.sizeBytes,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(schema.expenses.organizationId, ctx.organization.id),
+              eq(schema.expenses.id, validId)
+            )
+          )
+          .returning();
+
+        if (!row) {
+          throw new ApiError(404, 'not_found', 'Expense not found.');
+        }
+
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'expense.receipt_uploaded',
+            entityType: 'expense',
+            entityId: validId,
+            diff: { fileName: safeName, sizeBytes: validated.sizeBytes, contentType: validated.contentType },
+            req,
+          },
+          tx
+        );
+        return { row, prevKey: locked.receiptStorageKey };
+      });
+      updated = txResult.row;
+      previousKey = txResult.prevKey;
+    } catch (dbErr) {
+      await storage.delete(newKey).catch(() => {});
+      throw dbErr;
+    }
+
+    if (previousKey && previousKey !== newKey) {
+      await storage.delete(previousKey).catch(() => {});
     }
 
     return jsonNoStore({ expense: serializeExpense(updated) });
@@ -149,6 +178,12 @@ export async function GET(req: Request, context: RouteContext) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    await enforceRateLimit({
+      key: `expense-receipt-get:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 300,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -208,43 +243,55 @@ export async function DELETE(req: Request, context: RouteContext) {
       );
     }
 
+    await enforceRateLimit({
+      key: `expense-receipt:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 300,
+      req,
+    });
+
     const { id } = await context.params;
     const validId = parseUuidParam(id);
     const db = await ensureDbReady();
 
-    const [existing] = await db
-      .select()
-      .from(schema.expenses)
-      .where(
-        and(
-          eq(schema.expenses.organizationId, ctx.organization.id),
-          eq(schema.expenses.id, validId)
+    const deletedKey = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(schema.expenses)
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.id, validId)
+          )
         )
-      )
-      .limit(1);
+        .for('update')
+        .limit(1);
 
-    if (!existing) {
-      throw new ApiError(404, 'not_found', 'Expense not found.');
-    }
+      if (!existing) {
+        throw new ApiError(404, 'not_found', 'Expense not found.');
+      }
 
-    await db
-      .update(schema.expenses)
-      .set({
-        receiptStorageKey: null,
-        receiptFileName: null,
-        receiptContentType: null,
-        receiptSizeBytes: null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(schema.expenses.organizationId, ctx.organization.id),
-          eq(schema.expenses.id, validId)
-        )
-      );
+      await tx
+        .update(schema.expenses)
+        .set({
+          receiptStorageKey: null,
+          receiptFileName: null,
+          receiptContentType: null,
+          receiptSizeBytes: null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.expenses.organizationId, ctx.organization.id),
+            eq(schema.expenses.id, validId)
+          )
+        );
 
-    if (existing.receiptStorageKey) {
-      await getObjectStorage().delete(existing.receiptStorageKey).catch(() => {});
+      return existing.receiptStorageKey;
+    });
+
+    if (deletedKey) {
+      await getObjectStorage().delete(deletedKey).catch(() => {});
     }
 
     return jsonNoStore({ ok: true });

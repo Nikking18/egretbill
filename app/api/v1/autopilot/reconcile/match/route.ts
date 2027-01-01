@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getDb } from '../../../../../../lib/server/db';
 import * as schema from '../../../../../../lib/server/db/schema';
 import {
+  ApiError,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -33,6 +34,13 @@ export async function POST(req: Request) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
     await enforceRateLimit({
       key: `reconcile-match:${ctx.organization.id}`,
       limit: 30,

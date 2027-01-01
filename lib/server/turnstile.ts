@@ -8,9 +8,25 @@ export function isTurnstileConfigured(): boolean {
   return Boolean(process.env.TURNSTILE_SECRET_KEY?.trim());
 }
 
+const DUMMY_TEST_SECRET_RE = /^[123]x000/i;
+
+function extractHostname(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const host = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`).hostname
+      .trim()
+      .toLowerCase();
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Returns true when missing TURNSTILE_SECRET_KEY must fail closed
- * (Vercel production deployments or explicit strict production flag).
+ * (Vercel production or preview deployments unless TURNSTILE_ALLOW_UNCONFIGURED=true,
+ * or explicit strict production flag).
  * Keeps NODE_ENV === 'test' (without strict prod flags) and local dev working cleanly.
  */
 export function isTurnstileStrictProduction(): boolean {
@@ -28,10 +44,12 @@ export function isTurnstileStrictProduction(): boolean {
   if (strictFlag === 'true' || strictFlag === '1') {
     return true;
   }
+  if (vercelEnv === 'preview') {
+    return process.env.TURNSTILE_ALLOW_UNCONFIGURED?.trim().toLowerCase() !== 'true';
+  }
   if (
     process.env.NODE_ENV === 'production' &&
     process.env.VITEST !== 'true' &&
-    vercelEnv !== 'preview' &&
     vercelEnv !== 'development'
   ) {
     return true;
@@ -53,18 +71,16 @@ function getAllowedHostnames(): Set<string> {
 
   if (isTurnstileStrictProduction()) {
     const canonical = new Set<string>(['www.egretbill.com', 'egretbill.com']);
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-    if (appUrl) {
-      try {
-        const host = new URL(appUrl).hostname.trim().toLowerCase();
-        if (host) canonical.add(host);
-      } catch {
-        // ignore invalid env URL
-      }
-    }
-    const prodUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim().toLowerCase();
-    if (prodUrl) {
-      canonical.add(prodUrl);
+    const appHost = extractHostname(process.env.NEXT_PUBLIC_APP_URL);
+    if (appHost) canonical.add(appHost);
+    const prodHost = extractHostname(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+    if (prodHost) canonical.add(prodHost);
+
+    if (process.env.VERCEL_ENV?.trim().toLowerCase() === 'preview') {
+      const vercelHost = extractHostname(process.env.VERCEL_URL);
+      if (vercelHost) canonical.add(vercelHost);
+      const branchHost = extractHostname(process.env.VERCEL_BRANCH_URL);
+      if (branchHost) canonical.add(branchHost);
     }
     return canonical;
   }
@@ -107,13 +123,20 @@ export async function verifyTurnstile(
     return true;
   }
 
+  if (isTurnstileStrictProduction() && DUMMY_TEST_SECRET_RE.test(secret)) {
+    console.error(
+      '[turnstile] Dummy Cloudflare test secret key rejected in strict mode; failing closed.'
+    );
+    return false;
+  }
+
   if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
     return false;
   }
 
   try {
     const body = new URLSearchParams({ secret, response: token });
-    if (remoteIp && !remoteIp.includes('/')) {
+    if (remoteIp && remoteIp !== '0.0.0.0' && !remoteIp.includes('/')) {
       body.set('remoteip', remoteIp);
     }
 

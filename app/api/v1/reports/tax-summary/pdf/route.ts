@@ -1,6 +1,6 @@
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../../lib/server/db';
-import { handleApiError } from '../../../../../../lib/server/http';
+import { ApiError, handleApiError } from '../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../lib/server/permissions';
 import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../../lib/server/session';
@@ -17,6 +17,13 @@ export async function GET(req: Request) {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
     assertPermission(ctx, 'client:read');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Tax filing summary PDFs require a Pro or Business plan.'
+      );
+    }
 
     await enforceRateLimit({
       key: `tax-summary-pdf:${ctx.organization.id}`,

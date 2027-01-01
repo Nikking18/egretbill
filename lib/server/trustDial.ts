@@ -73,6 +73,7 @@ export interface PolicyEvaluationInput {
   isHardNeverAction?: boolean;
   isDispute?: boolean;
   confidenceBps: number;
+  extractionMode?: 'llm' | 'deterministic_fallback';
   statedVsComputedMismatch: boolean;
   validEntityFk: boolean;
   draftText?: string;
@@ -80,6 +81,8 @@ export interface PolicyEvaluationInput {
   triggeredByEmail?: boolean;
   senderAuthStatus?: 'pass' | 'fail' | 'unknown';
   amountMu: number;
+  currencyCode?: string;
+  defaultCurrencyCode?: string;
   autoActionsToday: number;
   emailSendingPaused: boolean;
   moduleKillEnvVar?: string;
@@ -118,8 +121,15 @@ export function evaluateAutopilotGates(
     failedGates.push('gate_1_mode_or_kill_switch');
   }
 
-  // Gate 2: Confidence threshold (>= 9500 bps default)
-  if (input.confidenceBps < input.policy.minConfidenceBps) {
+  const requiresCancelWindow =
+    input.actionCategory === 'invoice_send_saved_client' ||
+    input.actionCategory === 'invoice_send_new_client';
+
+  // Gate 2: Confidence threshold (>= 9500 bps default) & never allow deterministic fallback
+  if (
+    input.extractionMode === 'deterministic_fallback' ||
+    input.confidenceBps < input.policy.minConfidenceBps
+  ) {
     failedGates.push('gate_2_confidence_below_threshold');
   }
 
@@ -127,13 +137,17 @@ export function evaluateAutopilotGates(
   const toneViolations = lintCollectionTone(input.draftText ?? '');
   const emailAuthFailed =
     Boolean(input.triggeredByEmail) && input.senderAuthStatus !== 'pass';
+  const recipientProvided = input.recipientEmail !== undefined;
   const trimmedRecipient =
     typeof input.recipientEmail === 'string' ? input.recipientEmail.trim() : '';
-  const invalidRecipientEmail =
-    input.recipientEmail !== undefined &&
-    input.recipientEmail !== null &&
+  const missingRequiredRecipient =
+    requiresCancelWindow && recipientProvided && trimmedRecipient.length === 0;
+  const invalidRecipientFormat =
     trimmedRecipient.length > 0 &&
-    (CONTROL_CHARS_RE.test(input.recipientEmail) || !SINGLE_EMAIL_RE.test(trimmedRecipient));
+    (typeof input.recipientEmail !== 'string' ||
+      CONTROL_CHARS_RE.test(input.recipientEmail) ||
+      !SINGLE_EMAIL_RE.test(trimmedRecipient));
+  const invalidRecipientEmail = missingRequiredRecipient || invalidRecipientFormat;
   if (
     input.statedVsComputedMismatch ||
     !input.validEntityFk ||
@@ -144,9 +158,22 @@ export function evaluateAutopilotGates(
     failedGates.push('gate_3_deterministic_checks_failed');
   }
 
-  // Gate 4: Amount cap (defaults to $0 = maxAutoAmountMu: 0)
-  if (input.amountMu > input.policy.maxAutoAmountMu) {
+  // Gate 4: Amount cap (defaults to $0 = maxAutoAmountMu: 0) & currency match
+  if (
+    !Number.isFinite(input.amountMu) ||
+    input.amountMu < 0 ||
+    input.amountMu > input.policy.maxAutoAmountMu
+  ) {
     failedGates.push('gate_4_amount_exceeds_cap');
+  }
+  const normalizedCurrency = input.currencyCode?.trim().toUpperCase();
+  const normalizedDefaultCurrency = input.defaultCurrencyCode?.trim().toUpperCase();
+  if (
+    normalizedCurrency &&
+    normalizedDefaultCurrency &&
+    normalizedCurrency !== normalizedDefaultCurrency
+  ) {
+    failedGates.push('gate_4_currency_mismatch');
   }
 
   // Gate 5: Daily action cap & emailSendingPaused check
@@ -185,10 +212,6 @@ export function evaluateAutopilotGates(
   if (!switchAllows && !approvedRule) {
     failedGates.push('gate_6_no_switch_or_approved_rule');
   }
-
-  const requiresCancelWindow =
-    input.actionCategory === 'invoice_send_saved_client' ||
-    input.actionCategory === 'invoice_send_new_client';
 
   return {
     allowed: failedGates.length === 0,

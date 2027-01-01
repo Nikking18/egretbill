@@ -26,6 +26,7 @@ import {
   sumInvoiceSettledAmounts,
 } from '../../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { generatePublicToken, serializeInvoice } from '../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
@@ -39,6 +40,12 @@ export async function POST(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    await enforceRateLimit({
+      key: `invoice-convert:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);

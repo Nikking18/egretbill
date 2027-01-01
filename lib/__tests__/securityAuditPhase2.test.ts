@@ -1342,7 +1342,7 @@ describe('Phase 2 Security Audit Remediation — Groups A, B & C', () => {
         { params: Promise.resolve({ id: draft.id }) }
       );
       expect(approveRes.status).toBe(403);
-      expect((await approveRes.json()).error).toBe('plan_limit');
+      expect((await approveRes.json()).error).toBe('plan_required');
 
       // Inbound autopilot check hits free_tier_invoice_cap_reached without creating a 26th invoice
       const slug = await ensureOrgInboundSlug(dbHandle.db, freeCtx.organization.id);
@@ -1395,7 +1395,7 @@ describe('Phase 2 Security Audit Remediation — Groups A, B & C', () => {
       expect(billRes.failedGates).toContain('free_tier_invoice_cap_reached');
       expect(billRes.reviewStatus).toBe('pending');
 
-      // Undo serializes learnedRulesJson under FOR UPDATE lock
+      // Undo blocks Free plan (403 plan_required) and serializes learnedRulesJson under FOR UPDATE lock on Pro
       const [act1, act2] = await dbHandle.db
         .insert(schema.agentActions)
         .values([
@@ -1419,6 +1419,23 @@ describe('Phase 2 Security Audit Remediation — Groups A, B & C', () => {
           },
         ])
         .returning();
+
+      const freeUndoRes = await AUTOPILOT_UNDO_POST(
+        makeJsonReq(`http://localhost:3000/api/v1/autopilot/actions/${act1.id}/undo`, 'POST'),
+        { params: Promise.resolve({ id: act1.id }) }
+      );
+      expect(freeUndoRes.status).toBe(403);
+      expect((await freeUndoRes.json()).error).toBe('plan_required');
+
+      await dbHandle.db
+        .update(schema.organization)
+        .set({ plan: 'pro', subscriptionStatus: 'active' })
+        .where(eq(schema.organization.id, freeCtx.organization.id));
+      vi.spyOn(sessionMod, 'requireOrgContext').mockResolvedValue({
+        ...freeCtx,
+        effectivePlan: 'pro',
+        organization: { ...freeCtx.organization, plan: 'pro', subscriptionStatus: 'active' },
+      });
 
       const [u1, u2] = await Promise.all([
         AUTOPILOT_UNDO_POST(

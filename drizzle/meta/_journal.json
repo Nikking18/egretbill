@@ -99,6 +99,13 @@
       "when": 1798719791984,
       "tag": "0013_qa_sweep_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0014_audit_logs_immutable",
+      "breakpoints": true
     }
   ]
 }

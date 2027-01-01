@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatCurrency, formatDate, getInvoiceCurrency } from '../../../../../../lib/calculations';
-import { getEntitlements } from '../../../../../../lib/entitlements';
+import { getEffectivePlan, getEntitlements } from '../../../../../../lib/entitlements';
 import { policyFor, renderInvoicePdf } from '../../../../../../lib/pdf/render';
 import { sanitizeAttachmentFileName } from '../../../../../../lib/server/attachments';
 import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
@@ -13,6 +13,7 @@ import {
   checkDualApprovalForSend,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../../lib/server/dualApproval';
 import {
   countEmailsSentToday,
@@ -105,7 +106,7 @@ export async function POST(
     if (!record) {
       throw new ApiError(404, 'not_found', 'Invoice not found.');
     }
-    if (record.invoice.voidedAt) {
+    if (record.invoice.voidedAt || record.invoice.status === 'Cancelled') {
       throw new ApiError(
         409,
         'already_voided',
@@ -113,21 +114,27 @@ export async function POST(
       );
     }
 
+    const db = getDb();
     if (ctx.effectivePlan === 'business') {
       const dualPolicy = parseDualApprovalPolicy(ctx.organization.metadata);
       const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
+      const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+        db,
+        ctx.organization.id,
+        record.invoice
+      );
       if (
         requiresDualApproval(
           dualPolicy,
           record.invoice.grandTotalMu,
           record.invoice.issuerSnapshot?.documentType,
           record.invoice.currencyCode,
-          defaultCurrencyCode
+          defaultCurrencyCode,
+          sourceQuoteGrandTotalMu
         )
       ) {
-        const approvalDb = getDb();
         const latestApprovals = await getLatestInvoiceApprovals(
-          approvalDb,
+          db,
           ctx.organization.id,
           [record.invoice.id]
         );
@@ -137,6 +144,7 @@ export async function POST(
           defaultCurrencyCode,
           lineItems: record.lineItems,
           latestApproval: latestApprovals.get(record.invoice.id),
+          sourceQuoteGrandTotalMu,
         });
         if (!check.ok) {
           throw new ApiError(403, 'forbidden', check.reason);
@@ -183,11 +191,12 @@ export async function POST(
     const hostedUrl = `${appOrigin}/i/${record.invoice.publicToken}`;
     const cleanNote = sanitizePlainTextNote(input.note);
     const safePaymentLink =
-      sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:']) || undefined;
+      sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
+        rejectPrivateHosts: true,
+      }) || undefined;
 
     // Load supporting invoice attachments: attach directly if combined <= 10 MB,
     // otherwise include safe hosted download links in the email body.
-    const db = getDb();
     const attachmentRows = await db
       .select()
       .from(schema.invoiceAttachments)
@@ -255,9 +264,18 @@ export async function POST(
     // Atomically lock the workspace and reserve a daily warm-up slot BEFORE sending via Resend
     // so parallel bursts cannot exceed the tiered daily cap (20/day wk1 -> 100/day -> 250/day).
     const reservation = await db.transaction(async (tx) => {
-      const lockedOrg = await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
+      const txScoped = withOrgScope(ctx.organization.id, tx);
+      const lockedOrg = await txScoped.lockOrgForUpdate();
       if (!lockedOrg) {
         throw new ApiError(404, 'not_found', 'Workspace not found.');
+      }
+      const lockedPlan = getEffectivePlan(lockedOrg, now);
+      if (!getEntitlements(lockedPlan).email) {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Direct invoice emailing is included in Pro and Business plans. Upgrade to send invoices with PDF attachments.'
+        );
       }
       if (lockedOrg.emailSendingPaused) {
         throw new ApiError(
@@ -268,8 +286,61 @@ export async function POST(
         );
       }
 
+      const lockedRecord = await txScoped.getInvoiceWithItems(invoiceId, { forUpdate: true });
+      if (!lockedRecord) {
+        throw new ApiError(404, 'not_found', 'Invoice not found.');
+      }
+      if (lockedRecord.invoice.voidedAt || lockedRecord.invoice.status === 'Cancelled') {
+        throw new ApiError(
+          409,
+          'already_voided',
+          'Voided invoices cannot be emailed to clients.'
+        );
+      }
+
+      if (lockedPlan === 'business') {
+        const lockedDualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
+        const lockedProfile = await txScoped.getDefaultProfile();
+        const lockedDefaultCurrency = (lockedProfile?.defaultCurrency || 'USD')
+          .trim()
+          .toUpperCase();
+        const lockedSourceQuoteTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          ctx.organization.id,
+          lockedRecord.invoice
+        );
+        if (
+          requiresDualApproval(
+            lockedDualPolicy,
+            lockedRecord.invoice.grandTotalMu,
+            lockedRecord.invoice.issuerSnapshot?.documentType,
+            lockedRecord.invoice.currencyCode,
+            lockedDefaultCurrency,
+            lockedSourceQuoteTotalMu
+          )
+        ) {
+          const latestApprovals = await getLatestInvoiceApprovals(
+            tx,
+            ctx.organization.id,
+            [lockedRecord.invoice.id]
+          );
+          const check = checkDualApprovalForSend({
+            policy: lockedDualPolicy,
+            invoice: lockedRecord.invoice,
+            defaultCurrencyCode: lockedDefaultCurrency,
+            lineItems: lockedRecord.lineItems,
+            latestApproval: latestApprovals.get(lockedRecord.invoice.id),
+            sourceQuoteGrandTotalMu: lockedSourceQuoteTotalMu,
+          });
+          if (!check.ok) {
+            throw new ApiError(403, 'forbidden', check.reason);
+          }
+        }
+      }
+
+      const effectiveDailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
       const sentToday = await countEmailsSentToday(ctx.organization.id, now, tx);
-      if (sentToday >= dailyLimit) {
+      if (sentToday >= effectiveDailyLimit) {
         const nextUtcMidnightMs = Date.UTC(
           now.getUTCFullYear(),
           now.getUTCMonth(),
@@ -283,8 +354,8 @@ export async function POST(
         throw new ApiError(
           429,
           'daily_send_limit',
-          `You have reached today's email sending limit (${dailyLimit}/day). Limits expand automatically as your account ages.`,
-          { dailyLimit, sentToday, retryAfter }
+          `You have reached today's email sending limit (${effectiveDailyLimit}/day). Limits expand automatically as your account ages.`,
+          { dailyLimit: effectiveDailyLimit, sentToday, retryAfter }
         );
       }
 
@@ -292,7 +363,7 @@ export async function POST(
         .insert(schema.invoiceDeliveries)
         .values({
           organizationId: ctx.organization.id,
-          invoiceId: record.invoice.id,
+          invoiceId: lockedRecord.invoice.id,
           channel: 'email',
           recipient: input.to,
           providerMessageId: null,
@@ -348,7 +419,12 @@ export async function POST(
       // Refund the reserved daily slot cleanly if Resend fails
       await db
         .delete(schema.invoiceDeliveries)
-        .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
+        .where(
+          and(
+            eq(schema.invoiceDeliveries.organizationId, ctx.organization.id),
+            eq(schema.invoiceDeliveries.id, reservation.delivery.id)
+          )
+        )
         .catch((cleanupErr) => {
           console.error('[send-email] failed to refund reserved delivery row:', cleanupErr);
         });
@@ -374,7 +450,12 @@ export async function POST(
             providerMessageId,
             updatedAt: new Date(),
           })
-          .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
+          .where(
+            and(
+              eq(schema.invoiceDeliveries.organizationId, ctx.organization.id),
+              eq(schema.invoiceDeliveries.id, reservation.delivery.id)
+            )
+          )
           .returning();
 
         // Update invoice status Draft -> Sent and record sentAt

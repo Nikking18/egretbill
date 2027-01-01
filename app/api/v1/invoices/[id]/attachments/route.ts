@@ -1,4 +1,5 @@
 import { and, asc, count, eq } from 'drizzle-orm';
+import { getLatestInvoiceApprovals } from '../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -149,6 +150,9 @@ export async function POST(req: Request, context: RouteContext) {
         'Attachments cannot be added to voided or cancelled invoices.'
       );
     }
+    if (preCheckInv.status !== 'Draft') {
+      assertPermission(ctx, 'invoice:privileged_state');
+    }
 
     const sniffed = await validateAttachmentBuffer(buf);
     const safeName = sanitizeAttachmentFileName(file.name, sniffed.ext);
@@ -182,6 +186,9 @@ export async function POST(req: Request, context: RouteContext) {
             'already_voided',
             'Attachments cannot be added to voided or cancelled invoices.'
           );
+        }
+        if (lockedInv.status !== 'Draft') {
+          assertPermission(ctx, 'invoice:privileged_state');
         }
 
         const [attCountRow] = await tx
@@ -236,6 +243,31 @@ export async function POST(req: Request, context: RouteContext) {
           },
           tx
         );
+
+        const existingApprovals = await getLatestInvoiceApprovals(tx, ctx.organization.id, [
+          validId,
+        ]);
+        if (existingApprovals.has(validId)) {
+          await writeAuditLog(
+            {
+              organizationId: ctx.organization.id,
+              actorUserId: ctx.user.id,
+              actorType: 'user',
+              actorRole: ctx.role,
+              action: 'invoice.approval_invalidated',
+              entityType: 'invoice',
+              entityId: validId,
+              diff: {
+                invoiceNumber: lockedInv.invoiceNumber,
+                reason: 'attachment_added',
+                attachmentId: row.id,
+                fileName: safeName,
+              },
+              req,
+            },
+            tx
+          );
+        }
 
         return row;
       });

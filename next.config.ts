@@ -317,6 +317,49 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Preserve strict sandbox CSP on PDF and ZIP download endpoints (overrides global /:path* CSP)
+        source: '/api/pdf',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        source: '/api/v1/invoices/:id/pdf',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        source: '/api/v1/reports/tax-summary/pdf',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        source: '/api/v1/exports/pack',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        source: '/api/v1/invoices/batch',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        source: '/i/:token/pdf',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
+        source: '/s/:token/pdf',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
+        ],
+      },
+      {
         source: '/_next/static/:path*',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },

@@ -97,13 +97,22 @@ export function requiresDualApproval(
   grandTotalMu: number,
   documentType?: string | null,
   invoiceCurrencyCode?: string | null,
-  defaultCurrencyCode?: string | null
+  defaultCurrencyCode?: string | null,
+  sourceQuoteGrandTotalMu?: number | null
 ): boolean {
+  const effectiveGrandTotalMu =
+    typeof sourceQuoteGrandTotalMu === 'number' &&
+    Number.isFinite(sourceQuoteGrandTotalMu) &&
+    sourceQuoteGrandTotalMu > 0
+      ? Math.max(grandTotalMu, Math.round(sourceQuoteGrandTotalMu))
+      : grandTotalMu;
+  const docType = documentType ?? 'invoice';
   if (
     policy.enabled !== true ||
-    grandTotalMu <= 0 ||
+    effectiveGrandTotalMu <= 0 ||
     policy.thresholdMu < 0 ||
-    (documentType ?? 'invoice') !== 'invoice'
+    docType === 'quote' ||
+    docType === 'estimate'
   ) {
     return false;
   }
@@ -113,14 +122,92 @@ export function requiresDualApproval(
   if (invoiceCurrencyCode) {
     const invCur = invoiceCurrencyCode.trim().toUpperCase();
     if (invCur !== thresholdCur) {
-      return false;
+      return true;
     }
   }
   const normalizedThresholdMu = toMinorUnits(
     fromMinorUnits(policy.thresholdMu, thresholdCur),
     thresholdCur
   );
-  return grandTotalMu >= normalizedThresholdMu;
+  return effectiveGrandTotalMu >= normalizedThresholdMu;
+}
+
+export async function resolveSourceQuoteGrandTotalMu(
+  executor: DbOrTx,
+  organizationId: string,
+  invoice: {
+    convertedFromId?: string | null;
+    issuerSnapshot?: schema.IssuerSnapshot | null;
+  }
+): Promise<number | null> {
+  const pd = invoice.issuerSnapshot?.progressDraw as
+    | (schema.ProgressDrawMeta & { sourceQuoteGrandTotalMu?: unknown })
+    | undefined;
+  if (!pd) {
+    return null;
+  }
+  if (
+    typeof pd.sourceQuoteGrandTotalMu === 'number' &&
+    Number.isFinite(pd.sourceQuoteGrandTotalMu) &&
+    pd.sourceQuoteGrandTotalMu > 0
+  ) {
+    return Math.round(pd.sourceQuoteGrandTotalMu);
+  }
+  const sourceId = pd.sourceQuoteId || invoice.convertedFromId;
+  if (!sourceId) {
+    return null;
+  }
+  const [row] = await executor
+    .select({ grandTotalMu: schema.invoices.grandTotalMu })
+    .from(schema.invoices)
+    .where(
+      and(
+        eq(schema.invoices.organizationId, organizationId),
+        eq(schema.invoices.id, sourceId)
+      )
+    )
+    .limit(1);
+  return row?.grandTotalMu ?? null;
+}
+
+export async function getInvoiceMaterialEditorUserIds(
+  executor: DbOrTx,
+  organizationId: string,
+  invoiceId: string
+): Promise<Set<string>> {
+  const rows = await executor
+    .select({
+      action: schema.auditLogs.action,
+      actorUserId: schema.auditLogs.actorUserId,
+      diffJson: schema.auditLogs.diffJson,
+    })
+    .from(schema.auditLogs)
+    .where(
+      and(
+        eq(schema.auditLogs.organizationId, organizationId),
+        eq(schema.auditLogs.entityType, 'invoice'),
+        eq(schema.auditLogs.entityId, invoiceId),
+        inArray(schema.auditLogs.action, [
+          'invoice.approved',
+          'invoice.created',
+          'invoice.updated',
+          'invoice.attachment_added',
+          'invoice.attachment_removed',
+        ])
+      )
+    )
+    .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id));
+
+  const editors = new Set<string>();
+  for (const row of rows) {
+    if (row.action === 'invoice.approved') {
+      break;
+    }
+    if (!isNonMaterialStatusOrPaymentAuditRow(row) && row.actorUserId) {
+      editors.add(row.actorUserId);
+    }
+  }
+  return editors;
 }
 
 export async function getLatestInvoiceEditorUserId(
@@ -164,14 +251,27 @@ export function checkDualApprovalForSend(params: {
   lineItems: readonly ApprovalFingerprintLineItem[];
   latestApproval: InvoiceApprovalSummary | null | undefined;
   lastEditorUserId?: string | null;
+  materialEditorUserIds?: readonly string[] | ReadonlySet<string>;
+  sourceQuoteGrandTotalMu?: number | null;
 }): { ok: true } | { ok: false; reason: string } {
+  const pd = params.invoice.issuerSnapshot?.progressDraw as
+    | (schema.ProgressDrawMeta & { sourceQuoteGrandTotalMu?: unknown })
+    | undefined;
+  const effectiveSourceQuoteTotalMu =
+    params.sourceQuoteGrandTotalMu ??
+    (typeof pd?.sourceQuoteGrandTotalMu === 'number' &&
+    Number.isFinite(pd.sourceQuoteGrandTotalMu)
+      ? pd.sourceQuoteGrandTotalMu
+      : null);
+
   if (
     !requiresDualApproval(
       params.policy,
       params.invoice.grandTotalMu,
       params.invoice.issuerSnapshot?.documentType,
       params.invoice.currencyCode,
-      params.defaultCurrencyCode
+      params.defaultCurrencyCode,
+      effectiveSourceQuoteTotalMu
     )
   ) {
     return { ok: true };
@@ -191,10 +291,19 @@ export function checkDualApprovalForSend(params: {
       params.lastEditorUserId !== undefined
         ? params.lastEditorUserId
         : params.latestApproval?.lastEditorUserId;
+    const isMaterialEditor = Boolean(
+      approverId &&
+        ((params.materialEditorUserIds &&
+          (Array.isArray(params.materialEditorUserIds)
+            ? params.materialEditorUserIds.includes(approverId)
+            : (params.materialEditorUserIds as ReadonlySet<string>).has(approverId))) ||
+          params.latestApproval?.materialEditorUserIds?.includes(approverId))
+    );
     if (
       approverId &&
       ((params.invoice.createdByUserId && approverId === params.invoice.createdByUserId) ||
-        (effectiveLastEditorUserId && approverId === effectiveLastEditorUserId))
+        (effectiveLastEditorUserId && approverId === effectiveLastEditorUserId) ||
+        isMaterialEditor)
     ) {
       return {
         ok: false,

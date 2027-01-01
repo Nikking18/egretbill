@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { getLatestInvoiceApprovals } from '../../../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { buildAttachmentDownloadHeaders } from '../../../../../../../lib/server/attachments';
 import { getDb } from '../../../../../../../lib/server/db';
@@ -25,6 +26,12 @@ export async function GET(req: Request, context: RouteContext) {
   try {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
+    await enforceRateLimit({
+      key: `att-download:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id, attachmentId } = await context.params;
     const validInvoiceId = parseUuidParam(id);
@@ -102,6 +109,9 @@ export async function DELETE(req: Request, context: RouteContext) {
           'Attachments cannot be removed from voided or cancelled invoices.'
         );
       }
+      if (lockedInv.status !== 'Draft') {
+        assertPermission(ctx, 'invoice:privileged_state');
+      }
 
       const [removed] = await tx
         .delete(schema.invoiceAttachments)
@@ -136,6 +146,31 @@ export async function DELETE(req: Request, context: RouteContext) {
         },
         tx
       );
+
+      const existingApprovals = await getLatestInvoiceApprovals(tx, ctx.organization.id, [
+        validInvoiceId,
+      ]);
+      if (existingApprovals.has(validInvoiceId)) {
+        await writeAuditLog(
+          {
+            organizationId: ctx.organization.id,
+            actorUserId: ctx.user.id,
+            actorType: 'user',
+            actorRole: ctx.role,
+            action: 'invoice.approval_invalidated',
+            entityType: 'invoice',
+            entityId: validInvoiceId,
+            diff: {
+              invoiceNumber: lockedInv.invoiceNumber,
+              reason: 'attachment_removed',
+              attachmentId: validAttachmentId,
+              fileName: removed.fileName,
+            },
+            req,
+          },
+          tx
+        );
+      }
 
       return removed;
     });

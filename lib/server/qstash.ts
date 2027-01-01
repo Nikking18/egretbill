@@ -1,5 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ApiError } from './http';
+import { sanitizeSafeUrl } from './schemas';
+import { sanitizeErrorForLog } from './webhooks';
 
 export type QStashFetchImpl = typeof fetch;
 
@@ -15,7 +17,16 @@ function getQStashFetch(): QStashFetchImpl {
 }
 
 function getQStashBaseUrl(): string {
-  return (process.env.QSTASH_URL?.trim() || 'https://qstash.upstash.io').replace(/\/+$/, '');
+  const raw = (process.env.QSTASH_URL?.trim() || 'https://qstash.upstash.io').replace(/\/+$/, '');
+  const strictProd =
+    process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true';
+  const safe = sanitizeSafeUrl(raw, strictProd ? ['https:'] : ['https:', 'http:'], {
+    rejectPrivateHosts: strictProd,
+  });
+  if (!safe) {
+    throw new ApiError(503, 'service_unavailable', 'Invalid QSTASH_URL configuration.');
+  }
+  return safe.replace(/\/+$/, '');
 }
 
 export function hasQStashSigningKeys(): boolean {
@@ -43,8 +54,18 @@ export async function publishDelayedJob(input: {
       'Upstash QStash is not configured. Add QSTASH_TOKEN to enable delayed 10-minute cancel-before-send delivery.'
     );
   }
+  const strictProd =
+    process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true';
+  const safeDestinationUrl = sanitizeSafeUrl(
+    input.destinationUrl,
+    strictProd ? ['https:'] : ['https:', 'http:'],
+    { rejectPrivateHosts: strictProd }
+  );
+  if (!safeDestinationUrl) {
+    throw new ApiError(400, 'validation_error', 'Invalid QStash destination URL.');
+  }
   const safeDelay = Math.max(0, Math.min(7 * 86_400, Math.round(input.delaySeconds)));
-  const url = `${getQStashBaseUrl()}/v2/publish/${input.destinationUrl}`;
+  const url = `${getQStashBaseUrl()}/v2/publish/${safeDestinationUrl}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
@@ -58,10 +79,11 @@ export async function publishDelayedJob(input: {
       method: 'POST',
       headers,
       body: JSON.stringify(input.body),
+      redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
-    console.error('[qstash] publish network error:', err);
+    console.error('[qstash] publish network error:', sanitizeErrorForLog(err));
     throw new ApiError(503, 'service_unavailable', 'Unable to reach Upstash QStash right now.');
   }
 
@@ -85,6 +107,7 @@ export async function cancelQStashMessage(messageId: string): Promise<{ cancelle
     const res = await getQStashFetch()(url, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
+      redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 200 || res.status === 202 || res.status === 204 || res.status === 404) {
@@ -92,7 +115,7 @@ export async function cancelQStashMessage(messageId: string): Promise<{ cancelle
     }
     return { cancelled: false };
   } catch (err) {
-    console.error('[qstash] cancel error:', err);
+    console.error('[qstash] cancel error:', sanitizeErrorForLog(err));
     return { cancelled: false };
   }
 }

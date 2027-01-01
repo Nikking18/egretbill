@@ -148,8 +148,9 @@ export interface PublicInvoiceBundle {
   attachments: InvoiceAttachment[];
   stripeConnectChargesEnabled: boolean;
   onlinePayEnabled: boolean;
-  /** Internal server-only identifier for checkout session creation; do not pass to client components. */
+  /** Internal server-only identifiers; do not pass to client components. */
   stripeConnectAccountId: string | null;
+  clientId?: string | null;
 }
 
 export async function loadPublicInvoiceByToken(
@@ -218,9 +219,23 @@ export async function loadPublicInvoiceByToken(
 
   const entitlements = getEntitlements(effectivePlan);
   const invoice = serializeInvoice(row.invoice, lineRows, attachmentRows);
-  // Never expose signer email PII or internal IP hash on public client invoice portals
+  const isVoided = Boolean(row.invoice.voidedAt) || row.invoice.status === 'Cancelled';
+  const internalClientId = row.invoice.clientId ?? null;
+  // Scrub internal/PII fields before exposing public invoice bundle
+  invoice.createdByUserId = null;
+  invoice.clientId = undefined;
+  invoice.convertedFromId = null;
+  invoice.reminderEnabled = undefined;
+  invoice.reminderSnoozedUntil = null;
+  invoice.lateFeeRule = null;
+  invoice.lateFeeOptOut = undefined;
+  invoice.progressDraw = undefined;
+  invoice.lastViewedAt = null;
   invoice.estimateSignerEmail = null;
-  const attachments = invoice.attachments ?? [];
+  if (isVoided) {
+    invoice.attachments = [];
+  }
+  const attachments = isVoided ? [] : (invoice.attachments ?? []);
   const profile = applyIssuerSnapshot(
     serializeProfile(profileRow),
     row.invoice.issuerSnapshot
@@ -251,10 +266,14 @@ export async function loadPublicInvoiceByToken(
     sentAt: row.invoice.sentAt ? row.invoice.sentAt.toISOString() : null,
     logoBase64,
     allowLogoOnExport: entitlements.logoOnExport,
-    reviewLinkUrl: sanitizeSafeUrl(row.org.reviewLinkUrl, ['https:']) || null,
+    reviewLinkUrl:
+      sanitizeSafeUrl(row.org.reviewLinkUrl, ['https:'], {
+        rejectPrivateHosts: true,
+      }) || null,
     attachments,
     stripeConnectChargesEnabled,
     onlinePayEnabled,
     stripeConnectAccountId,
+    clientId: internalClientId,
   };
 }

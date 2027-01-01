@@ -23,7 +23,7 @@ import { ensureDbReady } from '../../../lib/server/db';
 import * as schema from '../../../lib/server/db/schema';
 import { verifyClientActionSig } from '../../../lib/server/clientActions';
 import { loadPublicInvoiceByToken } from '../../../lib/server/delivery';
-import { claimOnce, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
+import { claimOnce, enforceRateLimit, ipRateLimitIdentifier } from '../../../lib/server/rateLimit';
 import { sanitizeSafeUrl } from '../../../lib/server/schemas';
 import { getAuthenticatedIdentity } from '../../../lib/server/session';
 import { InvoiceTemplateRenderer } from '../../../components/InvoiceTemplateRenderer';
@@ -117,15 +117,21 @@ function resolvePublicActionSig(
   if (!normalizedClientAction || !sig) {
     return { validatedActionSig: null, actionSigStatus: null };
   }
-  if (verifyClientActionSig(token, normalizedClientAction, sig, exp ?? null, nowMs)) {
-    return { validatedActionSig: sig, actionSigStatus: 'valid' };
-  }
   const trimmedSig = sig.trim();
-  const combinedMatch = /^(\d{10,13})\.([0-9a-f]{32})$/i.exec(trimmedSig);
+  const trimmedExp = exp?.trim();
+  const normalizedSig =
+    /^[0-9a-f]{32}$/i.test(trimmedSig) && trimmedExp && /^\d{10,13}$/.test(trimmedExp)
+      ? `${trimmedExp}.${trimmedSig.toLowerCase()}`
+      : trimmedSig;
+
+  if (verifyClientActionSig(token, normalizedClientAction, normalizedSig, trimmedExp ?? null, nowMs)) {
+    return { validatedActionSig: normalizedSig, actionSigStatus: 'valid' };
+  }
+  const combinedMatch = /^(\d{10,13})\.([0-9a-f]{32})$/i.exec(normalizedSig);
   const expCandidate = combinedMatch
     ? Number(combinedMatch[1])
-    : exp !== undefined
-      ? Number(exp)
+    : trimmedExp !== undefined
+      ? Number(trimmedExp)
       : Number.NaN;
   if (
     Number.isSafeInteger(expCandidate) &&
@@ -134,8 +140,8 @@ function resolvePublicActionSig(
     verifyClientActionSig(
       token,
       normalizedClientAction,
-      trimmedSig,
-      exp ?? null,
+      normalizedSig,
+      trimmedExp ?? null,
       (expCandidate - 1) * 1000
     )
   ) {
@@ -149,6 +155,23 @@ export default async function PublicInvoicePage(context: {
   searchParams?: Promise<{ pay?: string; action?: string; sig?: string; exp?: string }>;
 }) {
   const { token } = await context.params;
+  let hdrs: Headers | null = null;
+  try {
+    hdrs = await headers();
+  } catch {
+    // Allow direct Vitest server-component calls outside Next.js request scope
+  }
+  if (hdrs) {
+    const rateReq = new Request('https://www.egretbill.com/i/' + encodeURIComponent(token), {
+      headers: hdrs,
+    });
+    await enforceRateLimit({
+      key: `pubpage:${ipRateLimitIdentifier(rateReq)}`,
+      limit: 60,
+      windowSeconds: 60,
+      req: rateReq,
+    });
+  }
   const query = context.searchParams ? await context.searchParams : {};
   const bundle = await getCachedPublicInvoice(token);
 
@@ -163,9 +186,8 @@ export default async function PublicInvoicePage(context: {
     bundle.invoice.status === 'Sent' ||
     bundle.invoice.status === 'Viewed' ||
     bundle.invoice.status === 'Overdue';
-  if (trackableStatus) {
+  if (trackableStatus && hdrs) {
     try {
-      const hdrs = await headers();
       if (!isBotOrPrefetchRequest(hdrs)) {
         const syntheticReq = new Request(
           'https://www.egretbill.com/i/' + encodeURIComponent(token),

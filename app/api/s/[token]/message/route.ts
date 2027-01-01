@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
+import { getEntitlements } from '../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../lib/server/audit';
 import { ensureDbReady } from '../../../../../lib/server/db';
 import * as schema from '../../../../../lib/server/db/schema';
@@ -84,6 +85,13 @@ export async function POST(
     const bundle = await loadPublicStatementByToken(token);
     if (!bundle) {
       throw new ApiError(404, 'not_found', 'Client Hub link not found.');
+    }
+    if (!getEntitlements(bundle.effectivePlan).clientHub) {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Client Hub messaging requires a Pro or Business plan.'
+      );
     }
 
     const now = new Date();

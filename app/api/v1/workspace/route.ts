@@ -14,7 +14,7 @@ import {
 } from '../../../../lib/server/http';
 import { clientIp, trialIpHash } from '../../../../lib/server/ip';
 import { nextUtcMonthIso, peekFreeMonthlyUsed } from '../../../../lib/server/monthlyQuota';
-import { assertPermission } from '../../../../lib/server/permissions';
+import { assertPermission, hasPermission } from '../../../../lib/server/permissions';
 import { requireOrgContext } from '../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -87,6 +87,16 @@ export async function GET(req: Request) {
           }
         : null;
 
+    const canManageBilling = hasPermission(ctx.role, 'billing:manage');
+    const orgSaveOfferClaimed = Boolean(
+      ctx.organization.saveOfferClaimedAt || ctx.organization.saveOfferCode
+    );
+    const effectiveSaveOffer = orgSaveOfferClaimed
+      ? { ...saveOffer, eligible: false, claimed: true, code: null }
+      : canManageBilling
+        ? saveOffer
+        : { ...saveOffer, code: null };
+
     return jsonNoStore({
       user: {
         id: ctx.user.id,
@@ -109,13 +119,13 @@ export async function GET(req: Request) {
         gracePeriodEndsAt: ctx.organization.gracePeriodEndsAt?.toISOString() ?? null,
         hasBillingCustomer: Boolean(ctx.organization.billingCustomerId),
         hasActiveSubscription,
-        saveOfferCode: ctx.organization.saveOfferCode ?? null,
+        saveOfferCode: canManageBilling ? (ctx.organization.saveOfferCode ?? null) : null,
         autopilotTier: ctx.organization.autopilotTier,
         timezone: ctx.organization.timezone,
       },
       trialEligible: trialEligibility.eligible,
       trialIneligibleReason: trialEligibility.reason ?? null,
-      saveOffer,
+      saveOffer: effectiveSaveOffer,
       workspaces: memberships.map((m) => ({
         id: m.id,
         name: m.name,

@@ -6,6 +6,7 @@ import {
   extractPublicTokenFromHostedUrl,
 } from './clientActions';
 import { sanitizeSafeUrl } from './schemas';
+import { sanitizeErrorForLog } from './webhooks';
 
 export interface DevMagicLinkEntry {
   email: string;
@@ -138,6 +139,10 @@ export interface ForwardInboundResult {
 
 function getAllowedInboundDomains(): string[] {
   const domains = new Set<string>(['egretbill.com', 'mail.egretbill.com']);
+  const explicitInbound = process.env.RESEND_INBOUND_DOMAIN?.trim().toLowerCase();
+  if (explicitInbound) {
+    domains.add(explicitInbound);
+  }
   const envDomain = process.env.RESEND_EMAIL_DOMAIN?.trim().toLowerCase();
   if (envDomain) {
     domains.add(envDomain);
@@ -148,9 +153,19 @@ function getAllowedInboundDomains(): string[] {
   return Array.from(domains);
 }
 
-function extractBareEmail(address: string): string {
-  const match = address.match(/<([^>]+)>/);
-  return (match ? match[1] : address).trim().toLowerCase();
+export function extractBareEmail(address: string): string {
+  if (typeof address !== 'string' || !address) return '';
+  const bounded = address.length > 1024 ? address.slice(0, 1024) : address;
+  const stripped = bounded.replace(/"(?:\\.|[^"\\])*"/g, ' ').trim();
+  const trailingMatch = /<([^<>]+)>\s*$/.exec(stripped);
+  if (trailingMatch) {
+    const prefix = stripped.slice(0, trailingMatch.index).trim();
+    if (/[@,<>;"\\]/.test(prefix)) {
+      return '';
+    }
+    return normalizeSingleRecipientEmail(trailingMatch[1].trim().toLowerCase()) ?? '';
+  }
+  return normalizeSingleRecipientEmail(stripped.toLowerCase()) ?? '';
 }
 
 function escapeHtml(value: string): string {
@@ -170,11 +185,124 @@ function isAllowedInboundRecipient(address: string): boolean {
   return getAllowedInboundDomains().includes(domain);
 }
 
-const DANGEROUS_BLOCK_RE =
-  /<(script|style|iframe|object|embed|form|svg|math)(?=[\s/>]|$)[^>]*>[\s\S]*?<\/\1\s*>/gi;
-const DANGEROUS_TAG_RE =
-  /<\/?(?:script|style|iframe|object|embed|form|svg|math|meta|link|base)(?=[\s/>]|$)[^>]*>?/gi;
-const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+export function hasInboundRoutingPrefixRecipient(recipients: readonly string[]): boolean {
+  for (const raw of recipients) {
+    if (!isAllowedInboundRecipient(raw)) continue;
+    const bare = extractBareEmail(raw);
+    const atIdx = bare.lastIndexOf('@');
+    if (atIdx <= 0) continue;
+    const localPart = bare.slice(0, atIdx);
+    if (/^(?:bill|ar)\+/i.test(localPart)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const MAX_INBOUND_HTML_BYTES = 250 * 1024;
+const BLOCK_DANGEROUS_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'form',
+  'svg',
+  'math',
+]);
+const VOID_DANGEROUS_TAGS = new Set(['meta', 'link', 'base']);
+
+function stripHtmlCommentsLinear(html: string): string {
+  let out = '';
+  let pos = 0;
+  while (pos < html.length) {
+    const start = html.indexOf('<!--', pos);
+    if (start === -1) {
+      out += html.slice(pos);
+      break;
+    }
+    out += html.slice(pos, start);
+    const end = html.indexOf('-->', start + 4);
+    if (end === -1) {
+      break;
+    }
+    pos = end + 3;
+  }
+  return out;
+}
+
+function stripDangerousHtmlBlocksLinear(html: string): string {
+  const lower = html.toLowerCase();
+  const len = html.length;
+  let out = '';
+  let pos = 0;
+
+  while (pos < len) {
+    const lt = lower.indexOf('<', pos);
+    if (lt === -1) {
+      out += html.slice(pos);
+      break;
+    }
+
+    let cursor = lt + 1;
+    const isClosing = cursor < len && lower[cursor] === '/';
+    if (isClosing) cursor += 1;
+
+    const nameStart = cursor;
+    while (cursor < len && /[a-z0-9]/.test(lower[cursor])) {
+      cursor += 1;
+    }
+    const tagName = lower.slice(nameStart, cursor);
+    const nextChar = cursor < len ? lower[cursor] : '';
+    const isBoundary =
+      cursor === len || nextChar === '>' || nextChar === '/' || /\s/.test(nextChar);
+
+    if (
+      !isBoundary ||
+      (!BLOCK_DANGEROUS_TAGS.has(tagName) && !VOID_DANGEROUS_TAGS.has(tagName))
+    ) {
+      out += html.slice(pos, lt + 1);
+      pos = lt + 1;
+      continue;
+    }
+
+    out += html.slice(pos, lt);
+    const openEnd = lower.indexOf('>', cursor);
+    if (openEnd === -1) {
+      break;
+    }
+
+    if (isClosing || VOID_DANGEROUS_TAGS.has(tagName) || lower[openEnd - 1] === '/') {
+      pos = openEnd + 1;
+      continue;
+    }
+
+    const closeNeedle = `</${tagName}`;
+    let searchFrom = openEnd + 1;
+    let matchedCloseEnd = -1;
+    while (searchFrom < len) {
+      const closeStart = lower.indexOf(closeNeedle, searchFrom);
+      if (closeStart === -1) break;
+      const afterNameIdx = closeStart + closeNeedle.length;
+      const afterNameChar = afterNameIdx < len ? lower[afterNameIdx] : '';
+      if (afterNameChar === '>' || /\s/.test(afterNameChar)) {
+        const gt = lower.indexOf('>', afterNameIdx);
+        if (gt !== -1) {
+          matchedCloseEnd = gt + 1;
+        }
+        break;
+      }
+      searchFrom = afterNameIdx;
+    }
+
+    if (matchedCloseEnd === -1) {
+      break;
+    }
+    pos = matchedCloseEnd;
+  }
+
+  return out;
+}
 
 function decodeHtmlEntitiesForUriCheck(value: string): string {
   const namedMap: Record<string, string> = {
@@ -477,14 +605,15 @@ function sanitizeHtmlTags(html: string): string {
 }
 
 export function sanitizeInboundEmailHtml(rawHtml: string): string {
-  let current = rawHtml;
+  if (!rawHtml) return '';
+  let current =
+    rawHtml.length > MAX_INBOUND_HTML_BYTES
+      ? rawHtml.slice(0, MAX_INBOUND_HTML_BYTES)
+      : rawHtml;
   for (let pass = 0; pass < 8; pass += 1) {
-    const next = sanitizeHtmlTags(
-      current
-        .replace(HTML_COMMENT_RE, '')
-        .replace(DANGEROUS_BLOCK_RE, '')
-        .replace(DANGEROUS_TAG_RE, '')
-    );
+    const withoutComments = stripHtmlCommentsLinear(current);
+    const withoutDangerous = stripDangerousHtmlBlocksLinear(withoutComments);
+    const next = sanitizeHtmlTags(withoutDangerous);
     if (next === current) {
       return next;
     }
@@ -522,6 +651,9 @@ export async function forwardInboundSupportEmail(params: {
   }
 
   const recipients = Array.isArray(params.to) ? params.to : [];
+  if (hasInboundRoutingPrefixRecipient(recipients)) {
+    return { forwarded: false, reason: 'ignored_invalid_inbound_routing' };
+  }
   if (!recipients.some(isAllowedInboundRecipient)) {
     return { forwarded: false, reason: 'ignored_unmatched_recipient' };
   }
@@ -663,7 +795,7 @@ export async function sendMagicLinkEmail({
   );
 
   if (error) {
-    console.error('[email] Resend magic link error:', error);
+    console.error('[email] Resend magic link error:', sanitizeErrorForLog(error));
     throw new Error('Failed to send sign-in email. Please try again.');
   }
 }
@@ -743,7 +875,7 @@ export async function sendTeamInviteEmail({
   );
 
   if (error) {
-    console.error('[email] Resend team invite error:', error);
+    console.error('[email] Resend team invite error:', sanitizeErrorForLog(error));
     return { delivered: false };
   }
   return { delivered: true };
@@ -816,7 +948,7 @@ export async function sendReplyToVerificationEmail(params: {
   );
 
   if (error) {
-    console.error('[email] Resend Reply-To verification error:', error);
+    console.error('[email] Resend Reply-To verification error:', sanitizeErrorForLog(error));
     throw new Error('Failed to send verification email. Please try again.');
   }
   return { delivered: true };
@@ -876,7 +1008,9 @@ export async function sendInvoiceEmail(params: {
 
   let safePaymentLink = '';
   if (params.paymentLink && params.paymentLink.trim()) {
-    const validated = sanitizeSafeUrl(params.paymentLink, ['https:', 'http:', 'upi:']);
+    const validated = sanitizeSafeUrl(params.paymentLink, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    });
     if (!validated) {
       throw new Error('Invalid payment link URL.');
     }
@@ -1050,7 +1184,7 @@ export async function sendInvoiceEmail(params: {
   );
 
   if (error) {
-    console.error('[email] Resend sendInvoiceEmail error:', error);
+    console.error('[email] Resend sendInvoiceEmail error:', sanitizeErrorForLog(error));
     throw new Error(error.message || 'Failed to deliver invoice email.');
   }
 
@@ -1196,7 +1330,7 @@ export async function sendPaymentReceiptEmail(params: {
   );
 
   if (error) {
-    console.error('[email] Resend sendPaymentReceiptEmail error:', error);
+    console.error('[email] Resend sendPaymentReceiptEmail error:', sanitizeErrorForLog(error));
     return { delivered: false, skipped: false, id: null };
   }
 

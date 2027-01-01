@@ -145,7 +145,7 @@ export function buildDeterministicPreview(
   const confidenceBps =
     opts.extractionMode === 'llm'
       ? extracted.overallConfidenceBps
-      : Math.min(7500, extracted.overallConfidenceBps);
+      : Math.min(4900, extracted.overallConfidenceBps);
 
   return {
     extractionMode: opts.extractionMode,
@@ -229,7 +229,7 @@ export async function extractAndComputeDraft(input: {
       taxable: true,
     })),
     fieldConfidenceBps: {},
-    overallConfidenceBps: parsed.lineItems.length > 0 ? 7000 : 3000,
+    overallConfidenceBps: parsed.lineItems.length > 0 ? 4900 : 3000,
     isChangeOrder: Boolean(input.isChangeOrder),
   };
 

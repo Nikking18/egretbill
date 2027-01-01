@@ -13,6 +13,7 @@ import {
   parseJsonBody,
 } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -31,6 +32,13 @@ export async function POST(req: Request) {
         'Rebilling expenses requires a Pro or Business plan.'
       );
     }
+
+    await enforceRateLimit({
+      key: `expenses-rebill:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const input = await parseJsonBody(req, RebillExpensesSchema, 16_000);
     const db = await ensureDbReady();

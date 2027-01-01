@@ -28,7 +28,7 @@ const AuthBridgeContext = createContext<AppSessionState | null>(null);
 function hasAsciiControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
+    if (code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f)) return true;
   }
   return false;
 }
@@ -36,11 +36,13 @@ function hasAsciiControlChars(value: string): boolean {
 function sanitizeSignOutRedirectUrl(raw?: string): string {
   if (!raw) return '/';
   const trimmed = raw.trim();
+  const pathPart = trimmed.split(/[?#]/)[0] ?? '';
   if (
     !trimmed.startsWith('/') ||
     trimmed.startsWith('//') ||
     trimmed.includes('\\') ||
     trimmed.includes('://') ||
+    /\/%(?:2f|5c|2e)/i.test(pathPart) ||
     hasAsciiControlChars(trimmed)
   ) {
     return '/';
@@ -50,7 +52,8 @@ function sanitizeSignOutRedirectUrl(raw?: string): string {
     if (
       parsed.origin !== 'https://egretbill.local' ||
       !parsed.pathname.startsWith('/') ||
-      parsed.pathname.startsWith('//')
+      parsed.pathname.startsWith('//') ||
+      /\/%(?:2f|5c|2e)/i.test(parsed.pathname)
     ) {
       return '/';
     }

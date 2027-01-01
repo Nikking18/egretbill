@@ -113,10 +113,12 @@ describe('Wave 2 R4: 60-Second Email Auto-Forwarding Wizard & Verification Catch
     const orgA = await seedWorkspace(dbHandle.db, {
       email: 'owner-a@example.com',
       name: 'Org Alpha',
+      plan: 'pro',
     });
     const orgB = await seedWorkspace(dbHandle.db, {
       email: 'owner-b@example.com',
       name: 'Org Beta',
+      plan: 'pro',
     });
 
     const slugA = await ensureOrgInboundSlug(dbHandle.db, orgA.organization.id);
@@ -234,6 +236,7 @@ describe('Wave 2 R4: 60-Second Email Auto-Forwarding Wizard & Verification Catch
     const orgA = await seedWorkspace(dbHandle.db, {
       email: 'owner-ar@example.com',
       name: 'Org AR Verify',
+      plan: 'pro',
     });
 
     const [openInv] = await dbHandle.db

@@ -16,6 +16,7 @@ import {
   neutralizeCsvFormula,
   serializeTaxSummaryToCsv,
 } from '../csvExport';
+import { setLlmFetchForTests } from '../adapters/llmExtractionProvider';
 import { calculateFeeSavings } from '../feeCalculator';
 import { extractAndComputeDraft } from '../server/autopilotExtractor';
 import { enqueueAutopilotJob, executeAutopilotJob } from '../server/autopilotJobs';
@@ -59,6 +60,7 @@ describe('QA Sweep M3 Regression Tests', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     setResendClientForTests(null);
+    setLlmFetchForTests(null);
     resetRateLimitStoreForTests();
     for (const k of Object.keys(process.env)) {
       if (!(k in origEnv)) delete process.env[k];
@@ -305,24 +307,71 @@ describe('QA Sweep M3 Regression Tests', () => {
     expect((await executeAutopilotJob(dbHandle.db, capJob.job, now)).status).toBe('skipped');
     expect(sendSpy).not.toHaveBeenCalled();
 
-    // Inbound auto-queue uses CURRENCIES symbol for EUR instead of profile default '$'
-    const slug = await ensureOrgInboundSlug(dbHandle.db, proCtx.organization.id);
+    // External non-member sender holds as 'pending' even with SPF/DKIM/DMARC pass
+    const proEurCtx = await seedWorkspace(dbHandle.db, {
+      email: 'pro-eur@m3.test',
+      plan: 'pro',
+      defaultCurrency: 'EUR',
+      defaultCurrencySymbol: '',
+    });
+    const slug = await ensureOrgInboundSlug(dbHandle.db, proEurCtx.organization.id);
     const routing = parseInboundRoutingAddress([buildOrgInboundAddress('bill', slug)])!;
     await dbHandle.db.insert(schema.autopilotPolicies).values({
-      organizationId: proCtx.organization.id,
+      organizationId: proEurCtx.organization.id,
       globalTrustLevel: 'autopilot',
       switchNewClientsAutoSend: true,
       maxAutoAmountMu: 500_000,
       minConfidenceBps: 5000,
       dailyAutoActionLimit: 25,
     });
-    const billRes = await handleBillInboundEmail(dbHandle.db, {
+    delete process.env.AUTOPILOT_DISABLE_LLM;
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'cf_m3_test';
+    process.env.CLOUDFLARE_API_TOKEN = 'cf_tok_m3_test';
+    setLlmFetchForTests(async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            response: JSON.stringify({
+              clientName: 'Euro Buyer',
+              clientEmail: 'buyer@eu.test',
+              clientCompany: null,
+              poNumber: null,
+              currencyCode: 'EUR',
+              dueDate: null,
+              paymentTerms: 'Net 15',
+              taxRatePercent: 0,
+              notes: null,
+              statedTotalRaw: 300,
+              lineItems: [{ description: 'Audit', quantity: 1, unitType: 'flat', unitPrice: 300, taxable: false }],
+              fieldConfidenceBps: {},
+              overallConfidenceBps: 9800,
+              isChangeOrder: false,
+            }),
+          },
+        }),
+        { status: 200 }
+      )
+    );
+    const externalBillRes = await handleBillInboundEmail(dbHandle.db, {
       routing,
-      emailId: 'em_eur_symbol_check',
+      emailId: 'em_eur_external_hold',
       from: 'client@eu.test',
       subject: 'Invoice EUR',
       text: 'Client: Euro Buyer <buyer@eu.test>\nAudit: €300,00',
-      headers: { 'authentication-results': 'spf=pass dkim=pass dmarc=pass' },
+      headers: { 'authentication-results': 'mx.egretbill.com; spf=pass dkim=pass dmarc=pass' },
+    });
+    expect(externalBillRes.reviewStatus).toBe('pending');
+    expect(externalBillRes.failedGates).toContain('sender_not_authorized_org_member');
+
+    // Inbound auto-queue from authorized org member uses CURRENCIES symbol for EUR when profile symbol is blank
+    const billRes = await handleBillInboundEmail(dbHandle.db, {
+      routing,
+      emailId: 'em_eur_symbol_check',
+      from: proEurCtx.user.email,
+      subject: 'Invoice EUR',
+      text: 'Client: Euro Buyer <buyer@eu.test>\nAudit: €300,00',
+      headers: { 'authentication-results': 'mx.egretbill.com; spf=pass dkim=pass dmarc=pass' },
     });
     expect(billRes.reviewStatus).toBe('auto_queued');
     const [eurDraftRow] = await dbHandle.db

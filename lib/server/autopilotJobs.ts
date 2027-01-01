@@ -12,12 +12,14 @@ import {
   checkDualApprovalForSend,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from './dualApproval';
 import { sendInvoiceEmail } from './email';
 import { loadOrgLogoDataUri } from './logo';
 import { utcMonth } from './monthlyQuota';
 import { cancelQStashMessage, isQStashConfigured, publishDelayedJob } from './qstash';
 import { safeFileName } from './renderRequest';
+import { sanitizeSafeUrl } from './schemas';
 import { applyIssuerSnapshot, serializeInvoice, serializeProfile } from './serializers';
 
 export const AUTOPILOT_JOB_LEASE_MS = 120_000;
@@ -63,6 +65,7 @@ export async function publishQueuedAutopilotJobToQStash(
       .set({ qstashMessageId: published.messageId, updatedAt: now })
       .where(
         and(
+          eq(schema.autopilotJobs.organizationId, job.organizationId),
           eq(schema.autopilotJobs.id, job.id),
           eq(schema.autopilotJobs.status, 'queued')
         )
@@ -118,7 +121,12 @@ export async function enqueueAutopilotJob(
     const [existing] = await db
       .select()
       .from(schema.autopilotJobs)
-      .where(eq(schema.autopilotJobs.idempotencyKey, input.idempotencyKey))
+      .where(
+        and(
+          eq(schema.autopilotJobs.organizationId, input.organizationId),
+          eq(schema.autopilotJobs.idempotencyKey, input.idempotencyKey)
+        )
+      )
       .limit(1);
     return { job: existing, created: false };
   }
@@ -376,6 +384,7 @@ export async function executeAutopilotJob(
   now: Date = new Date()
 ): Promise<{ status: 'completed' | 'skipped' | 'requeued' | 'dead_letter' }> {
   const jobClaimFence = and(
+    eq(schema.autopilotJobs.organizationId, job.organizationId),
     eq(schema.autopilotJobs.id, job.id),
     eq(schema.autopilotJobs.status, job.status),
     eq(schema.autopilotJobs.attempts, job.attempts)
@@ -512,16 +521,20 @@ export async function executeAutopilotJob(
       if (!replyToVerified) {
         await cancelFencedJob(
           org.id,
-          `Business Reply-To email (${businessEmail}) is not verified.`,
+          'Business Reply-To email is not verified.',
           'autopilot.delayed_send_blocked_unverified_reply_to',
           record.invoice.id,
-          { jobId: job.id, email: businessEmail }
+          { jobId: job.id, hasBusinessEmail: Boolean(businessEmail) }
         );
         return { status: 'skipped' };
       }
 
       const dualPolicy = parseDualApprovalPolicy(org.metadata);
       const defaultCurrencyCode = (profileRow?.defaultCurrency || 'USD').trim().toUpperCase();
+      const sourceQuoteGrandTotalMu =
+        effectivePlan === 'business'
+          ? await resolveSourceQuoteGrandTotalMu(db, org.id, record.invoice)
+          : null;
       if (
         effectivePlan === 'business' &&
         requiresDualApproval(
@@ -529,7 +542,8 @@ export async function executeAutopilotJob(
           record.invoice.grandTotalMu,
           record.invoice.issuerSnapshot?.documentType,
           record.invoice.currencyCode,
-          defaultCurrencyCode
+          defaultCurrencyCode,
+          sourceQuoteGrandTotalMu
         )
       ) {
         const latestApprovals = await getLatestInvoiceApprovals(db, org.id, [
@@ -541,6 +555,7 @@ export async function executeAutopilotJob(
           defaultCurrencyCode,
           lineItems: record.lineItems,
           latestApproval: latestApprovals.get(record.invoice.id),
+          sourceQuoteGrandTotalMu,
         });
         if (!check.ok) {
           await cancelFencedJob(
@@ -606,6 +621,10 @@ export async function executeAutopilotJob(
           };
         }
 
+        const lockedSourceQuoteGrandTotalMu =
+          lockedPlan === 'business'
+            ? await resolveSourceQuoteGrandTotalMu(tx, org.id, lockedRecord.invoice)
+            : null;
         if (
           lockedPlan === 'business' &&
           requiresDualApproval(
@@ -613,7 +632,8 @@ export async function executeAutopilotJob(
             lockedRecord.invoice.grandTotalMu,
             lockedRecord.invoice.issuerSnapshot?.documentType,
             lockedRecord.invoice.currencyCode,
-            defaultCurrencyCode
+            defaultCurrencyCode,
+            lockedSourceQuoteGrandTotalMu
           )
         ) {
           const latestApprovals = await getLatestInvoiceApprovals(tx, org.id, [
@@ -625,6 +645,7 @@ export async function executeAutopilotJob(
             defaultCurrencyCode,
             lineItems: lockedRecord.lineItems,
             latestApproval: latestApprovals.get(lockedRecord.invoice.id),
+            sourceQuoteGrandTotalMu: lockedSourceQuoteGrandTotalMu,
           });
           if (!check.ok) {
             return {
@@ -701,6 +722,10 @@ export async function executeAutopilotJob(
       }
 
       let sent: { id: string | null };
+      const safePaymentLink =
+        sanitizeSafeUrl(invoice.paymentLink, ['https:', 'http:', 'upi:'], {
+          rejectPrivateHosts: true,
+        }) || undefined;
       try {
         sent = await sendInvoiceEmail({
           to: recipient,
@@ -712,14 +737,19 @@ export async function executeAutopilotJob(
           dueDateFormatted: invoice.dueDate ? formatDate(invoice.dueDate) : '',
           hostedUrl,
           publicToken: record.invoice.publicToken,
-          paymentLink: invoice.paymentLink || undefined,
+          paymentLink: safePaymentLink,
           pdfFilename: safeFileName(invoice.invoiceNumber),
           pdfBuffer,
         });
       } catch (sendErr) {
         await db
           .delete(schema.invoiceDeliveries)
-          .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id))
+          .where(
+            and(
+              eq(schema.invoiceDeliveries.organizationId, org.id),
+              eq(schema.invoiceDeliveries.id, reservation.delivery.id)
+            )
+          )
           .catch((cleanupErr) => {
             console.error(
               '[autopilot-jobs] failed to refund reserved delivery row:',
@@ -738,7 +768,12 @@ export async function executeAutopilotJob(
               providerMessageId: sent.id,
               updatedAt: now,
             })
-            .where(eq(schema.invoiceDeliveries.id, reservation.delivery.id));
+            .where(
+              and(
+                eq(schema.invoiceDeliveries.organizationId, org.id),
+                eq(schema.invoiceDeliveries.id, reservation.delivery.id)
+              )
+            );
           await tx
             .update(schema.invoices)
             .set({ status: 'Sent', sentAt: now, updatedAt: now })
@@ -754,7 +789,12 @@ export async function executeAutopilotJob(
             await tx
               .update(schema.inboundDrafts)
               .set({ reviewStatus: 'auto_sent', updatedAt: now })
-              .where(eq(schema.inboundDrafts.id, draftId));
+              .where(
+                and(
+                  eq(schema.inboundDrafts.organizationId, org.id),
+                  eq(schema.inboundDrafts.id, draftId)
+                )
+              );
           }
           await tx
             .update(schema.agentActions)

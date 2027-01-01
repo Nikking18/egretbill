@@ -64,8 +64,9 @@ describe('Full-App QA Bugfix Regressions', () => {
 
     expect(requiresDualApproval(policy, 500_000, 'invoice', 'USD', 'USD')).toBe(true);
     expect(requiresDualApproval(policy, 499_999, 'invoice', 'USD', 'USD')).toBe(false);
-    expect(requiresDualApproval(policy, 500_000, 'invoice', 'JPY', 'USD')).toBe(false);
-    expect(requiresDualApproval(policy, 500_000, 'invoice', 'CAD', 'USD')).toBe(false);
+    // Cross-currency mismatches fail closed (require dual approval) to prevent threshold bypass
+    expect(requiresDualApproval(policy, 500_000, 'invoice', 'JPY', 'USD')).toBe(true);
+    expect(requiresDualApproval(policy, 500_000, 'invoice', 'CAD', 'USD')).toBe(true);
 
     // Zero-decimal JPY policy evaluates JPY invoices directly against JPY minor-unit threshold
     const jpyPolicy = {

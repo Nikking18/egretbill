@@ -12,6 +12,7 @@ import {
   parseJsonBody,
 } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -26,6 +27,13 @@ export async function POST(req: Request) {
     if (!getEntitlements(ctx.effectivePlan).timeTracking) {
       throw new ApiError(403, 'plan_required', 'Time Tracker requires a Pro or Business plan.');
     }
+
+    await enforceRateLimit({
+      key: `time-convert:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const input = await parseJsonBody(req, ConvertTimeEntriesSchema, 16_000);
     const db = await ensureDbReady();

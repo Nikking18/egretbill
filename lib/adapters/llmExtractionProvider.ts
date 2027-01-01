@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { ApiError } from '../server/http';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../server/schemas';
+import { sanitizeErrorForLog } from '../server/webhooks';
 import { CURRENCIES } from '../types';
 
 export type LLMFetchImpl = typeof fetch;
@@ -161,6 +162,17 @@ function normalizeEmptyNullableStrings(
 }
 
 export const DEFAULT_CLOUDFLARE_AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const SAFE_CLOUDFLARE_MODEL_RE =
+  /^@[a-z0-9][a-z0-9_-]{0,31}(?:\/[a-z0-9][a-z0-9_.-]{0,63}){1,3}$/i;
+
+function isValidCloudflareModelName(name: string): boolean {
+  return (
+    typeof name === 'string' &&
+    name.length > 0 &&
+    !name.includes('..') &&
+    SAFE_CLOUDFLARE_MODEL_RE.test(name)
+  );
+}
 
 export const ExtractedLineItemSchema = z
   .object({
@@ -364,6 +376,9 @@ export class CloudflareWorkersAIProvider implements LLMExtractionProvider {
     ) {
       return false;
     }
+    if (!isValidCloudflareModelName(this.modelName)) {
+      return false;
+    }
     return Boolean(
       process.env.CLOUDFLARE_ACCOUNT_ID?.trim() &&
         process.env.CLOUDFLARE_API_TOKEN?.trim()
@@ -376,6 +391,13 @@ export class CloudflareWorkersAIProvider implements LLMExtractionProvider {
     jsonSchema: JsonSchemaSpec
   ): Promise<unknown> {
     assertLlmAllowed();
+    if (!isValidCloudflareModelName(this.modelName)) {
+      throw new ApiError(
+        400,
+        'validation_error',
+        'Invalid Cloudflare Workers AI model identifier.'
+      );
+    }
     const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
     const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
     if (!accountId || !apiToken) {
@@ -413,10 +435,11 @@ export class CloudflareWorkersAIProvider implements LLMExtractionProvider {
           // Headroom for Gemma 4 internal reasoning_content tokens before JSON output
           max_tokens: 2400,
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(45_000),
       });
     } catch (err) {
-      console.error('[llm][cloudflare] request error:', err);
+      console.error('[llm][cloudflare] request error:', sanitizeErrorForLog(err));
       throw new ApiError(
         503,
         'service_unavailable',

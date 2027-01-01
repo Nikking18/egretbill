@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateInvoiceTotals } from '../../../../../../../lib/calculations';
-import { FREE_CLOUD_LIMITS, getEffectivePlan, getEntitlements } from '../../../../../../../lib/entitlements';
+import { getEffectivePlan, getEntitlements } from '../../../../../../../lib/entitlements';
 import { writeAuditLog } from '../../../../../../../lib/server/audit';
 import { publishQueuedAutopilotJobToQStash } from '../../../../../../../lib/server/autopilotJobs';
 import { getDb } from '../../../../../../../lib/server/db';
@@ -22,6 +22,7 @@ import {
 } from '../../../../../../../lib/server/http';
 import { quantityToMilli, toMinorUnits } from '../../../../../../../lib/server/money';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
 import { CONTROL_CHARS_RE, SINGLE_EMAIL_RE } from '../../../../../../../lib/server/schemas';
 import { generatePublicToken, serializeInvoice } from '../../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
@@ -71,6 +72,19 @@ export async function POST(
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
+    await enforceRateLimit({
+      key: `autopilot-draft-approve:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
     const { id } = await context.params;
     const draftId = parseUuidParam(id);
     const rawBody = await readRequestTextWithLimit(
@@ -173,16 +187,12 @@ export async function POST(
       // Acquire org lock BEFORE entity lock to match org -> entity lock ordering and serialize invoice numbering + Free cap
       const lockedOrg = await scoped.lockOrgForUpdate();
       const effectivePlan = getEffectivePlan(lockedOrg ?? ctx.organization, now);
-      if (effectivePlan === 'free') {
-        const currentCount = await scoped.countInvoices();
-        if (currentCount >= FREE_CLOUD_LIMITS.maxInvoices) {
-          throw new ApiError(
-            403,
-            'plan_limit',
-            `Free accounts can store up to ${FREE_CLOUD_LIMITS.maxInvoices} cloud invoices. Upgrade to Pro for unlimited invoices.`,
-            { limit: FREE_CLOUD_LIMITS.maxInvoices, current: currentCount }
-          );
-        }
+      if (effectivePlan !== 'pro' && effectivePlan !== 'business') {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Autopilot features require a Pro or Business plan.'
+        );
       }
 
       const [draft] = await tx
@@ -409,7 +419,12 @@ export async function POST(
           ...(scheduledJob ? { scheduledSendJobId: scheduledJob.id } : {}),
           updatedAt: now,
         })
-        .where(eq(schema.inboundDrafts.id, draft.id));
+        .where(
+          and(
+            eq(schema.inboundDrafts.organizationId, ctx.organization.id),
+            eq(schema.inboundDrafts.id, draft.id)
+          )
+        );
 
       return { draft, newInvoice, insertedLines, scheduledJob };
     });

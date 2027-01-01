@@ -80,6 +80,13 @@ export async function GET(req: Request) {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:read');
     assertPermission(ctx, 'client:read');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Tax prep & accounting export packs require a Pro or Business plan.'
+      );
+    }
 
     await enforceRateLimit({
       key: `export-pack:${ctx.organization.id}`,
@@ -108,7 +115,7 @@ export async function GET(req: Request) {
       conditions.push(lte(schema.invoices.issueDate, period.endDate));
     }
 
-    const [invRows, profileRow, clientRows, taxSummary] = await Promise.all([
+    const [invRows, profileRow, clientRows] = await Promise.all([
       db
         .select()
         .from(schema.invoices)
@@ -116,15 +123,26 @@ export async function GET(req: Request) {
         .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.createdAt))
         .limit(MAX_EXPORT_SCAN_ROWS),
       ctx.scoped.getDefaultProfile(),
-      ctx.scoped.listClients(),
-      buildWorkspaceTaxSummary(db, ctx.organization.id, {
-        taxYear: searchParams.get('taxYear'),
-        regime: searchParams.get('regime'),
-        from: searchParams.get('from'),
-        to: searchParams.get('to'),
-        includeDrafts,
-      }),
+      (async () => {
+        const allClients: Awaited<ReturnType<typeof ctx.scoped.listClients>> = [];
+        const pageSize = 1000;
+        const maxClients = 10_000;
+        for (let offset = 0; offset < maxClients; offset += pageSize) {
+          const batch = await ctx.scoped.listClients({ limit: pageSize, offset });
+          allClients.push(...batch);
+          if (batch.length < pageSize) break;
+        }
+        return allClients;
+      })(),
     ]);
+
+    const taxSummary = await buildWorkspaceTaxSummary(db, ctx.organization.id, {
+      taxYear: searchParams.get('taxYear'),
+      regime: searchParams.get('regime'),
+      from: searchParams.get('from'),
+      to: searchParams.get('to'),
+      includeDrafts,
+    });
 
     const excludedInvIds = new Set<string>();
     const filteredRows = invRows.filter((inv) => {

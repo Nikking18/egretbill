@@ -10,6 +10,7 @@ import {
   getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
@@ -32,6 +33,7 @@ import {
   sumInvoiceSettledAmounts,
 } from '../../../../../../lib/server/payments';
 import { assertPermission, hasPermission } from '../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { serializeInvoice } from '../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
@@ -59,6 +61,12 @@ export async function POST(req: Request, context: RouteContext) {
     ) {
       assertPermission(ctx, 'invoice:void');
     }
+    await enforceRateLimit({
+      key: `invoice-credits:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -92,13 +100,19 @@ export async function POST(req: Request, context: RouteContext) {
         const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
           .trim()
           .toUpperCase();
+        const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          ctx.organization.id,
+          inv
+        );
         if (
           requiresDualApproval(
             dualPolicy,
             inv.grandTotalMu,
             inv.issuerSnapshot?.documentType,
             inv.currencyCode,
-            defaultCurrencyCode
+            defaultCurrencyCode,
+            sourceQuoteGrandTotalMu
           )
         ) {
           const [latestApprovals, lastEditorUserId] = await Promise.all([
@@ -112,6 +126,7 @@ export async function POST(req: Request, context: RouteContext) {
             lineItems: record.lineItems,
             latestApproval: latestApprovals.get(validId),
             lastEditorUserId,
+            sourceQuoteGrandTotalMu,
           });
           if (!approvalCheck.ok) {
             throw new ApiError(

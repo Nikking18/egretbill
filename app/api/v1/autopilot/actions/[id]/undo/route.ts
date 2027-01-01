@@ -13,6 +13,7 @@ import {
 import { recomputeInvoiceSettlement } from '../../../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
 import { cancelQStashMessage } from '../../../../../../../lib/server/qstash';
+import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
 import { applyUndoToLearnedRules } from '../../../../../../../lib/server/trustDial';
 
@@ -49,7 +50,12 @@ async function applyLearnedRuleUndoInTx(
   await tx
     .update(schema.autopilotPolicies)
     .set({ learnedRulesJson: res.rules, updatedAt: now })
-    .where(eq(schema.autopilotPolicies.id, policy.id));
+    .where(
+      and(
+        eq(schema.autopilotPolicies.organizationId, organizationId),
+        eq(schema.autopilotPolicies.id, policy.id)
+      )
+    );
   return res.autoPaused;
 }
 
@@ -61,6 +67,19 @@ export async function POST(
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+      throw new ApiError(
+        403,
+        'plan_required',
+        'Autopilot features require a Pro or Business plan.'
+      );
+    }
+    await enforceRateLimit({
+      key: `autopilot-undo:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
     const { id } = await context.params;
     const actionId = parseUuidParam(id);
 
@@ -119,6 +138,9 @@ export async function POST(
 
           if (!job) {
             throw new ApiError(404, 'not_found', 'Scheduled autopilot job not found.');
+          }
+          if (job.jobType === 'delayed_invoice_send') {
+            assertPermission(ctx, 'invoice:send');
           }
 
           if (job.status === 'queued') {
@@ -214,7 +236,12 @@ export async function POST(
             await tx
               .update(schema.agentActions)
               .set({ status: 'executed' })
-              .where(eq(schema.agentActions.id, action.id));
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(schema.agentActions.id, action.id)
+                )
+              );
             return {
               payload: {
                 undone: false,
@@ -247,7 +274,12 @@ export async function POST(
             await tx
               .update(schema.agentActions)
               .set({ status: 'cancelled' })
-              .where(eq(schema.agentActions.id, action.id));
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(schema.agentActions.id, action.id)
+                )
+              );
             return {
               payload: {
                 undone: false,
@@ -279,7 +311,12 @@ export async function POST(
             await tx
               .update(schema.agentActions)
               .set({ status: 'failed' })
-              .where(eq(schema.agentActions.id, action.id));
+              .where(
+                and(
+                  eq(schema.agentActions.organizationId, ctx.organization.id),
+                  eq(schema.agentActions.id, action.id)
+                )
+              );
             return {
               payload: {
                 undone: false,
@@ -348,6 +385,7 @@ export async function POST(
         Array.isArray(undoPayload.resumeInvoiceIds) &&
         undoPayload.resumeInvoiceIds.length > 0
       ) {
+        assertPermission(ctx, 'invoice:send');
         if (undoPayload.threadId) {
           const [thread] = await tx
             .select({ status: schema.arInboxThreads.status })
@@ -403,7 +441,12 @@ export async function POST(
         await tx
           .update(schema.agentActions)
           .set({ status: 'undone' })
-          .where(eq(schema.agentActions.id, action.id));
+          .where(
+            and(
+              eq(schema.agentActions.organizationId, ctx.organization.id),
+              eq(schema.agentActions.id, action.id)
+            )
+          );
         await writeAuditLog(
           {
             organizationId: ctx.organization.id,
@@ -497,7 +540,12 @@ export async function POST(
         await tx
           .update(schema.agentActions)
           .set({ status: 'undone' })
-          .where(eq(schema.agentActions.id, action.id));
+          .where(
+            and(
+              eq(schema.agentActions.organizationId, ctx.organization.id),
+              eq(schema.agentActions.id, action.id)
+            )
+          );
 
         await writeAuditLog(
           {
@@ -541,7 +589,12 @@ export async function POST(
       await tx
         .update(schema.agentActions)
         .set({ status: 'undone' })
-        .where(eq(schema.agentActions.id, action.id));
+        .where(
+          and(
+            eq(schema.agentActions.organizationId, ctx.organization.id),
+            eq(schema.agentActions.id, action.id)
+          )
+        );
       await writeAuditLog(
         {
           organizationId: ctx.organization.id,

@@ -209,9 +209,12 @@ export async function POST(req: Request, context: RouteContext) {
 
       const currencyCode = source.currencyCode.trim() || 'USD';
       const nextInvoiceNumber = await scoped.computeNextInvoiceNumber();
-      const progressDrawMeta: schema.ProgressDrawMeta = {
+      const progressDrawMeta: schema.ProgressDrawMeta & {
+        sourceQuoteGrandTotalMu?: number;
+      } = {
         sourceQuoteId: source.id,
         sourceQuoteNumber: source.invoiceNumber,
+        sourceQuoteGrandTotalMu: source.grandTotalMu,
         drawIndex,
         percentBps: requestedPercentBps,
         ...(input.label ? { label: input.label } : {}),

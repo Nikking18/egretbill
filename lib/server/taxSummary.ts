@@ -250,7 +250,9 @@ export async function computeCraGstCliff(
           gte(schema.invoices.issueDate, windowStartIso),
           lte(schema.invoices.issueDate, windowEndIso)
         )
-      ),
+      )
+      .orderBy(asc(schema.invoices.issueDate), asc(schema.invoices.id))
+      .limit(50_000),
     db
       .select({
         invoiceId: schema.payments.invoiceId,
@@ -269,7 +271,9 @@ export async function computeCraGstCliff(
           gte(schema.payments.paidAt, new Date(`${windowStartIso}T00:00:00.000Z`)),
           lte(schema.payments.paidAt, new Date(`${windowEndIso}T23:59:59.999Z`))
         )
-      ),
+      )
+      .orderBy(asc(schema.payments.paidAt), asc(schema.payments.id))
+      .limit(50_000),
   ]);
 
   const accrualMuByQ = new Map<string, number>();
@@ -778,8 +782,10 @@ export async function buildWorkspaceTaxSummary(
           inArray(schema.invoiceLineItems.invoiceId, idChunk)
         )
       )
-      .orderBy(asc(schema.invoiceLineItems.position));
+      .orderBy(asc(schema.invoiceLineItems.position))
+      .limit(50_000);
     secondaryLines.push(...chunkRows);
+    if (secondaryLines.length >= 50_000) break;
   }
 
   // Accrual-cohort payments (linked to eligible invoices issued in period — preserves existing collectedCash semantics)
@@ -1230,7 +1236,9 @@ export async function buildWorkspaceTaxSummary(
       notes: schema.payments.notes,
     })
     .from(schema.payments)
-    .where(and(...outboundConditions));
+    .where(and(...outboundConditions))
+    .orderBy(asc(schema.payments.paidAt), asc(schema.payments.id))
+    .limit(50_000);
 
   const outboundByCurrency = new Map<string, { totalMu: number; byVendor: Map<string, number> }>();
   for (const op of outboundPayRows) {

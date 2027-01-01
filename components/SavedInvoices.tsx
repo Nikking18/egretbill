@@ -148,9 +148,7 @@ export function SavedInvoices({
 
   const isReadOnlyViewer = mode === 'cloud' && isReadOnlyRole(planInfo.role);
   const canApproveInvoices =
-    mode === 'cloud' &&
-    (hasPermission(planInfo.role, 'invoice:approve') ||
-      hasPermission(planInfo.role, 'invoice:privileged_state'));
+    mode === 'cloud' && hasPermission(planInfo.role, 'invoice:approve');
   const canManagePayments =
     mode === 'cloud' && hasPermission(planInfo.role, 'invoice:privileged_state');
   const canConvert = mode === 'cloud' && hasPermission(planInfo.role, 'invoice:write_draft');

@@ -101,7 +101,9 @@ export class ByoLinkProvider implements PaymentProvider {
   }
 
   async createCheckoutSession(input: PaymentCheckoutInput): Promise<PaymentCheckoutOutput> {
-    const safeUrl = sanitizeSafeUrl(input.paymentLink, ['https:', 'http:', 'upi:']);
+    const safeUrl = sanitizeSafeUrl(input.paymentLink, ['https:', 'http:', 'upi:'], {
+      rejectPrivateHosts: true,
+    });
     if (!safeUrl) {
       throw new ApiError(
         400,

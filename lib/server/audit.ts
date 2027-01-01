@@ -33,9 +33,13 @@ function scrubSensitiveString(raw: string): string {
     .replace(
       /([?&](?:token|sig|signature|code|api_key|apikey|access_token|secret|password|X-Amz-Signature)=)[^&\s#]+/gi,
       '$1[REDACTED]'
-    );
+    )
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED]');
   return scrubbed.length > 500 ? `${scrubbed.slice(0, 500)}…` : scrubbed;
 }
+
+const EMAIL_KEY_RE = /^(?:.*[-_])?email$|^email$|^(?:client|actor|sender|replyTo|from|to)(?:Email|Address)$/i;
+const MAX_AUDIT_OBJECT_KEYS = 100;
 
 /**
  * Deeply redacts sensitive keys before persisting JSON diffs to audit_logs.
@@ -56,13 +60,19 @@ export function redactAuditDiff(value: unknown, depth = 0): unknown {
     return value.slice(0, 25).map((item) => redactAuditDiff(item, depth + 1));
   }
   if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>);
     const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (isSensitiveAuditKey(key)) {
+    const limit = Math.min(entries.length, MAX_AUDIT_OBJECT_KEYS);
+    for (let i = 0; i < limit; i += 1) {
+      const [key, entry] = entries[i];
+      if (isSensitiveAuditKey(key) || (EMAIL_KEY_RE.test(key) && typeof entry === 'string')) {
         out[key] = '[REDACTED]';
       } else {
         out[key] = redactAuditDiff(entry, depth + 1);
       }
+    }
+    if (entries.length > MAX_AUDIT_OBJECT_KEYS) {
+      out._truncatedKeys = entries.length - MAX_AUDIT_OBJECT_KEYS;
     }
     return out;
   }
@@ -72,7 +82,9 @@ export function redactAuditDiff(value: unknown, depth = 0): unknown {
 function resolveRequestId(req?: Request): string | null {
   if (!req) return null;
   const raw = req.headers.get('x-vercel-id') || req.headers.get('x-request-id');
-  return raw ? raw.trim().slice(0, 128) : null;
+  if (!raw) return null;
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 128);
+  return cleaned || null;
 }
 
 function resolveIpHash(req?: Request): string | null {

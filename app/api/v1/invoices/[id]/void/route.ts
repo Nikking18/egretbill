@@ -13,6 +13,7 @@ import {
   parseUuidParam,
 } from '../../../../../../lib/server/http';
 import { assertPermission } from '../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../lib/server/rateLimit';
 import { serializeInvoice } from '../../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../../lib/server/session';
 
@@ -35,6 +36,12 @@ export async function POST(
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:void');
+    await enforceRateLimit({
+      key: `invoice-void:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -48,7 +55,7 @@ export async function POST(
       if (!record) {
         throw new ApiError(404, 'not_found', 'Invoice not found.');
       }
-      if (record.invoice.voidedAt) {
+      if (record.invoice.voidedAt || record.invoice.status === 'Cancelled') {
         throw new ApiError(409, 'already_voided', 'This invoice has already been voided.');
       }
 

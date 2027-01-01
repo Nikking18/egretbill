@@ -9,6 +9,7 @@ import {
 } from '../../../../../../../lib/server/http';
 import { waiveLateFeeOnInvoice } from '../../../../../../../lib/server/lateFees';
 import { assertPermission } from '../../../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../../../lib/server/rateLimit';
 import { requireOrgContext } from '../../../../../../../lib/server/session';
 
 export const runtime = 'nodejs';
@@ -21,6 +22,12 @@ export async function POST(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:privileged_state');
+    await enforceRateLimit({
+      key: `late-fee-waive:${ctx.organization.id}`,
+      limit: 30,
+      windowSeconds: 60,
+      req,
+    });
 
     const effectivePlan = getEffectivePlan(ctx.organization);
     if (!getEntitlements(effectivePlan).autoLateFees) {
@@ -38,7 +45,8 @@ export async function POST(req: Request, context: RouteContext) {
       ctx.organization.id,
       validId,
       ctx.user.id,
-      new Date()
+      new Date(),
+      ctx.role
     );
 
     if (!result.waived) {

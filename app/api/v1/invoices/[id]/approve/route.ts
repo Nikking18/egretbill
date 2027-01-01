@@ -1,3 +1,4 @@
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getEffectivePlan } from '../../../../../../lib/entitlements';
 import {
@@ -9,10 +10,12 @@ import {
 import { writeAuditLog } from '../../../../../../lib/server/audit';
 import { getDb } from '../../../../../../lib/server/db';
 import { withOrgScope } from '../../../../../../lib/server/db/orgScope';
+import * as schema from '../../../../../../lib/server/db/schema';
 import {
-  getLatestInvoiceEditorUserId,
+  getInvoiceMaterialEditorUserIds,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../../lib/server/dualApproval';
 import {
   ApiError,
@@ -41,10 +44,7 @@ export async function POST(
   try {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
-    if (
-      !hasPermission(ctx.role, 'invoice:approve') &&
-      !hasPermission(ctx.role, 'invoice:privileged_state')
-    ) {
+    if (!hasPermission(ctx.role, 'invoice:approve')) {
       throw new ApiError(
         403,
         'forbidden',
@@ -80,12 +80,30 @@ export async function POST(
     }
 
     const db = getDb();
-    const approverDisplayName =
-      ctx.user.name?.trim() || ctx.user.email?.trim() || ctx.role;
 
     const result = await db.transaction(async (tx) => {
       const scoped = withOrgScope(ctx.organization.id, tx);
       const lockedOrg = await scoped.lockOrgForUpdate();
+      const [liveMember] = await tx
+        .select({ role: schema.member.role })
+        .from(schema.member)
+        .where(
+          and(
+            eq(schema.member.organizationId, ctx.organization.id),
+            eq(schema.member.userId, ctx.user.id)
+          )
+        )
+        .for('update')
+        .limit(1);
+      const liveRole = liveMember?.role ?? null;
+      if (!liveRole || !hasPermission(liveRole, 'invoice:approve')) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'Your workspace role does not allow approving invoices.'
+        );
+      }
+
       const record = await scoped.getInvoiceWithItems(validId, { forUpdate: true });
       if (!record) {
         throw new ApiError(404, 'not_found', 'Invoice not found.');
@@ -109,6 +127,10 @@ export async function POST(
       const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD').trim().toUpperCase();
       const activeOrg = lockedOrg ?? ctx.organization;
       const policy = parseDualApprovalPolicy(activeOrg.metadata);
+      const sourceQuoteGrandTotalMu =
+        getEffectivePlan(activeOrg) === 'business' && policy.enabled
+          ? await resolveSourceQuoteGrandTotalMu(tx, ctx.organization.id, record.invoice)
+          : null;
       if (
         getEffectivePlan(activeOrg) === 'business' &&
         policy.enabled &&
@@ -118,10 +140,11 @@ export async function POST(
           record.invoice.grandTotalMu,
           record.invoice.issuerSnapshot?.documentType,
           record.invoice.currencyCode,
-          defaultCurrencyCode
+          defaultCurrencyCode,
+          sourceQuoteGrandTotalMu
         )
       ) {
-        const lastEditorUserId = await getLatestInvoiceEditorUserId(
+        const materialEditors = await getInvoiceMaterialEditorUserIds(
           tx,
           ctx.organization.id,
           validId
@@ -129,8 +152,8 @@ export async function POST(
         const isCreator =
           Boolean(record.invoice.createdByUserId) &&
           record.invoice.createdByUserId === ctx.user.id;
-        const isLastEditor = Boolean(lastEditorUserId) && lastEditorUserId === ctx.user.id;
-        if (isCreator || isLastEditor) {
+        const isMaterialEditor = materialEditors.has(ctx.user.id);
+        if (isCreator || isMaterialEditor) {
           throw new ApiError(
             403,
             'forbidden',
@@ -156,12 +179,15 @@ export async function POST(
         record.lineItems
       );
 
+      const effectiveApproverName =
+        ctx.user.name?.trim() || ctx.user.email?.trim() || liveRole;
+
       const auditRow = await writeAuditLog(
         {
           organizationId: ctx.organization.id,
           actorUserId: ctx.user.id,
           actorType: 'user',
-          actorRole: ctx.role,
+          actorRole: liveRole,
           action: 'invoice.approved',
           entityType: 'invoice',
           entityId: validId,
@@ -171,7 +197,7 @@ export async function POST(
             grandTotalMu: record.invoice.grandTotalMu,
             approvalFingerprint,
             currencyCode: record.invoice.currencyCode.trim() || 'USD',
-            approvedByName: approverDisplayName,
+            approvedByName: effectiveApproverName,
             ...(note ? { note } : {}),
           },
           req,
@@ -183,8 +209,8 @@ export async function POST(
         invoiceId: validId,
         approvedAt: auditRow.createdAt.toISOString(),
         approvedByUserId: ctx.user.id,
-        approvedByName: approverDisplayName,
-        approvedByRole: ctx.role,
+        approvedByName: effectiveApproverName,
+        approvedByRole: liveRole,
         approvedByActiveCanApprove: true,
         note: note ?? null,
         grandTotalMu: record.invoice.grandTotalMu,

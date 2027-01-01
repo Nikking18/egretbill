@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, ne } from 'drizzle-orm';
 import { getEffectivePlan } from '../../../../../lib/entitlements';
 import { getLatestInvoiceApprovals } from '../../../../../lib/server/approvals';
 import { writeAuditLog } from '../../../../../lib/server/audit';
@@ -11,6 +11,7 @@ import {
   getLatestInvoiceEditorUserId,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../lib/server/dualApproval';
 import {
   ApiError,
@@ -31,6 +32,7 @@ import {
   sumInvoiceSettledAmounts,
 } from '../../../../../lib/server/payments';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { InvoicePatchSchema, InvoiceWriteSchema } from '../../../../../lib/server/schemas';
 import { encodeInvoiceWrite, serializeInvoice } from '../../../../../lib/server/serializers';
 import { requireOrgContext } from '../../../../../lib/server/session';
@@ -139,6 +141,12 @@ export async function PUT(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    await enforceRateLimit({
+      key: `invoice-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -152,11 +160,11 @@ export async function PUT(req: Request, context: RouteContext) {
       if (!existing) {
         throw new ApiError(404, 'not_found', 'Invoice not found.');
       }
-      if (existing.invoice.voidedAt) {
+      if (existing.invoice.voidedAt || existing.invoice.status === 'Cancelled') {
         throw new ApiError(
           409,
           'already_voided',
-          'Voided invoices cannot be modified. Create a new invoice instead.'
+          'Voided or cancelled invoices cannot be modified. Create a new invoice instead.'
         );
       }
 
@@ -289,6 +297,9 @@ export async function PUT(req: Request, context: RouteContext) {
 
         const bypassSettledRejection =
           input.status !== 'Paid' && nextNetPayableMu <= settledBeforeMu;
+        if (bypassSettledRejection) {
+          assertPermission(ctx, 'invoice:privileged_state');
+        }
 
         const validatedState = validateInvoiceStatusAndPayment({
           currentStatus: existing.invoice.status,
@@ -385,21 +396,33 @@ export async function PUT(req: Request, context: RouteContext) {
               }
             : nextSnap;
 
+      const effectiveTargetStatus =
+        ledgerExists && nextNetPayableMu <= settledBeforeMu ? 'Paid' : targetStatus;
+
       if (
         getEffectivePlan(lockedOrg ?? ctx.organization) === 'business' &&
-        LIVE_STATUSES.has(targetStatus)
+        LIVE_STATUSES.has(effectiveTargetStatus)
       ) {
         const dualPolicy = parseDualApprovalPolicy((lockedOrg ?? ctx.organization).metadata);
         const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
           .trim()
           .toUpperCase();
+        const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          ctx.organization.id,
+          {
+            convertedFromId: existing.invoice.convertedFromId,
+            issuerSnapshot: preservedIssuerSnapshot ?? existing.invoice.issuerSnapshot,
+          }
+        );
         if (
           requiresDualApproval(
             dualPolicy,
             nextGrandTotalMu,
             preservedIssuerSnapshot?.documentType,
             targetCurrency,
-            defaultCurrencyCode
+            defaultCurrencyCode,
+            sourceQuoteGrandTotalMu
           )
         ) {
           const [latestApprovals, lastEditorUserId] = await Promise.all([
@@ -429,6 +452,7 @@ export async function PUT(req: Request, context: RouteContext) {
             lineItems: candidateLineItems,
             latestApproval: latestApprovals.get(validId),
             lastEditorUserId,
+            sourceQuoteGrandTotalMu,
           });
           if (!approvalCheck.ok) {
             throw new ApiError(
@@ -467,7 +491,8 @@ export async function PUT(req: Request, context: RouteContext) {
           scoped.whereOrg(
             schema.invoices,
             eq(schema.invoices.id, validId),
-            isNull(schema.invoices.voidedAt)
+            isNull(schema.invoices.voidedAt),
+            ne(schema.invoices.status, 'Cancelled')
           )
         )
         .returning();
@@ -612,6 +637,12 @@ export async function PATCH(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:write_draft');
+    await enforceRateLimit({
+      key: `invoice-write:${ctx.organization.id}`,
+      limit: 120,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);
@@ -627,11 +658,11 @@ export async function PATCH(req: Request, context: RouteContext) {
       }
 
       const existing = record.invoice;
-      if (existing.voidedAt) {
+      if (existing.voidedAt || existing.status === 'Cancelled') {
         throw new ApiError(
           409,
           'already_voided',
-          'Voided invoices cannot be modified. Create a new invoice instead.'
+          'Voided or cancelled invoices cannot be modified. Create a new invoice instead.'
         );
       }
 
@@ -640,7 +671,6 @@ export async function PATCH(req: Request, context: RouteContext) {
         input.status === 'Paid' ||
         existing.status === 'Paid' ||
         input.status === 'Cancelled' ||
-        existing.status === 'Cancelled' ||
         (existing.status !== 'Draft' && input.status !== undefined);
       if (touchesPrivilegedState) {
         assertPermission(ctx, 'invoice:privileged_state');
@@ -715,13 +745,19 @@ export async function PATCH(req: Request, context: RouteContext) {
         const defaultCurrencyCode = (defaultProfile?.defaultCurrency || 'USD')
           .trim()
           .toUpperCase();
+        const sourceQuoteGrandTotalMu = await resolveSourceQuoteGrandTotalMu(
+          tx,
+          ctx.organization.id,
+          existing
+        );
         if (
           !requiresDualApproval(
             dualPolicy,
             existing.grandTotalMu,
             existing.issuerSnapshot?.documentType,
             existing.currencyCode,
-            defaultCurrencyCode
+            defaultCurrencyCode,
+            sourceQuoteGrandTotalMu
           )
         ) {
           return;
@@ -737,6 +773,7 @@ export async function PATCH(req: Request, context: RouteContext) {
           lineItems: record.lineItems,
           latestApproval: latestApprovals.get(validId),
           lastEditorUserId,
+          sourceQuoteGrandTotalMu,
         });
         if (!approvalCheck.ok) {
           throw new ApiError(
@@ -777,7 +814,8 @@ export async function PATCH(req: Request, context: RouteContext) {
             scoped.whereOrg(
               schema.invoices,
               eq(schema.invoices.id, validId),
-              isNull(schema.invoices.voidedAt)
+              isNull(schema.invoices.voidedAt),
+              ne(schema.invoices.status, 'Cancelled')
             )
           )
           .returning();
@@ -944,6 +982,12 @@ export async function DELETE(req: Request, context: RouteContext) {
     assertSameOrigin(req);
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'invoice:delete_own_draft');
+    await enforceRateLimit({
+      key: `invoice-delete:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
 
     const { id } = await context.params;
     const validId = parseUuidParam(id);

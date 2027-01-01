@@ -11,6 +11,7 @@ import {
   parseJsonBody,
 } from '../../../../../lib/server/http';
 import { assertPermission } from '../../../../../lib/server/permissions';
+import { enforceRateLimit } from '../../../../../lib/server/rateLimit';
 import { sanitizeSafeUrl } from '../../../../../lib/server/schemas';
 import { requireOrgContext } from '../../../../../lib/server/session';
 
@@ -54,6 +55,13 @@ export async function POST(req: Request) {
     const ctx = await requireOrgContext(req);
     assertPermission(ctx, 'profile:write');
 
+    await enforceRateLimit({
+      key: `ftu-write:${ctx.organization.id}`,
+      limit: 60,
+      windowSeconds: 60,
+      req,
+    });
+
     const input = await parseJsonBody(req, FtuUpdateSchema, 8_000);
     const patch: Partial<typeof schema.organization.$inferInsert> = {
       updatedAt: new Date(),
@@ -67,12 +75,14 @@ export async function POST(req: Request) {
       if (input.reviewLinkUrl === null || input.reviewLinkUrl === '') {
         patch.reviewLinkUrl = null;
       } else {
-        const safe = sanitizeSafeUrl(input.reviewLinkUrl, ['https:']);
+        const safe = sanitizeSafeUrl(input.reviewLinkUrl, ['https:'], {
+          rejectPrivateHosts: true,
+        });
         if (!safe) {
           throw new ApiError(
             400,
             'validation_error',
-            'Review link URL must be a valid https:// URL.'
+            'Review link URL must be a valid public https:// URL.'
           );
         }
         patch.reviewLinkUrl = safe;

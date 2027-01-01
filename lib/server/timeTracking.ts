@@ -254,7 +254,12 @@ export async function startLiveTimer(
       await tx
         .update(schema.timeEntries)
         .set({ endedAt: now, durationMinutes: elapsedMins, updatedAt: now })
-        .where(eq(schema.timeEntries.id, r.id));
+        .where(
+          and(
+            eq(schema.timeEntries.organizationId, ctx.organization.id),
+            eq(schema.timeEntries.id, r.id)
+          )
+        );
     }
 
     const [created] = await tx
@@ -331,7 +336,12 @@ export async function stopLiveTimer(
         durationMinutes,
         updatedAt: now,
       })
-      .where(eq(schema.timeEntries.id, existing.id))
+      .where(
+        and(
+          eq(schema.timeEntries.organizationId, ctx.organization.id),
+          eq(schema.timeEntries.id, existing.id)
+        )
+      )
       .returning();
 
     await writeAuditLog(

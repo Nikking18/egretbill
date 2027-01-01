@@ -16,6 +16,7 @@ import {
   checkDualApprovalForSend,
   parseDualApprovalPolicy,
   requiresDualApproval,
+  resolveSourceQuoteGrandTotalMu,
 } from '../../../../../lib/server/dualApproval';
 import {
   sendInvoiceEmail,
@@ -24,6 +25,7 @@ import {
 } from '../../../../../lib/server/email';
 import {
   ApiError,
+  type ApiErrorCode,
   assertSameOrigin,
   handleApiError,
   jsonNoStore,
@@ -205,6 +207,11 @@ export async function POST(req: Request) {
             continue;
           }
 
+          const sourceQuoteGrandTotalMu =
+            isBusinessPlan && dualPolicy?.enabled
+              ? await resolveSourceQuoteGrandTotalMu(tx, ctx.organization.id, existing)
+              : null;
+
           if (
             isBusinessPlan &&
             dualPolicy &&
@@ -213,7 +220,8 @@ export async function POST(req: Request) {
               existing.grandTotalMu,
               docType,
               existing.currencyCode,
-              defaultCurrencyCode
+              defaultCurrencyCode,
+              sourceQuoteGrandTotalMu
             )
           ) {
             const approvalCheck = checkDualApprovalForSend({
@@ -222,6 +230,7 @@ export async function POST(req: Request) {
               defaultCurrencyCode,
               lineItems: linesByInv.get(existing.id) ?? [],
               latestApproval: approvalsMap.get(existing.id),
+              sourceQuoteGrandTotalMu,
             });
             if (!approvalCheck.ok) {
               skipped.push({ id, reason: 'dual_approval_required' });
@@ -395,10 +404,17 @@ export async function POST(req: Request) {
     }
 
     // =========================================================================
-    // 3. BATCH EXPORT ZIP (Read-only — permitted for all roles with invoice:read)
+    // 3. BATCH EXPORT ZIP (Pro/Business tax & accounting export pack)
     // =========================================================================
     if (input.action === 'export_zip') {
       assertPermission(ctx, 'invoice:read');
+      if (ctx.effectivePlan !== 'pro' && ctx.effectivePlan !== 'business') {
+        throw new ApiError(
+          403,
+          'plan_required',
+          'Batch ZIP & accounting exports require a Pro or Business plan.'
+        );
+      }
 
       const [invRows, profileRow] = await Promise.all([
         db
@@ -626,7 +642,6 @@ export async function POST(req: Request) {
     }
 
     const now = new Date();
-    const dailyLimit = getDailyEmailLimit(ctx.organization.createdAt, now);
     const appOrigin = resolveAppOrigin(req);
     const renderPolicy = policyFor(ctx.effectivePlan);
     const month = utcMonth(now);
@@ -653,6 +668,10 @@ export async function POST(req: Request) {
         continue;
       }
 
+      const initialSourceQuoteGrandTotalMu =
+        ctx.effectivePlan === 'business'
+          ? await resolveSourceQuoteGrandTotalMu(db, ctx.organization.id, row)
+          : null;
       if (
         ctx.effectivePlan === 'business' &&
         requiresDualApproval(
@@ -660,7 +679,8 @@ export async function POST(req: Request) {
           row.grandTotalMu,
           row.issuerSnapshot?.documentType,
           row.currencyCode,
-          defaultCurrencyCode
+          defaultCurrencyCode,
+          initialSourceQuoteGrandTotalMu
         )
       ) {
         const approvalCheck = checkDualApprovalForSend({
@@ -669,6 +689,7 @@ export async function POST(req: Request) {
           defaultCurrencyCode,
           lineItems: linesByInv.get(row.id) ?? [],
           latestApproval: approvalsMap.get(row.id),
+          sourceQuoteGrandTotalMu: initialSourceQuoteGrandTotalMu,
         });
         if (!approvalCheck.ok) {
           failed.push({ id, reason: 'dual_approval_required' });
@@ -678,23 +699,92 @@ export async function POST(req: Request) {
 
       // Reserve daily sending slot atomically before sending
       let deliveryId: string;
+      let lockedRow: NonNullable<
+        Awaited<ReturnType<ReturnType<typeof withOrgScope>['getInvoiceWithItems']>>
+      >;
+      let lockedRecipient: string;
       try {
         const reserved = await db.transaction(async (tx) => {
-          const lockedOrg = await withOrgScope(ctx.organization.id, tx).lockOrgForUpdate();
+          const txScoped = withOrgScope(ctx.organization.id, tx);
+          const lockedOrg = await txScoped.lockOrgForUpdate();
           if (!lockedOrg || lockedOrg.emailSendingPaused) {
             throw new ApiError(403, 'sending_paused', 'Email sending is paused.');
           }
+          const lockedPlan = getEffectivePlan(lockedOrg, now);
+          if (!getEntitlements(lockedPlan).email) {
+            throw new ApiError(
+              403,
+              'plan_required',
+              'Batch invoice emailing is included in Pro and Business plans.'
+            );
+          }
+
+          const freshRecord = await txScoped.getInvoiceWithItems(id, { forUpdate: true });
+          if (!freshRecord) {
+            throw new ApiError(404, 'not_found', 'Invoice not found.');
+          }
+          if (freshRecord.invoice.voidedAt || freshRecord.invoice.status === 'Cancelled') {
+            throw new ApiError(409, 'already_voided', 'Voided or cancelled invoice.');
+          }
+          const freshRecipient = (freshRecord.invoice.clientSnapshot?.email || '')
+            .trim()
+            .toLowerCase();
+          if (!freshRecipient || !freshRecipient.includes('@')) {
+            throw new ApiError(400, 'validation_error', 'Missing client email.');
+          }
+
+          if (lockedPlan === 'business') {
+            const lockedDualPolicy = parseDualApprovalPolicy(lockedOrg.metadata);
+            const lockedSourceQuoteTotalMu = await resolveSourceQuoteGrandTotalMu(
+              tx,
+              ctx.organization.id,
+              freshRecord.invoice
+            );
+            if (
+              requiresDualApproval(
+                lockedDualPolicy,
+                freshRecord.invoice.grandTotalMu,
+                freshRecord.invoice.issuerSnapshot?.documentType,
+                freshRecord.invoice.currencyCode,
+                defaultCurrencyCode,
+                lockedSourceQuoteTotalMu
+              )
+            ) {
+              const freshApprovals = await getLatestInvoiceApprovals(
+                tx,
+                ctx.organization.id,
+                [freshRecord.invoice.id]
+              );
+              const approvalCheck = checkDualApprovalForSend({
+                policy: lockedDualPolicy,
+                invoice: freshRecord.invoice,
+                defaultCurrencyCode,
+                lineItems: freshRecord.lineItems,
+                latestApproval: freshApprovals.get(freshRecord.invoice.id),
+                sourceQuoteGrandTotalMu: lockedSourceQuoteTotalMu,
+              });
+              if (!approvalCheck.ok) {
+                throw new ApiError(
+                  403,
+                  'dual_approval_required' as ApiErrorCode,
+                  approvalCheck.reason
+                );
+              }
+            }
+          }
+
+          const effectiveDailyLimit = getDailyEmailLimit(lockedOrg.createdAt, now);
           const sentToday = await countEmailsSentToday(ctx.organization.id, now, tx);
-          if (sentToday >= dailyLimit) {
+          if (sentToday >= effectiveDailyLimit) {
             throw new ApiError(429, 'daily_send_limit', 'Daily email sending limit reached.');
           }
           const [inserted] = await tx
             .insert(schema.invoiceDeliveries)
             .values({
               organizationId: ctx.organization.id,
-              invoiceId: row.id,
+              invoiceId: freshRecord.invoice.id,
               channel: 'email',
-              recipient,
+              recipient: freshRecipient,
               providerMessageId: null,
               status: 'sent',
               note: 'Batch email send',
@@ -703,9 +793,15 @@ export async function POST(req: Request) {
               updatedAt: now,
             })
             .returning({ id: schema.invoiceDeliveries.id });
-          return inserted.id;
+          return {
+            deliveryId: inserted.id,
+            freshRecord,
+            freshRecipient,
+          };
         });
-        deliveryId = reserved;
+        deliveryId = reserved.deliveryId;
+        lockedRow = reserved.freshRecord;
+        lockedRecipient = reserved.freshRecipient;
       } catch (reserveErr) {
         failed.push({
           id,
@@ -716,18 +812,23 @@ export async function POST(req: Request) {
 
       let sent: { id: string | null };
       try {
-        const inv = serializeInvoice(row, linesByInv.get(row.id) ?? []);
-        const effectiveProfile = applyIssuerSnapshot(baseProfile, row.issuerSnapshot);
+        const inv = serializeInvoice(lockedRow.invoice, lockedRow.lineItems);
+        const effectiveProfile = applyIssuerSnapshot(
+          baseProfile,
+          lockedRow.invoice.issuerSnapshot
+        );
         const pdfBuffer = await renderInvoicePdf(inv, effectiveProfile, renderPolicy);
         const { code, symbol } = getInvoiceCurrency(inv, effectiveProfile);
         const amountDue = inv.status === 'Paid' ? 0 : Math.max(0, inv.balanceDue);
         const amountFormatted = formatCurrency(amountDue, code, symbol);
         const dueDateFormatted = inv.dueDate ? formatDate(inv.dueDate) : '';
-        const hostedUrl = `${appOrigin}/i/${row.publicToken}`;
+        const hostedUrl = `${appOrigin}/i/${lockedRow.invoice.publicToken}`;
         const safePaymentLink =
-          sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:']) || undefined;
+          sanitizeSafeUrl(inv.paymentLink, ['https:', 'http:', 'upi:'], {
+            rejectPrivateHosts: true,
+          }) || undefined;
 
-        const invAtts = attByInv.get(row.id) ?? [];
+        const invAtts = attByInv.get(lockedRow.invoice.id) ?? [];
         let extraAttachments: InvoiceEmailAttachment[] = [];
         let attachmentLinks: InvoiceEmailAttachmentLink[] = [];
         if (invAtts.length > 0) {
@@ -754,21 +855,21 @@ export async function POST(req: Request) {
             } else {
               attachmentLinks = invAtts.map((a) => ({
                 fileName: sanitizeAttachmentFileName(a.fileName),
-                url: `${appOrigin}/api/i/${encodeURIComponent(row.publicToken)}/attachments/${encodeURIComponent(a.id)}`,
+                url: `${appOrigin}/api/i/${encodeURIComponent(lockedRow.invoice.publicToken)}/attachments/${encodeURIComponent(a.id)}`,
                 sizeBytes: a.sizeBytes,
               }));
             }
           } else {
             attachmentLinks = invAtts.map((a) => ({
               fileName: sanitizeAttachmentFileName(a.fileName),
-              url: `${appOrigin}/api/i/${encodeURIComponent(row.publicToken)}/attachments/${encodeURIComponent(a.id)}`,
+              url: `${appOrigin}/api/i/${encodeURIComponent(lockedRow.invoice.publicToken)}/attachments/${encodeURIComponent(a.id)}`,
               sizeBytes: a.sizeBytes,
             }));
           }
         }
 
         sent = await sendInvoiceEmail({
-          to: recipient,
+          to: lockedRecipient,
           replyTo: businessEmail,
           businessName: effectiveProfile.name || ctx.organization.name || 'EgretBill User',
           invoiceNumber: inv.invoiceNumber,
@@ -785,7 +886,12 @@ export async function POST(req: Request) {
       } catch {
         await db
           .delete(schema.invoiceDeliveries)
-          .where(eq(schema.invoiceDeliveries.id, deliveryId))
+          .where(
+            and(
+              eq(schema.invoiceDeliveries.organizationId, ctx.organization.id),
+              eq(schema.invoiceDeliveries.id, deliveryId)
+            )
+          )
           .catch(() => {});
         failed.push({ id, reason: 'send_failed' });
         continue;
@@ -796,7 +902,12 @@ export async function POST(req: Request) {
           await tx
             .update(schema.invoiceDeliveries)
             .set({ providerMessageId: sent.id, updatedAt: new Date() })
-            .where(eq(schema.invoiceDeliveries.id, deliveryId));
+            .where(
+              and(
+                eq(schema.invoiceDeliveries.organizationId, ctx.organization.id),
+                eq(schema.invoiceDeliveries.id, deliveryId)
+              )
+            );
 
           await tx
             .update(schema.invoices)

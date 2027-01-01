@@ -234,7 +234,7 @@ describe('R1a Independent Review Fixes (TDD RED -> GREEN)', () => {
           { params: Promise.resolve({ id: cancelledInv.id }) }
         )
       ).status
-    ).toBe(403);
+    ).toBe(409);
   });
 
   it('C3: POST /api/v1/invoices blocks member from creating Paid, Cancelled, or amountPaid > 0 invoices', async () => {
