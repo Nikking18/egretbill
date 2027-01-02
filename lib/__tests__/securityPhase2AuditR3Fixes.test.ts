@@ -1662,10 +1662,19 @@ describe('Phase 2 Security Audit R3 Remediation Suite (Milestones S1–S4)', () 
       );
       expect(approve429.status).toBe(429);
 
-      // next.config.ts CSP drops https://*.google.com and :*
+      // next.config.ts CSP drops https://*.google.com and every :* port wildcard except the one
+      // Clerk bot/fraud-protection host, whose probes use non-443 ports (8443, 18443, 2082, 992).
       const nextCfgSrc = fs.readFileSync(path.resolve(process.cwd(), 'next.config.ts'), 'utf8');
       expect(nextCfgSrc).not.toContain('*.google.com');
-      expect(nextCfgSrc).not.toContain(':*');
+      const CLERK_PROTECT_PORT_WILDCARD = 'https://*.client.protect.clerk.com:*';
+      expect(nextCfgSrc.split(CLERK_PROTECT_PORT_WILDCARD)).toHaveLength(2);
+      expect(nextCfgSrc.replace(CLERK_PROTECT_PORT_WILDCARD, '')).not.toContain(':*');
+      const { default: cfg } = await import('../../next.config');
+      const rootCsp =
+        (await cfg.headers!())[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? '';
+      const connectSrc = rootCsp.split(';').find((d) => d.trim().startsWith('connect-src')) ?? '';
+      expect(connectSrc.split(/\s+/)).toContain(CLERK_PROTECT_PORT_WILDCARD);
+      expect(rootCsp.replace(CLERK_PROTECT_PORT_WILDCARD, '')).not.toContain(':*');
     });
   });
 });
