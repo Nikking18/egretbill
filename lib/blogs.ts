@@ -2482,6 +2482,124 @@ export const BLOG_POSTS: BlogPost[] = [
       conclusion: 'Keeping $2,000 to $2,900+ a year out of card fees requires zero fights with clients and zero risky surcharges. On Devon\'s $84,000.00 in annual billing, shifting invoices to direct ACH drops processing costs from $2,443.20 to $2,947.20 down to $0.00 (or $420.56 if four card invoices stay on PayPal standard card). Put domestic bank transfer details first, reserve cards for small urgent jobs, send your AP switch note early, and verify local surcharge rules before adding any fee line. This guide is general educational information, not legal, tax, or financial advice; payment rules and bank fees vary by jurisdiction, so confirm specifics with your bank, processor contract, or licensed advisor.',
     },
   },
+  {
+    id: 'post-28',
+    title: 'Client Asking for New Work With an Overdue Invoice? How to Pause Politely',
+    slug: 'how-to-pause-work-for-unpaid-invoices-professionally',
+    metaTitle: 'Pause Work for an Unpaid Invoice: Email Scripts & Rules',
+    metaDescription: 'Client wants new work while an invoice sits overdue? Use 5 firm email scripts, real risk math, and US, Canada, UK, and Australia stop-work rules.',
+    category: 'Late Payments',
+    readTime: '13 min read',
+    date: 'January 2, 2027',
+    summary: 'When a client with an overdue invoice requests new work, do not start the next phase until the balance clears. Confirm receipt warmly, cite the exact invoice number and overdue amount as standard policy, re-attach the invoice with a direct payment link, and only pause active contract work after checking notice rules.',
+    content: {
+      intro: 'You are about to open a fresh project brief while an older bill from the same client collects dust. Before you reply with a start date, you get five copy-paste email scripts, real risk math, the exact statutory notice rules for the US, Canada (Ontario), UK, and Australia, and clear lines on what deliverables you can hold back. Every number below follows one working studio example: Sam Rivera at Harborline Digital (Seattle, WA) dealing with Alder & Pine Home Goods on January 2, 2027. Invoice INV-2026-041 for $4,800.00 USD (40 hours at $120.00/hr for a Q4 homepage redesign, issued November 2, 2026, Net 30) came due December 2, 2026 and is now 31 days overdue. This morning, marketing director Priya Nair asked for a January product launch landing page plus three email templates quoted at $3,600.00 USD (30 hours at $120.00/hr), due live January 16, 2027.',
+      sections: [
+        {
+          heading: '1. The Exposure Math: Why Saying Yes Doubles What You Can Lose',
+          body: 'Should you start new work \'just this once\' for a client who is already 31 days past due without an agreed payment plan? No. Every extra hour you deliver before the old balance clears hands away your strongest reason to get paid quickly. Look at what Sam puts on the line across four choices:',
+          table: {
+            headers: ['Choice on January 2, 2027', 'Cash Collected Before New Work', 'Unpaid Hours at Risk', 'Peak Uncollected Exposure', 'Practical Result'],
+            rows: [
+              ['A. Start the $3,600.00 launch page now', '$0.00', '70 hours (40 old + 30 new)', '$8,400.00 USD', 'Zero bargaining power; client gets both deliverables unpaid'],
+              ['B. Hold new work until INV-2026-041 clears', '$4,800.00', '30 hours (new phase only)', '$3,600.00 USD', 'Stops debt from stacking; still fronts 100% of new work'],
+              ['C. Clear INV-2026-041 + 50% deposit on new work', '$6,600.00 ($4,800.00 + $1,800.00)', '15 hours (back half of new phase)', '$1,800.00 USD', 'Cuts peak risk by $6,600.00 (78.6% lower than Choice A)'],
+              ['D. Clear INV-2026-041 + 100% upfront', '$8,400.00 ($4,800.00 + $3,600.00)', '0 hours', '$0.00 USD', 'Safest reset for a repeat late payer'],
+            ],
+          },
+          bullets: [
+            'Choice A costs Sam 70 unpaid hours ($8,400.00 USD) before a single dollar arrives. If Alder & Pine stalls again after January 16, Sam now chases nearly double the debt.',
+            'Choice C drops peak uncollected exposure from $8,400.00 down to $1,800.00 ($6,600.00 less risk, a 78.6% drop) while keeping Priya\'s launch moving the day funds land.',
+            'New work differs from active work: declining to start a fresh $3,600.00 quote is a simple commercial condition. Pausing an already signed, ongoing contract carries legal rules that you must check first.',
+            'A client who values your speed feels far more urgency to pay $4,800.00 when the January 16 launch depends on it than when a reminder email sits alone in Accounts Payable.',
+          ],
+          proTip: 'Decide your hold trigger once and write it into every proposal: \'New phases, rush requests, and revisions pause once any undisputed invoice passes 15 days overdue.\' Calling it a policy removes personal tension.',
+        },
+        {
+          heading: '2. Before You Pause Active Work: Contract & Statutory Notice Rules',
+          body: 'Can you walk off every unpaid job the morning after an invoice due date? No. Outside specific construction statutes and written contract clauses, stopping active work mid-contract can flip you into breach of contract, exposing you to claims for the client\'s cost of hiring a replacement. Check your written agreement first, then match your industry and country below:',
+          table: {
+            headers: ['Jurisdiction & Sector', 'Automatic Right to Pause?', 'Required Written Notice / Rule', 'Resume & Cost Protections'],
+            rows: [
+              ['US (non-construction services)', 'No', 'Check contract for a suspension clause and follow its exact notice days. Without a clause, Restatement (Second) of Contracts section 237 excuses work only for an uncured material breach, not a 1-day delay or minor good-faith dispute.', 'Document every notice in writing; secure work in progress to avoid avoidable damage.'],
+              ['US (construction)', 'Contract-driven', 'Standard contracts (such as AIA A201 or ConsensusDocs) spell out payment wait periods plus written notice days before stopping work.', 'Follow the contract\'s exact notice delivery method; missing notice voids the pause.'],
+              ['Canada (Ontario Construction Act, updated Jan 1, 2026)', 'Only after unpaid adjudication order (or contract clause)', 'Invoices are deemed proper unless disputed in writing within 7 calendar days; owners pay in 28 calendar days or serve Form 1.1 within 14 calendar days. Section 13.19(2) requires paying an adjudicator\'s determination within 15 days (up from the older 10-day rule). Filing deadline is 90 days after completion, abandonment, or termination.', 'If the adjudicator\'s award goes unpaid past 15 days, section 13.19(5) allows suspending work until paid with interest and reasonable suspension costs; section 13.19(6) covers reasonable resumption costs.'],
+              ['UK (commercial construction, excl. residential occupiers)', 'Yes (Construction Act s. 112)', 'At least 7 days\' written notice stating the grounds after the final date for payment passes with no effective Pay Less Notice.', 'Entitles you to a fair extension of time and reasonable suspension and remobilisation costs once paid.'],
+              ['UK (non-construction B2B)', 'No', 'Without an express suspension clause, walking off risks repudiatory breach. Rely on contract terms, withholding un-transferred IP, or a Letter Before Action. Statutory B2B interest is 8% plus Bank of England base rate plus fixed costs: £40 (up to £999.99), £70 (£1,000 to £9,999.99), or £100 (£10,000+).', 'Fixed recovery fee applies once per overdue invoice; claim extra reasonable recovery costs if actual costs exceed the fixed sum.'],
+              ['Australia (construction: NSW, QLD, VIC)', 'Yes (state SOP Acts)', 'Written Notice of Intention to Suspend citing the specific Act: at least 2 business days in NSW (1999 Act s. 27) and QLD (2017 BIF Act); at least 3 business days in VIC (2002 Act). Holiday exclusions apply (NSW: Dec 27 to 31; VIC: Dec 22 to Jan 10).', 'No liability for delay losses during a lawful pause. Resume work within 3 business days after payment arrives.'],
+            ],
+          },
+          bullets: [
+            'Read the exact \'Termination\', \'Suspension\', and \'Notices\' paragraphs in your signed agreement before writing any pause letter.',
+            'If the client raised a genuine dispute over part of an invoice, separate the undisputed amount from the disputed line in writing before pausing anything tied to the undisputed portion.',
+            'Need earlier Day -3, Day 0, or Day 7 follow-ups before reaching a work hold? Start with the softer sequence at egretbill.com/blog/polite-invoice-payment-reminder-email-templates.',
+            'For formal Day 30 late-fee notices and demand letters, use the escalation scripts at egretbill.com/blog/handle-unpaid-invoices-late-fee-email-templates.',
+          ],
+          proTip: 'Always check how your contract defines \'business days\' and \'written notice\' (registered mail, specific AP email, or portal upload). A notice sent to a Slack channel or the wrong inbox can invalidate your statutory protection.',
+        },
+        {
+          heading: '3. Five Copy-Paste Email Scripts (From Friendly Hold to Restart)',
+          body: 'Copy the script that matches how overdue the bill is and whether the request is new work or an active contract. Keep your voice calm, strip out apologies like \'sorry to bother you\', re-attach the PDF invoice every time, and CC Accounts Payable on the same thread so the message stops bouncing around. Notice how each script keeps Sam\'s real numbers concrete:',
+          bullets: [
+            'Script 1, Soft AP Check (1 to 14 days overdue, normally reliable client): Subject: \'Re: January launch page / quick check on INV-2026-041\'. Body: \'Hi Priya, thanks for sending over the January launch brief. I would be glad to help hit the timeline. Before I lock in production dates, I noticed invoice INV-2026-041 ($4,800.00 USD, due December 2, 2026) is still showing open on our ledger. I have re-attached the PDF here and CC\'d Tom so it is easy to verify. If payment is already queued, send over the scheduled clearing date and I will put the kickoff on my calendar. If anything is missing on your side, reply here today and I will fix it right away. Best, Sam.\'',
+            'Script 2, Direct New-Work Hold (15 to 45 days overdue, Sam\'s exact email): Subject: \'January launch page start date + overdue INV-2026-041 ($4,800.00)\'. Body: \'Hi Priya (CC: Tom), thanks for the scope on the January Product Launch Landing Page and email templates ($3,600.00 USD). Per Harborline Digital\'s billing policy, we pause scheduling new scopes whenever an undisputed invoice passes 15 days overdue. INV-2026-041 for $4,800.00 USD (40 hours, Q4 homepage redesign) was due December 2, 2026 and is now 31 days overdue. I have attached INV-2026-041 again along with our direct bank transfer details and payment link. Once the $4,800.00 balance clears (plus our 50% kickoff deposit of $1,800.00 for the new phase), I will start the same business day and deliver the updated launch schedule. Please confirm the expected payment date with AP today. Best, Sam.\'',
+            'Script 3, Deflecting \'Quick Favors\' and Sneaky Small Revisions: Subject: \'Re: Quick homepage text tweak / INV-2026-041\'. Body: \'Hi Priya, happy to swap in that headline and banner image as soon as INV-2026-041 ($4,800.00 USD, due December 2, 2026) clears. Everything on the account is paused right now while the open balance settles. Let me know once Tom confirms the transfer and I will knock that edit out first. Thanks, Sam.\'',
+            'Script 4, Formal Active-Contract Pause Notice (only when backed by a contract clause or statutory notice rule): Subject: \'Written Notice of Pending Work Suspension: INV-2026-041 ($4,800.00 USD)\'. Body: \'Hi Priya and Tom, this email is formal written notice under [Contract Clause X / applicable statute, e.g., Section 112 of the UK Housing Grants, Construction and Regeneration Act 1996 or NSW Building and Construction Industry Security of Payment Act 1999 s. 27] that Harborline Digital intends to suspend work on [Project Name] on [Date after mandatory notice window] unless undisputed invoice INV-2026-041 ($4,800.00 USD, due December 2, 2026) is paid in full before that date. Re-attached is the PDF invoice and payment details. Work will resume within [1 to 3] business days of cleared funds, with delivery milestones shifted forward day-for-day by the length of the pause. Please reply in writing if you believe any line item is in error. Sincerely, Sam Rivera, Harborline Digital.\'',
+            'Script 5, Payment-Received Restart Confirmation: Subject: \'Payment received + January launch schedule confirmed\'. Body: \'Hi Priya (CC: Tom), confirmed: $4,800.00 USD cleared today for INV-2026-041, and the $1,800.00 USD deposit cleared for the January launch phase. Thank you for sorting that quickly. Attached is your paid receipt for INV-2026-041 and our kickoff timeline for the $3,600.00 launch page. Because work started on [Restart Date] rather than January 2, final delivery moves forward to [Adjusted Date]. Remaining balance ($1,800.00 USD) is due on delivery before final source file handoff. Best, Sam.\'',
+          ],
+          proTip: 'Attach the PDF directly AND paste the exact invoice number, due date, currency code (USD, CAD, GBP, AUD), and total in the email body. Never make an overworked AP clerk hunt through old threads to figure out what to pay.',
+        },
+        {
+          heading: '4. Deliverables, Source Files & Live Websites: What You Can Hold Back',
+          body: 'When unpaid bills linger past 30 days, freelancers ask whether to lock down the client\'s staging site, pull a live site offline, or keep the domain name. Do not guess here. Separate undelivered work from live business systems:',
+          bullets: [
+            'Safe to hold back: New phases you have not started, unlaunched staging builds, raw editable source files (Figma masters, uncompiled repositories, layered design files, raw video), and final production handoffs where your signed contract says ownership transfers upon full payment.',
+            'Know US copyright defaults (17 U.S.C. sections 101, 201(a), and 204(a)): Independent contractors own initial copyright by default. A project counts as \'work made for hire\' only if a signed written agreement says so AND the work fits one of nine narrow statutory categories (software, general website design, branding, and logos are not on that list). Assigning copyright ownership requires a signed writing, and conditioning that transfer on full payment keeps clear legal control over unreleased files.',
+            'High legal risk: Should you disable a live client website or lock them out of a domain registered in their name without an explicit written clause? No. Taking down a live revenue-producing site can trigger counterclaims for business losses, breach of contract, or unauthorized computer access, turning a $4,800.00 collection problem into a much larger lawsuit.',
+            'Hosting you pay out of pocket: If you pay a third-party server bill on a client\'s behalf and they ignore written notices past the deadline in your hosting terms, give clear written notice offering a full backup transfer window once past-due hosting fees are cleared rather than deleting their data.',
+            'Domains and ad accounts: Always register domains, DNS, and payment accounts in the client\'s name from day one so you never face accusations of holding property hostage.',
+          ],
+          proTip: 'Deliver watermarked previews, low-resolution proofs, or read-only staging links during review rounds. Swap them for raw source files and full production access only after the final milestone clears.',
+        },
+        {
+          heading: '5. Handling Pushback: Four Common Excuses & Exact Replies',
+          body: 'Once you politely pause the January launch page, expect one of four replies. Respond calmly to the exact objection without trading away your policy:',
+          bullets: [
+            '\'It is stuck in Accounts Payable / our next check run\': Reply: \'Thanks for checking, Priya. Ask Tom which exact date the next payment run clears and send me the remittance confirmation number. Once the $4,800.00 clears, I will lock the first open slot on my calendar.\' (Keep the slot open in your schedule rather than doing prep work.)',
+            '\'If we do not launch January 16, we will lose sales\': Reply: \'I understand the launch date matters. My team can still deliver once INV-2026-041 clears, though each business day past today shifts the January 16 target forward by one business day. If AP can send a same-day bank transfer or wire today, we can preserve the timeline.\'',
+            '\'Just roll INV-2026-041 and the $3,600.00 launch page into one invoice next month\': Reply: \'No, keeping each project on its own invoice keeps both of our tax records clean and avoids resetting the aging clock on December 2\'s balance. Once INV-2026-041 is closed, I will issue the deposit invoice for the new launch page separately.\'',
+            '\'We actually want to revisit something from the Q4 redesign first\': Reply: \'Happy to review any specific concern in writing. Send the exact items you want flagged so we can separate any disputed portion from the undisputed balance. Undisputed work settles on schedule, and any new items outside the Q4 scope can be scoped alongside the launch page.\'',
+            'Optional late-fee bargaining chip: If Sam\'s signed contract includes a 1.5% monthly late fee on overdue balances, 30 days past due on $4,800.00 adds $72.00 ($4,872.00 total). Offering to waive that $72.00 late fee if the $4,800.00 principal lands within 3 business days gives the client a quick win while collecting 100% of what you billed.',
+          ],
+          proTip: 'Follow up a heated phone call with a three-line email recap the same hour: \'To recap our call today, work on the January launch page remains paused until INV-2026-041 ($4,800.00 USD) clears. Target launch shifts day-for-day from the clearing date.\' Written recaps protect you later.',
+        },
+        {
+          heading: '6. Restarting Safely & Updating Terms (Plus Honest Tool Trade-Offs)',
+          body: 'Getting paid on INV-2026-041 solves January, not June. Before you open the Figma file on the $3,600.00 launch page, lock down three contract terms and tighten how you track open invoices:',
+          bullets: [
+            'Add an express suspension clause to every future SOW: State the exact trigger (e.g., 15 calendar days overdue on any undisputed sum), written notice window (e.g., 5 business days to AP email), day-for-day schedule shift, and a note that work pauses without breach.',
+            'Tie deposits and milestones to delivery: Bill 50% upfront ($1,800.00) on fixed projects over $1,000.00 and keep final source file handover tied to full payment. For a repeat late payer, move straight to 100% upfront or weekly prepaid sprints.',
+            'Set the next invoice before launching: If a client paid cleanly after one pause, keep them on your calendar with tighter terms. If they push back aggressively or miss a promised clearing date twice, finish the paid obligation cleanly and decline future work.',
+            'Free vs. paid tracking trade-offs: You do not need expensive billing software to run a work hold. As one practical example, EgretBill (egretbill.com/builder) keeps 0% platform fees on your own bank transfer details or Payment Link: Guest Mode ($0, no sign-up) allows 2 watermarked PDFs per day stored in your browser with a 20-column CSV ledger, and a Free Cloud Account ($0/month) gives 10 watermark-free PDFs per month (up to 25 saved invoices, 5 clients, and 10 reusable items). Automated reminders, Hosted Client Links with Viewed tracking, payable client statements, and auto-emailed PDF receipts cost money: Pro is $15/month or $144/year ($12/month billed annually) and Business is $35/month or $336/year (3 paid seats included, plus up to 5 free Accountant and Approver seats). Plan limits live at egretbill.com/pricing.',
+          ],
+          proTip: 'Check whether the client opened the invoice before assuming they are stalling. A viewed timestamp or a quick AP confirmation tells you immediately whether you face a lost PDF or a real cash-flow hold.',
+        },
+        {
+          heading: '7. Six-Step Pause-and-Collect Checklist',
+          body: 'Run these six steps the same day an overdue client asks for new work:',
+          bullets: [
+            '1. Stop before promising a start date: Reply warmly that you received the brief, and do not book kickoff hours or start research while the old balance sits unpaid.',
+            '2. Check your contract and local rules: Confirm whether the request is a brand-new scope (free to decline or condition on prepayment) or an active contract (follow the written suspension clause or statutory notice window: 7 days in UK construction, 2 business days in NSW/QLD, 3 business days in VIC, or after an unpaid 15-day adjudication award in Ontario).',
+            '3. Compute your exact exposure and minimum restart payment: Write down the open invoice number, exact balance, days overdue, and the deposit required to restart (for Sam: $4,800.00 overdue + $1,800.00 deposit = $6,600.00 collected before opening the file).',
+            '4. Send Script 2 or Script 4 with both contacts CC\'d: Attach the PDF invoice directly, include bank transfer details or a Payment Link, and ask for a specific clearing date from Accounts Payable.',
+            '5. Protect live systems and unreleased files: Keep unlaunched source files locked until payment clears; do not shut down a client\'s live website or client-owned domain without explicit legal advice.',
+            '6. Confirm receipt and shift deadlines forward: Once funds actually settle in your bank account (not just a screenshot of a pending transfer), email Script 5 with the paid receipt, deposit invoice, and updated day-for-day delivery date.',
+          ],
+        },
+      ],
+      conclusion: 'A polite work hold protects both your cash flow and your working relationship. On Sam\'s studio numbers, waiting for INV-2026-041 ($4,800.00 USD) to clear and requiring a 50% kickoff deposit ($1,800.00 USD) on the new $3,600.00 phase cuts peak uncollected exposure from $8,400.00 down to $1,800.00, a $6,600.00 risk drop (78.6% lower). Check contract and statutory notice rules before pausing active work, put every hold and restart deadline in writing, and never trade new labor for an old promise. This guide is general educational information, not legal, tax, or financial advice; contract and construction suspension rules vary by jurisdiction, so confirm specifics with a qualified attorney before issuing a formal stop-work notice.',
+    },
+  },
 ];
 
 // Multilingual Post Translations Map
