@@ -44,6 +44,12 @@ const TRUST_METRICS = [
   { label: 'Free Exports Forever', detail: '20-column CSV ledger & JSON backup' },
 ] as const;
 
+const HERO_PROMISES = [
+  '0% platform fee on bank transfers & Payment Links',
+  'AI stays off until you turn it on',
+  '60-second spreadsheet import',
+] as const;
+
 const CORE_CAPABILITIES = [
   {
     icon: FileText,
@@ -191,8 +197,19 @@ export function LandingPage() {
                 <span className="text-[#9FE870]">100% YOURS.</span>
               </h1>
               <p className="mt-4 sm:mt-5 text-base sm:text-lg text-[#CBE0D2] max-w-2xl mx-auto leading-relaxed">
-                Create crisp invoices for small businesses across US, Canada, UK, Australia, New Zealand, and EU English-speaking teams in 18 ISO currencies. Clients pay your bank or Payment Link directly with 0% Platform Fee.
+                Simple invoicing for freelancers, trades &amp; contractors, small service businesses, and their bookkeepers across US, Canada, UK, Australia, New Zealand, and EU English-speaking teams in 18 ISO currencies. Clients pay your bank or Payment Link directly with 0% Platform Fee.
               </p>
+              <ul
+                aria-label="Why small businesses switch"
+                className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs sm:text-sm font-semibold text-white"
+              >
+                {HERO_PROMISES.map((promise) => (
+                  <li key={promise} className="inline-flex items-center gap-1.5">
+                    <Check className="w-4 h-4 text-[#9FE870] shrink-0 stroke-[2.5]" aria-hidden="true" />
+                    <span>{promise}</span>
+                  </li>
+                ))}
+              </ul>
 
               <div className="mt-6 sm:mt-7 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
                 <Link
@@ -624,6 +641,32 @@ export function LandingPage() {
                 </p>
               </article>
             </div>
+
+            <aside
+              aria-labelledby="ai-off-by-default-title"
+              className="mt-5 bg-white border border-[#D4DFD7] rounded-2xl p-6 flex flex-col sm:flex-row gap-4 sm:items-start"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#EFF5F0] border border-[#D4DFD7] text-[#112A1F] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-2">
+                <h3
+                  id="ai-off-by-default-title"
+                  className="font-display text-lg font-bold tracking-[-0.02em] text-[#0D1912]"
+                >
+                  AI Stays Off Until You Turn It On
+                </h3>
+                <p className="text-sm text-[#4A5D52] leading-relaxed">
+                  EgretBill&apos;s AI helpers only run when you ask them to — when you click Smart Paste or forward an
+                  email to your own drafting address. Autopilot&apos;s automatic sending ships switched off, so nothing the
+                  AI drafts goes to a client without your approval, and your invoices are never used to train AI models.
+                </p>
+                <p className="text-sm text-[#4A5D52] leading-relaxed">
+                  Switching tools? Import your clients, saved items, and past invoices from a spreadsheet in about 60
+                  seconds under Backup &amp; Restore.
+                </p>
+              </div>
+            </aside>
           </div>
         </section>
 

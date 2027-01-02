@@ -11,7 +11,7 @@ import {
   AutoBackupInterval,
   AutoBackupSnapshot,
 } from '../lib/types';
-import { ImportSummary, RepoError, type WorkspaceMode } from '../lib/repo/types';
+import { ImportSummary, RepoError, type ImportBackupInput, type WorkspaceMode } from '../lib/repo/types';
 import {
   formatSafeDateTime,
   sanitizeBackupPayload,
@@ -26,6 +26,7 @@ import {
 } from '../lib/taxYear';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { CloudCapAlert, type CloudCapResource } from './CloudCapBanner';
+import { CsvImportPanel } from './CsvImportPanel';
 import {
   getStoredAutoBackupConfig,
   saveStoredAutoBackupConfig,
@@ -74,7 +75,7 @@ interface BackupRestoreProps {
   hasLocalBrowserData?: boolean;
   hasPendingLocalMigration?: boolean;
   onOpenMigrationWizard?: () => void;
-  onImportBackup: (data: BackupData, mode: 'merge' | 'replace') => Promise<ImportSummary | void>;
+  onImportBackup: (data: ImportBackupInput, mode: 'merge' | 'replace') => Promise<ImportSummary | void>;
   onClearAllData: () => Promise<void>;
 }
 
@@ -479,76 +480,108 @@ export function BackupRestore({
     try {
       const effectiveMode = mode === 'cloud' ? 'merge' : importMode;
       const summary = await onImportBackup(importedJson, effectiveMode);
-      const skippedCorruptCount = importAnalysis?.skippedCorrupt.total ?? 0;
-
-      if (mode === 'cloud' && summary) {
-        const skippedDupes =
-          summary.skippedDuplicates.invoices +
-          summary.skippedDuplicates.clients +
-          summary.skippedDuplicates.items;
-        const skippedLimits =
-          summary.skippedDueToLimit.invoices +
-          summary.skippedDueToLimit.clients +
-          summary.skippedDueToLimit.items;
-        const parts = [
-          `Imported ${summary.imported.invoices} invoices, ${summary.imported.clients} clients, ${summary.imported.items} items`,
-        ];
-        if (skippedDupes > 0) parts.push(`Skipped ${skippedDupes} duplicates`);
-        if (summary.renamedInvoices.length > 0) {
-          parts.push(`Renamed ${summary.renamedInvoices.length} conflicting invoice numbers`);
-        }
-        if (skippedLimits > 0) {
-          parts.push(`${skippedLimits} skipped due to Free cloud storage cap`);
-        }
-        if (summary.warnings.length > 0) {
-          parts.push(...summary.warnings);
-        } else if (skippedCorruptCount > 0) {
-          parts.push(`Skipped ${skippedCorruptCount} corrupt rows`);
-        }
-        if (summary.trial.activated) {
-          parts.push('7-day free Pro trial activated!');
-        }
-        setNotification({
-          type: skippedLimits > 0 || skippedCorruptCount > 0 || summary.warnings.length > 0 ? 'warning' : 'success',
-          message: parts.join(' · '),
-        });
-      } else {
-        const warnings = summary?.warnings?.length
-          ? summary.warnings
-          : (importAnalysis?.warnings ?? []);
-        const importedCounts = summary
-          ? `Imported ${summary.imported.invoices} invoices, ${summary.imported.clients} clients, ${summary.imported.items} items`
-          : 'Successfully imported backup data';
-        const parts = [
-          `${importedCounts} (${effectiveMode === 'merge' ? 'merged with existing' : 'replaced all data'})`,
-          ...warnings,
-        ];
-        setNotification({
-          type: warnings.length > 0 || skippedCorruptCount > 0 ? 'warning' : 'success',
-          message: parts.join(' · '),
-        });
-      }
+      reportImportSummary(
+        summary,
+        effectiveMode,
+        importAnalysis?.skippedCorrupt.total ?? 0,
+        importAnalysis?.warnings ?? []
+      );
       setImportedJson(null);
       setImportAnalysis(null);
     } catch (err) {
-      if (err instanceof RepoError && err.code === 'PLAN_LIMIT_REACHED') {
-        setCapAlert({
-          resource: err.meta?.resource ?? 'invoices',
-          current: err.meta?.current,
-          limit: err.meta?.limit,
-        });
+      if (handleImportError(err, 'Failed to import backup file.')) {
         setImportedJson(null);
         setImportAnalysis(null);
-      } else if (err instanceof RepoError) {
-        setNotification({ type: 'error', message: err.userMessage });
-      } else {
-        console.error('Import error:', err);
-        setNotification({ type: 'error', message: 'Failed to import backup file.' });
       }
     } finally {
       setIsProcessing(false);
     }
   };
+
+  const handleCsvImport = async (data: ImportBackupInput): Promise<boolean> => {
+    setCapAlert(null);
+    try {
+      const summary = await onImportBackup(data, 'merge');
+      reportImportSummary(summary, 'merge', 0, []);
+      return true;
+    } catch (err) {
+      handleImportError(err, 'Failed to import spreadsheet rows.');
+      return false;
+    }
+  };
+
+  /** Shows the post-import summary for both JSON restores and spreadsheet imports. */
+  function reportImportSummary(
+    summary: ImportSummary | void,
+    effectiveMode: 'merge' | 'replace',
+    skippedCorruptCount: number,
+    fallbackWarnings: string[]
+  ) {
+    if (mode === 'cloud' && summary) {
+      const skippedDupes =
+        summary.skippedDuplicates.invoices +
+        summary.skippedDuplicates.clients +
+        summary.skippedDuplicates.items;
+      const skippedLimits =
+        summary.skippedDueToLimit.invoices +
+        summary.skippedDueToLimit.clients +
+        summary.skippedDueToLimit.items;
+      const parts = [
+        `Imported ${summary.imported.invoices} invoices, ${summary.imported.clients} clients, ${summary.imported.items} items`,
+      ];
+      if (skippedDupes > 0) parts.push(`Skipped ${skippedDupes} duplicates`);
+      if (summary.renamedInvoices.length > 0) {
+        parts.push(`Renamed ${summary.renamedInvoices.length} conflicting invoice numbers`);
+      }
+      if (skippedLimits > 0) {
+        parts.push(`${skippedLimits} skipped due to Free cloud storage cap`);
+      }
+      if (summary.warnings.length > 0) {
+        parts.push(...summary.warnings);
+      } else if (skippedCorruptCount > 0) {
+        parts.push(`Skipped ${skippedCorruptCount} corrupt rows`);
+      }
+      if (summary.trial.activated) {
+        parts.push('7-day free Pro trial activated!');
+      }
+      setNotification({
+        type: skippedLimits > 0 || skippedCorruptCount > 0 || summary.warnings.length > 0 ? 'warning' : 'success',
+        message: parts.join(' · '),
+      });
+      return;
+    }
+    const warnings = summary?.warnings?.length ? summary.warnings : fallbackWarnings;
+    const importedCounts = summary
+      ? `Imported ${summary.imported.invoices} invoices, ${summary.imported.clients} clients, ${summary.imported.items} items`
+      : 'Successfully imported backup data';
+    const parts = [
+      `${importedCounts} (${effectiveMode === 'merge' ? 'merged with existing' : 'replaced all data'})`,
+      ...warnings,
+    ];
+    setNotification({
+      type: warnings.length > 0 || skippedCorruptCount > 0 ? 'warning' : 'success',
+      message: parts.join(' · '),
+    });
+  }
+
+  /** Returns true when the error was a plan-limit cap (caller should close any open import preview). */
+  function handleImportError(err: unknown, fallbackMessage: string): boolean {
+    if (err instanceof RepoError && err.code === 'PLAN_LIMIT_REACHED') {
+      setCapAlert({
+        resource: err.meta?.resource ?? 'invoices',
+        current: err.meta?.current,
+        limit: err.meta?.limit,
+      });
+      return true;
+    }
+    if (err instanceof RepoError) {
+      setNotification({ type: 'error', message: err.userMessage });
+    } else {
+      console.error('Import error:', err);
+      setNotification({ type: 'error', message: fallbackMessage });
+    }
+    return false;
+  }
 
   const handleClearAll = async () => {
     setIsProcessing(true);
@@ -588,7 +621,7 @@ export function BackupRestore({
             </h1>
             <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>Full data portability. Export CSV ledgers, JSON backups, restore, or schedule local snapshots.</span>
+              <span>Full data portability. Import spreadsheets, export CSV ledgers and JSON backups, restore, or schedule local snapshots.</span>
             </p>
           </div>
         </div>
@@ -753,6 +786,15 @@ export function BackupRestore({
           </button>
         </div>
       </div>
+
+      {/* Guided Spreadsheet (CSV) Importer — merge-only, parsed in the browser */}
+      <CsvImportPanel
+        clients={clients}
+        items={items}
+        invoices={invoices}
+        defaultCurrency={businessProfile.defaultCurrency || 'USD'}
+        onImport={handleCsvImport}
+      />
 
       {/* 1-Click Tax-Period & Offboarding ZIP Bundle */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
